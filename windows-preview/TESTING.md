@@ -18,3 +18,11 @@ and switch to the chat layout. Ensure the same HC terminals remain visible.
 5. Switch sessions before saving. No attachment should be inserted into the new session.
    Close the preview and verify the terminal continues. Check a normal install without
    the flag has no Preview button and still supports the default image viewer.
+
+6. Click a poster with another message above it. Check playback starts muted.
+   Scroll until the video crosses the composer boundary, then completely out
+   of view. Check clipping and pause, scroll back and resume. Leave a preview
+   open for more than 10 minutes and verify seeking and saving still work.
+7. Open a local Markdown file including a table, task list, relative PNG, fenced
+   code block and raw script. Check the outline, source toggle and copy button.
+   Script text must not execute. Check horizontal tabs and the session actions menu.

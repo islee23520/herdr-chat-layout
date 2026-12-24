@@ -19,6 +19,7 @@ export function previewLinks(text, machine, cwd = '') {
     if (!local.test(path)) return;
     if (video.test(path)) found.set(path, { path, type: 'Video' });
     if (/\.(glb|gltf|fbx)$/i.test(path)) found.set(path, { path, type: '3D' });
+    if (/\.(md|markdown)$/i.test(path)) found.set(path, { path, type: 'Document' });
     if (page.test(path)) found.set(path, { path, type: 'HTML' });
   };
   const tokens = /\]\(<?([^)\r\n]+?)>?\)|[\x60"]([^\x60"\r\n]+)[\x60"]|(?:^|[\s(])((?:https?:\/\/|file:\/\/\/|[a-z]:[\\/])[^\s<>"'\x60)]+)/gim;

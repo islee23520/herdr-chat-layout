@@ -88,10 +88,17 @@ binary are needed. A normal install omits this feature.
 
 - In chat, click **Preview** beside Attach (or run `herdr-app do chat-layout.preview`).
   Open a local file or enter a URL including its scheme. Use **↔** for more room and **✕** to dismiss.
-- Local Markdown images offer **Mark up**. Local video and HTML paths and loopback URLs
-  get clickable cards. Quote paths with spaces or use Markdown. Video opens over the
-  clicked message, web pages in the right half. The child panel stays fixed while chat
-  scrolls. Only one preview is active per window.
+- Click a video poster in the conversation. The player starts muted, moves with
+  the message and pauses when scrolled out of view. Use the player's controls to
+  unmute, seek or pause. Windows supplies thumbnails when available, cached in
+  `data/chat-layout/video-posters`. A play button works without a thumbnail.
+- Local images offer **Mark up**. Click a local Markdown card to open a reader
+  with a table of contents, GFM tables and tasks, code copy and a source toggle.
+  Use absolute paths or Markdown links. The reader accepts UTF-8 files up to
+  4 MiB, disables raw HTML and supports local image files below the document folder.
+  External links and network images are inactive.
+- Local HTML and loopback URLs open in the side panel. Only one preview is active
+  per window. Save edits before changing previews, layouts or closing the app.
 - Pause a recording at the relevant moment or press **Pen** to freeze it. Draw, adjust
   brush size, undo or clear. Enter a note and choose **Add to draft**. Save under a new
   PNG name. The sibling `.mask.png` has white marks over black. Both files are yours to keep.
@@ -104,8 +111,12 @@ binary are needed. A normal install omits this feature.
   is limited to the selected document or web origin. HTTP is limited to loopback and
   HTTPS is available by explicit address. Popups, downloads and permission requests
   are denied. A page can still make network requests. No remote path is fetched by the helper.
-- The preview uses Herdr's local exec API with a 10-minute limit. Save before timeout,
-  switching previews, refreshing, changing layouts or closing the app.
+- Herdr launches the helper through a short-lived process. A one-time token
+  authenticates a loopback connection, then the listener closes. Playback and draft
+  delivery use the open connection without a fixed session duration. Closing Herdr
+  or unloading the mod releases the preview.
+- The single-row tab strip scrolls horizontally. Select **•••** in the chat header
+  for session actions, including Move, End and Close tab.
 
 #### Inspecting 3D output
 

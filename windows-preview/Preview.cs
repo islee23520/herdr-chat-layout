@@ -21,12 +21,13 @@ sealed class Preview : Form
 
     const string Caption = "Herdr embedded preview";
     readonly nint owner;
-    readonly RectangleF? anchor;
+    readonly PreviewSession session;
     readonly MediaPage media = new();
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
     readonly TextBox address = new() { Dock = DockStyle.Fill, PlaceholderText = "Local file, localhost or HTTPS" };
     readonly Label notice = new() { Dock = DockStyle.Bottom, Height = 28, Padding = new Padding(6), AutoEllipsis = true };
     readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
+    readonly bool inline;
     bool wide;
     string? file;
     DateTime modified;
@@ -39,12 +40,27 @@ sealed class Preview : Form
     [STAThread]
     static int Main(string[] args)
     {
+        try { return Run(args); }
+        catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+    }
+
+    static int Run(string[] args)
+    {
         var info = new nint[6]; // PROCESS_BASIC_INFORMATION.InheritedFromUniqueProcessId
         if (NtQueryInformationProcess(-1, 0, info, info.Length * IntPtr.Size, out _) != 0) return 1;
         int pid = (int)info[5];
-        using var parent = Process.GetProcessById(pid);
+        using var caller = Process.GetProcessById(pid);
+        if (caller.ProcessName == "herdr-app")
+        {
+            if (args.Length == 2 && args[0] == "--poster") return Poster.Create(args[1]);
+            return PreviewSession.Launch(pid, args);
+        }
+        if (caller.MainModule?.FileName != Environment.ProcessPath || args.Length < 2 ||
+            args[0] != "--host" || !int.TryParse(args[1], out var ownerId)) return 1;
+        using var parent = Process.GetProcessById(ownerId);
         var hwnd = parent.MainWindowHandle;
         if (parent.ProcessName != "herdr-app" || hwnd == 0) return 2;
+        using var connection = PreviewSession.Connect().GetAwaiter().GetResult();
         ApplicationConfiguration.Initialize();
         var old = FindWindowEx(hwnd, 0, null, Caption);
         if (old != 0)
@@ -53,7 +69,7 @@ sealed class Preview : Form
             using var previous = Process.GetProcessById(other);
             if (previous.MainModule?.FileName == Environment.ProcessPath) PostMessage(old, 0x10, 0, 0);
         }
-        using var panel = new Preview(hwnd, args);
+        using var panel = new Preview(hwnd, args[2..], connection);
         SetParent(panel.Handle, hwnd);
         panel.Show();
         ShowWindow(panel.Handle, 5);
@@ -72,15 +88,13 @@ sealed class Preview : Form
         }
     }
 
-    Preview(nint parent, string[] args)
+    Preview(nint parent, string[] args, PreviewSession connection)
     {
         owner = parent;
         var initial = args.FirstOrDefault() ?? "";
-        if (args.Length == 5)
-        {
-            var b = args.Skip(1).Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
-            anchor = new RectangleF(b[0], b[1], b[2], b[3]);
-        }
+        session = connection;
+        inline = args.Length == 2 && args[1] == "inline";
+        if (inline) Region = new Region(Rectangle.Empty);
         Text = Caption;
         TopLevel = false;
         FormBorderStyle = FormBorderStyle.None;
@@ -107,8 +121,16 @@ sealed class Preview : Form
         address.KeyDown += (_, e) => {
             if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; LoadTarget(address.Text); }
         };
-        Controls.AddRange([web, notice, bar]);
+        if (inline)
+        {
+            Padding = Padding.Empty;
+            Controls.Add(web);
+            bar.Dispose();
+            notice.Visible = false;
+        }
+        else Controls.AddRange([web, notice, bar]);
         Shown += async (_, _) => {
+            _ = WatchSession();
             Fit();
             timer.Start();
             try
@@ -136,19 +158,60 @@ sealed class Preview : Form
         FormClosed += (_, _) => timer.Dispose();
     }
 
+    async Task WatchSession()
+    {
+        await session.Listen(line => {
+            if (IsDisposed || !inline) return;
+            if (line == "close") { Close(); return; }
+            if (line == "hide") { HideVideo(); return; }
+            var parts = line.Split(',');
+            if (parts.Length != 6) return;
+            var values = new double[6];
+            for (int i = 0; i < 6; i++)
+                if (!double.TryParse(parts[i], System.Globalization.CultureInfo.InvariantCulture, out values[i])
+                    || !double.IsFinite(values[i]) || Math.Abs(values[i]) > 10) return;
+            PlaceVideo(values);
+        });
+        if (!IsDisposed) Close();
+    }
+
+    bool clipped;
+    Rectangle clip;
+
+    void HideVideo()
+    {
+        if (clipped) return;
+        clipped = true;
+        Region = new Region(Rectangle.Empty);
+        web.CoreWebView2?.PostWebMessageAsString("pause");
+    }
+
+    // Coordinates are fractions of Herdr's client area. Clip the child HWND
+    // against the chat viewport so it never covers the header or composer.
+    void PlaceVideo(double[] b)
+    {
+        if (!GetClientRect(owner, out var r)) return;
+        var next = new Rectangle((int)Math.Round(r.Width*b[0]), (int)Math.Round(r.Height*b[1]),
+            (int)Math.Round(r.Width*b[2]), (int)Math.Round(r.Height*b[3]));
+        var visible = Rectangle.Intersect(next, Rectangle.FromLTRB(0, (int)Math.Ceiling(b[4]*r.Height),
+            r.Width, (int)Math.Floor(b[5]*r.Height)));
+        if (visible.Width < 1 || visible.Height < 1) { HideVideo(); return; }
+        visible.Offset(-next.X, -next.Y);
+        if (next != last)
+            SetWindowPos(Handle, 0, next.X, next.Y, next.Width, next.Height, 0x10);
+        if (clipped || visible != clip) Region = new Region(visible);
+        clip = visible;
+        clipped = false;
+        last = next;
+    }
+
     void Fit()
     {
+        if (inline) return;
         if (!GetClientRect(owner, out var r) || r.Width < 1 || r.Height < 1) return;
         var top = Math.Min(r.Height / 5, 54 * DeviceDpi / 96);
         int width = wide ? r.Width : Math.Min(r.Width, Math.Max(460 * DeviceDpi / 96, r.Width / 2));
         var next = new Rectangle(r.Width - width, top, width, r.Height - top);
-        if (!wide && anchor is RectangleF a)
-        {
-            width = Math.Min(r.Width, Math.Max(440, (int)(a.Width * r.Width)));
-            int height = Math.Min(r.Height, Math.Max(340, (int)(a.Height * r.Height)));
-            next = new Rectangle(Math.Clamp((int)(a.X * r.Width), 0, r.Width - width),
-                Math.Clamp((int)(a.Y * r.Height), 0, r.Height - height), width, height);
-        }
         if (last == next) return;
         last = next;
         SetWindowPos(Handle, 0, next.X, next.Y, next.Width, next.Height, 0x10);
@@ -157,7 +220,7 @@ sealed class Preview : Form
     void Pick()
     {
         using var chooser = new OpenFileDialog {
-            Filter = "Preview|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.svg;*.mp4;*.webm;*.m4v;*.mov;*.html;*.htm;*.glb;*.gltf;*.fbx"
+            Filter = "Preview|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.svg;*.mp4;*.webm;*.m4v;*.mov;*.html;*.htm;*.md;*.markdown;*.glb;*.gltf;*.fbx"
         };
         if (chooser.ShowDialog(this) == DialogResult.OK) LoadTarget(chooser.FileName);
     }
@@ -176,7 +239,7 @@ sealed class Preview : Form
             {
                 var path = u.LocalPath;
                 if (u.IsUnc || u.Host.Length != 0 || !System.Text.RegularExpressions.Regex.IsMatch(path, @"^[a-zA-Z]:[\\/][^:]+$") ||
-                    !".png .jpg .jpeg .webp .gif .bmp .svg .mp4 .webm .m4v .mov .html .htm .glb .gltf .fbx".Split(' ').Contains(Path.GetExtension(path).ToLowerInvariant()))
+                    !".png .jpg .jpeg .webp .gif .bmp .svg .mp4 .webm .m4v .mov .html .htm .md .markdown .glb .gltf .fbx".Split(' ').Contains(Path.GetExtension(path).ToLowerInvariant()))
                     throw new ArgumentException("Unsupported local file.");
                 if (!File.Exists(path)) throw new FileNotFoundException("File not found.");
                 if (Path.GetExtension(path).ToLowerInvariant() is ".html" or ".htm" or ".svg" &&
@@ -201,7 +264,7 @@ sealed class Preview : Form
     void Configure(CoreWebView2 core)
     {
         core.Settings.AreHostObjectsAllowed = false;
-        media.Install(core, this);
+        media.Install(core, this, session, inline);
         core.Settings.IsGeneralAutofillEnabled = false;
         core.Settings.IsPasswordAutosaveEnabled = false;
         core.NewWindowRequested += (_, e) => e.Handled = true;
@@ -215,6 +278,7 @@ sealed class Preview : Form
             if (e.Cancel) notice.Text = "Navigation blocked. Enter the new address explicitly.";
         };
         core.NavigationCompleted += (_, e) => {
+            if (inline && clipped) core.PostWebMessageAsString("pause");
             if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
             notice.Text = e.IsSuccess ? (file == null ? core.Source : "Live  ·  " + file) : e.WebErrorStatus.ToString();
         };

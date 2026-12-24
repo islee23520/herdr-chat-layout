@@ -14,9 +14,16 @@ button{cursor:pointer}button:hover{background:#485466}
 button[aria-pressed=true],#save{background:#285cbf;border-color:#759ef0}
 button:disabled{opacity:.5;cursor:default}
 #note{flex:1;min-width:110px}#size{width:74px;padding:0}#status{margin-right:auto}
+body.inline:not(.editing) footer{position:absolute;top:0;right:0;background:transparent}
+body.inline:not(.editing) footer:last-of-type,body.inline:not(.editing) footer>*:not(#pen,#done){display:none}
+body.inline:not(.editing) button{background:#181d29dc;box-shadow:0 1px 4px #0004;border:1px solid #ffffff40;padding:6px 12px;border-radius:15px}
+body.inline:not(.editing) #done{order:1}
+body.inline:not(.editing) #pen{order:0}
+body.inline:not(.editing) #pen:hover{background:#3068ca}
 </style>
 <main><__TYPE__ controls playsinline></__TYPE__><canvas hidden></canvas></main>
 <footer>
+  <button id="done" hidden>✕</button>
   <button id="pen" disabled>Pen</button>
   <input id="size" type="range" min="1" max="80" value="14" aria-label="Brush width">
   <button id="undo" disabled>Undo</button>
@@ -45,10 +52,18 @@ function ready() {
 }
 media.addEventListener(video ? 'loadeddata' : 'load', ready);
 media.onerror = () => $('status').textContent = 'Cannot decode media';
-window.chrome.webview.addEventListener('message', () => {
+window.chrome.webview.addEventListener('message', event => {
+  if (event.data === 'pause') { if (video) media.pause(); return; }
   if (!canvas.hidden || $('note').value) $('status').textContent = 'File changed · save marks first';
   else location.reload();
 });
+if (video && __INLINE__) {
+  document.body.classList.add('inline');
+  media.muted = true;
+  media.autoplay = true;
+  $('done').hidden = false;
+  $('done').onclick = () => window.chrome.webview.postMessage({close:true});
+}
 media.src = 'asset';
 function paint(mask = false) {
   ctx.fillStyle = 'black';
@@ -69,6 +84,7 @@ $('pen').onclick = () => {
     if (strokes.length && !confirm('Discard marks and return to playback?')) return;
     strokes = [];
     paint();
+    document.body.classList.remove('editing');
     canvas.hidden = true;
     $('pen').setAttribute('aria-pressed','false');
     return;
@@ -81,6 +97,7 @@ $('pen').onclick = () => {
   const f = frame.getContext('2d');
   f.clearRect(0,0,frame.width,frame.height);
   f.drawImage(media,0,0,frame.width,frame.height);
+  document.body.classList.add('editing');
   canvas.hidden = false;
   $('pen').setAttribute('aria-pressed','true');
   paint();

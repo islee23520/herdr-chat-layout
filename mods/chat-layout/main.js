@@ -76,7 +76,7 @@ export default class Chat extends View {
 
   initFeed(cx) {
     this.answerFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: getCurrentTarget });
-    this.ta = TextareaState.new({ placeholder: '메시지 입력... (/ 커맨드, Enter 전송, Shift+Enter 줄바꿈)' });
+    this.ta = TextareaState.new({ placeholder: '메시지 입력…   @ 파일   / 명령어' });
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
       if (this.syncingDraft) return;
@@ -205,7 +205,11 @@ export default class Chat extends View {
   openArtifactModal(art) { if (art?.path) { run('layout.hide', { id: 'artifact-pane' }); openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 }); } }
 
   render(cx) {
-    const t = theme(), role = props()?.role;
+    const base = theme(), role = props()?.role;
+    const t = base.background?.toLowerCase() === '#ffffff'
+      ? { ...base, foreground: '#1d1d1f', chrome: '#f5f5f7', muted: '#5f636c', dim: '#737783',
+          accent: '#0066cc', selected: '#e4effc', hover: '#ebedf1', border: '#e5e6e9', input: '#d7d9df' }
+      : base;
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
     if (role === 'image-viewer') return renderImageViewer({ view: this, t });
     if (role === 'artifact-viewer') return renderArtifactViewer({ view: this, t }, false);
@@ -239,8 +243,12 @@ export default class Chat extends View {
     return v_flex().id('feed-root').size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .on_mouse_up('left', (_e, cx) => clearDrag(this, cx)).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
       .child(renderFeedHeader(feedCtx)).when(Boolean(activeTarget?.isDori), (el) => el.child(renderDoriSourceBar(feedCtx)))
-      .when(allItems.length > 0 && !activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx)))
-      .child(v_flex().id('feed-scroll').track_scroll(this.scroll).flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
+      .when(allItems.length > 0 && !activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx).id('feed-tabs-measure').on_size_change(s => { this.feedBarHeight = s.height; })))
+      .child(v_flex().id('feed-scroll').track_scroll(this.scroll)
+        .on_size_change((s, cx) => {
+          const room = Math.round(s.height / (settings()?.zoom || 1));
+          if (room !== this.videoRoom) { this.videoRoom = room; cx.notify(); }
+        }).flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
         .on_scroll_wheel((e, cx) => {
           const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.();
           const next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0);

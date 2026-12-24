@@ -102,13 +102,13 @@ export const renderSidebar = (ctx) => {
           const wsPinItem = ws.summary?.primaryItem;
           const wsPin = wsPinItem ? { ...makeItemPin(wsPinItem), label: ws.label } : null;
           machineRows.push(
-            h_flex().id(`ws-${ws.key}`).h(32).ml(12).mr(8).px(8).gap(6).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-              .bg(isWsActive ? t.selected : '#00000000').border_l(2).border_color(isWsActive ? t.accent : '#00000000')
+            h_flex().id(`ws-${ws.key}`).h(34).ml(9).mr(9).px(10).gap(8).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+              .bg(isWsActive ? t.selected : '#00000000')
               .hover((st) => st.bg(isWsActive ? t.selected : t.hover))
               .on_click((_e, cx) => { if (wsPinItem) { view.selectItem(wsPinItem, false, cx); return; } setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh'); })
               .child(dot(ws.summary?.aggStatus || s.status || 'idle', t))
               .child(div().text_color(isWsActive ? t.accent : t.muted).text_size(13).child('#'))
-              .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isWsActive ? t.foreground : t.muted).child(ws.label))
+              .child(div().flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(isWsActive ? t.foreground : t.muted).child(ws.label))
               .when((ws.summary?.blockedCount || 0) > 0, (e) => e.child(div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.blocked, 0.2)).text_size(8.5).font_semibold().text_color(t.blocked).child(ws.summary.blockedCount > 1 ? `대기 ${ws.summary.blockedCount}` : '대기')))
               .when((ws.summary?.workingCount || 0) > 0, (e) => e.child(div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.working || t.accent, 0.18)).text_size(8.5).font_semibold().text_color(t.working || t.accent).child(ws.summary.workingCount > 1 ? `작업중 ${ws.summary.workingCount}` : '작업중')))
               .when(Boolean(wsPin), (e) => e.child(pinBtn(`pin-ws-${ws.key}`, wsPin, isPinned(pins, wsPin.key), t)))
@@ -122,7 +122,7 @@ export const renderSidebar = (ctx) => {
       const isDragged = Boolean(sameMach && spDrag.fromId === s.id && spDrag.overId && spDrag.overId !== s.id);
       const showLine = Boolean(sameMach && spDrag.overId === s.id && spDrag.fromId !== s.id && dir);
       machineRows.push(
-        h_flex().id(`space-${s.id}`).relative().h(32).ml(12).mr(8).px(8).gap(6).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+        h_flex().id(`space-${s.id}`).relative().h(34).ml(9).mr(9).px(10).gap(8).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
           .bg(isSpActive ? t.selected : '#00000000').border_l(2).border_color(isSpActive ? t.accent : '#00000000')
           .when(isDragged, (e) => e.opacity(0.5))
           .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
@@ -186,8 +186,8 @@ export const renderSidebar = (ctx) => {
     .border_r(1).border_color(t.border)
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
     .on_size_change((sz, cx) => { const w = effectiveSidebarWidth(sz?.width, settings()?.zoom); if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) { view.sidebarWidth = w; cx.notify(); } })
-    .child(h_flex().h(64).flex_shrink(0).px(12).items_center().gap(4).min_w(0).overflow_hidden().border_b(1).border_color(t.border)
-      .child(div().flex_1().min_w(0).truncate().text_size(17).font_semibold().child('Launch team'))
+    .child(h_flex().h(59).flex_shrink(0).px(12).items_center().gap(4).min_w(0).overflow_hidden().border_b(1).border_color(t.border)
+      .child(div().flex_1().min_w(0).truncate().text_size(17).font_semibold().child('Workspaces'))
       .when(hasDef, (e) => e.child(
         h_flex().id('sidebar-quick-agent').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
           .text_size(12).text_color(t.accent).hover((st) => st.bg(t.hover))
@@ -240,11 +240,11 @@ export const renderSidebar = (ctx) => {
             .child(badge('ANSWER', t, false));
         }))))
       .child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, activeTarget, doriSelected }) || div())
-      .child(sectionToggle('sec-machines-hdr', 'sec:machines', 'MACHINES', machineGroups.length))
+      .child(sectionToggle('sec-machines-hdr', 'sec:machines', 'Machines', machineGroups.length))
       .when(!machinesHidden, (x) => x.children(machineRows)))
     .child(h_flex().h(48).flex_shrink(0).px(12).gap(6).items_center().min_w(0).overflow_hidden().border_t(1).border_color(t.border)
       .child(dot(chatAgents.some((a) => a.status === 'blocked') ? 'blocked' : (chatAgents.some((a) => a.status === 'working') ? 'working' : 'done'), t))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`${allMachineGroups.length}M · ${chatAgents.length}A`))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`${chatAgents.length} agents`))
       .when(chatAgents.some((a) => a.status === 'working'), (e) => e.child(
         div().flex_shrink(0).px(5).py(1).rounded(4).bg(alpha(t.working || t.accent, 0.16)).text_size(9.5).font_semibold().text_color(t.working || t.accent)
           .child(`${chatAgents.filter((a) => a.status === 'working').length} 작업중`)

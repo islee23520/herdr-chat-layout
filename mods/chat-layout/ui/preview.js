@@ -1,3 +1,5 @@
+import { trackVideo } from './inline-video.js';
+import { runViewer } from './preview-session.js';
 import { appHome, exec, notify, setShared, shared, window as appWindow } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { appendAttachments, MAX_ATTACHMENTS } from '../lib/composer-actions.js';
@@ -7,22 +9,16 @@ import { enabled } from '../lib/preview-config.js';
 
 export const canPreview = () => enabled && appWindow()?.platform === 'windows';
 
-export function openPreview(view, cx, path = '', bounds = null) {
+export function openPreview(view, cx, path = '', slot = null) {
   if (!canPreview()) return;
   const addr = shared(TARGET_KEY);
-  const args = [path];
-  if (bounds && globalThis.window?.viewport_size) {
-    const { width, height } = globalThis.window.viewport_size();
-    if (width && height) args.push(...[bounds.x / width, bounds.y / height,
-      Math.min(660, Math.max(480, bounds.width)) / width, Math.max(445, bounds.height) / height].map(String));
-  }
+  const args = slot ? [path, 'inline'] : [path];
   cx.spawn(async cx => {
     try {
-      const res = await exec(appHome() + '/mods/chat-layout/preview-bin/HerdrPreview.exe', args, { timeout: 600000 });
-      if (res.code !== 0) throw new Error(res.stderr || 'Check WebView2 and the .NET 8 desktop runtime.');
-      if (!res.stdout.trim()) return;
-      const result = JSON.parse(res.stdout);
-      if (!addr || addr !== shared(TARGET_KEY) || view.lastAddr !== addr ||
+      const result = await runViewer(exec, appHome() + '/mods/chat-layout/preview-bin/HerdrPreview.exe', args,
+        slot ? socket => trackVideo(view, cx, slot, socket) : null);
+      if (!result) return;
+      if (!view.ta || !addr || addr !== shared(TARGET_KEY) || view.lastAddr !== addr ||
           view.attachments.length + result.paths.length > MAX_ATTACHMENTS) {
         notify({ level: 'warning', title: 'Review saved outside draft', body: result.paths.join('\n') });
         return;
@@ -36,6 +32,8 @@ export function openPreview(view, cx, path = '', bounds = null) {
       cx.notify();
     } catch (error) {
       notify({ level: 'error', title: 'Preview', body: String(error.message || error) });
+    } finally {
+      if (slot && view.inlineVideo === slot) { view.inlineVideo = null; cx.notify(); }
     }
   });
 }

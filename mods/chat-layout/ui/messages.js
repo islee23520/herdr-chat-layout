@@ -1,3 +1,4 @@
+import { addVideoRows } from './inline-video.js';
 import { previewLinks } from '../lib/preview.js';
 import { canPreview, openPreview } from './preview.js';
 import { div, image } from 'gpui-kit';
@@ -17,9 +18,7 @@ import { groupTurnParts, isSentEntryReflected, shouldStartWorkOpen, summarizeWor
 import { badge, botAvatar, dot, icon } from './primitives.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
-
 const CAT_ICON = { read: '○', edit: '✎', command: '$', other: '·' };
-
 const copyBtn = (msgKey, text, view, t) => {
   const copied = view.copiedId === msgKey;
   return h_flex().id(`cp-${msgKey}`).px(5).py(1).rounded(4).cursor_pointer().flex_shrink(0)
@@ -28,13 +27,11 @@ const copyBtn = (msgKey, text, view, t) => {
     .on_click((_e, cx) => { cx.stop_propagation(); copyTextToClipboard(view, msgKey, text, cx); })
     .child(copied ? '✓ 복사됨' : '복사');
 };
-
 const onRightCopy = (msgKey, text, view) => (_e, cx) => {
   cx.stop_propagation();
   const res = resolveRightClickCopyText(view, msgKey, text);
   copyTextToClipboard(view, msgKey, res.text, cx, { notify, toastTitle: res.partial ? '선택 텍스트 복사됨' : '메시지 복사됨' });
 };
-
 const renderImageStrip = (view, refs, keyPrefix, t) => {
   if (!refs?.length) return null;
   const nodes = [];
@@ -61,7 +58,6 @@ const renderImageStrip = (view, refs, keyPrefix, t) => {
   });
   return nodes.length > 0 ? h_flex().w_full().min_w(0).flex_wrap().gap(8).mt(6).children(nodes) : null;
 };
-
 const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTurn, t) => {
   if (!work.length) return null;
   const verboseOn = isVerboseOn();
@@ -85,9 +81,8 @@ const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTurn, t) 
         ))
     ));
 };
-
 const renderArtStrip = (view, text, idx, targetMachine, t) => {
-  const links = extractArtifactLinks(text, targetMachine);
+  const links = extractArtifactLinks(text, targetMachine).filter(a => !canPreview() || targetMachine || !/^[a-z]:[\\/].*\.md$/i.test(a.path));
   if (!links.length) return null;
   return h_flex().w_full().min_w(0).flex_wrap().gap(6).mt(4).children(links.map((a, ai) =>
     h_flex().id(`turn-art-${idx}-${ai}`).max_w_full().min_w(0).px(7).py(3).gap(4).items_center().rounded(6).cursor_pointer()
@@ -97,7 +92,6 @@ const renderArtStrip = (view, text, idx, targetMachine, t) => {
       .child(div().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(a.name))
   ));
 };
-
 const renderFoldToggle = (view, msgKey, disp, expanded, t) =>
   h_flex().id(`fold-${msgKey}`).w_full().min_w(0).mt(6).pt(6).gap(8).items_center().cursor_pointer()
     .border_t(1).border_color(alpha(t.border, 0.55))
@@ -105,13 +99,12 @@ const renderFoldToggle = (view, msgKey, disp, expanded, t) =>
     .when(!expanded, (e) => e.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(`긴 응답 요약 (${disp.shownChars}/${disp.totalChars}자)`)))
     .child(div().flex_shrink(0).px(7).py(2).rounded(5).bg(alpha(t.accent, 0.14)).border(1).border_color(alpha(t.accent, 0.45))
       .text_size(10.5).font_semibold().text_color(t.accent).child(expanded ? '요약으로 접기' : '전체 펼치기'));
-
 export const buildFeedChildren = (ctx) => {
   const { view, t, target, transcript, nativeState, turns, targetMachine } = ctx;
   const addr = target?.address || 'x', userMaxW = computeUserBubbleMaxWidth(view.feedWidth);
   const pendingSent = (target?.address ? (view.sent.get(target.address) || []) : []).filter((m) => !isSentEntryReflected(m, turns, transcript?.raw || ''));
   const children = [];
-
+  if (view.inlineVideo) view.inlineVideo.present = false;
   if (transcript?.loading && turns.length === 0) {
     children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child('대화 내용을 불러오는 중…'));
   }
@@ -121,7 +114,6 @@ export const buildFeedChildren = (ctx) => {
   if (!transcript?.loading && turns.length === 0 && !transcript?.error) {
     children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${target.name} (${target.address})의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
-
   const feedTurns = target?.isDori ? filterDoriChannelView(turns, view) : turns;
   const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feedTurns, resolveTurnLimit(view, addr));
   if (hiddenCount > 0) {
@@ -132,22 +124,21 @@ export const buildFeedChildren = (ctx) => {
         .child(div().text_size(11).font_medium().text_color(t.accent).child(`↑ 이전 대화 ${Math.min(TURN_WINDOW_STEP, hiddenCount)}개 더 보기 (${hiddenCount}개 숨김)`))
     );
   }
-
   visible.forEach((turn, localIdx) => {
     const idx = startIndex + localIdx;
     const { work, text } = groupTurnParts(turn);
     const msgKey = `turn-${addr}-${idx}`, turnTime = shortTimeHHMM(turn.at);
     const imgStrip = renderImageStrip(view, turn.images, msgKey, t);
     const previews = canPreview() ? previewLinks(text, targetMachine, target?.cwd) : [];
-    const cards = previews.map(({ path, type }, i) =>
+    const cards = previews.filter(a => a.type !== 'Video').map(({ path, type }, i) =>
       h_flex().id(msgKey + '-preview-' + i).max_w_full().min_w(0).gap(8).px(12).py(9)
         .bg(t.raised).rounded(8).border(1).border_color(t.border).cursor_pointer()
         .hover(s => s.border_color(t.accent))
         .on_mouse_down('left', (event, cx) => {
           cx.stop_propagation();
-          openPreview(view, cx, path, type === 'Video' ? event.bounds : null);
+          openPreview(view, cx, path);
         })
-        .child(div().text_color(t.accent).child(type === 'Video' ? '▶ Video' : '▣ ' + type))
+        .child(div().text_color(t.accent).child('▣ ' + type))
         .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(path)));
     const selCtx = { view, msgKey, machine: targetMachine };
     const extMeta = target?.isDori ? renderDoriTurnHeaderMeta(turn, idx, view, t) : null;
@@ -163,13 +154,14 @@ export const buildFeedChildren = (ctx) => {
               .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime))))
             .when(Boolean(rp), (e) => e.child(badge(rp.label, t, rp.mode === 'external')))
             .when(Boolean(showText), (e) => e.child(
-              div().max_w_full().min_w(0).overflow_hidden().px(12).py(8).rounded(10).bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
+              div().max_w_full().min_w(0).overflow_hidden().px(15).py(10).rounded(14).bg(t.chrome)
                 .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, showText, view))
                 .child(renderSelectableText(msgKey, showText, t, selCtx))
             ))
             .children(cards)
             .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
       );
+      addVideoRows(children, previews, msgKey, view);
       return;
     }
     const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
@@ -179,20 +171,18 @@ export const buildFeedChildren = (ctx) => {
     const showFold = Boolean(text && (disp.truncated || (text.length > MEGA_MSG_CHARS && expanded)));
     children.push(
       h_flex().w_full().min_w(0).gap(10).items_start()
-        .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, '✦', t) : icon(target?.program, t, 30))
+        .child(target?.avatarRel ? botAvatar(target.avatarRel, 23, '✦', t) : icon(target?.program, t, 23))
         .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
             .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
             .when(Boolean(extMeta), (e) => e.child(extMeta))
-            .when(Boolean(target?.address), (e) => e.child(badge(target.address, t, false)))
-            .when(Boolean(target?.tabLabel), (e) => e.child(badge(target.tabLabel, t, false)))
             .when(Boolean(turn.model), (e) => e.child(badge(turn.model, t, false)))
             .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime)))
             .when(turn.role === 'output', (e) => e.child(badge('LIVE SCREEN', t, false)))
             .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t))))
           .when(Boolean(workEl), (e) => e.child(workEl))
           .when(Boolean(text), (e) => e.child(
-            v_flex().w_full().min_w(0).overflow_hidden().px(12).py(9).rounded(9).bg(t.surface).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
+            v_flex().w_full().min_w(0).overflow_hidden().pt(3).pb(8).text_size(13.5).text_color(t.foreground)
               .on_mouse_down('right', onRightCopy(msgKey, text, view))
               .child(renderMarkdownBlocks(msgKey, disp.text, t, selCtx))
               .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t)))
@@ -201,8 +191,8 @@ export const buildFeedChildren = (ctx) => {
           .when(Boolean(artStrip), (e) => e.child(artStrip))
           .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
     );
+    addVideoRows(children, previews, msgKey, view);
   });
-
   for (const m of pendingSent) {
     const attImgs = (m.attachments || []).filter((a) => a.isImage && a.cacheKey).map((a) => ({ key: a.cacheKey, src: a.path, label: a.name, kind: 'local', explicit: true }));
     const attFiles = (m.attachments || []).filter((a) => !a.isImage), sentKey = `sent-${m.id}`;
@@ -229,7 +219,6 @@ export const buildFeedChildren = (ctx) => {
           .when(Boolean(m.error), (e) => e.child(div().max_w_full().min_w(0).text_size(10.5).text_color(t.blocked).child(m.error))))
     );
   }
-
   const lastAgentTurn = [...turns].reverse().find((tn) => tn.role === 'agent');
   const liveAct = target?.isDori ? { hasActivity: false } : extractLiveActivity(transcript?.raw || '', lastAgentTurn?.text || '');
   const isWaitingAnswer = Boolean(target?.status === 'blocked' || ctx.pendingPrompt);

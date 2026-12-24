@@ -7,10 +7,11 @@ sealed class MediaPage
     public const string Host = "herdr-media.invalid";
     string? path;
     Uri? page;
+    bool IsDocument => page != null && page.AbsolutePath.EndsWith("/document.html");
     bool IsModel => page != null && page.AbsolutePath.EndsWith("/model.html");
     public void Refresh(CoreWebView2 core)
     {
-        if (page == null) core.Reload();
+        if (page == null || IsDocument) core.Reload();
         else core.PostWebMessageAsString("refresh");
     }
 
@@ -20,11 +21,11 @@ sealed class MediaPage
     {
         path = target;
         var ext = Path.GetExtension(target).ToLowerInvariant();
-        var index = ext is ".glb" or ".gltf" or ".fbx" ? "model.html?type=" + ext[1..] : "index.html";
+        var index = ext is ".md" or ".markdown" ? "document.html" : ext is ".glb" or ".gltf" or ".fbx" ? "model.html?type=" + ext[1..] : "index.html";
         return page = new Uri($"https://{Host}/{Guid.NewGuid():N}/{index}");
     }
 
-    public void Install(CoreWebView2 core, Form panel)
+    public void Install(CoreWebView2 core, Form panel, PreviewSession session, bool inline)
     {
         core.AddWebResourceRequestedFilter($"https://{Host}/*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, e) => {
@@ -33,19 +34,19 @@ sealed class MediaPage
             if (page == null || path == null || e.Request.Method != "GET") return;
             if (e.Request.Uri == page.AbsoluteUri)
             {
-                var html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, IsModel ? "model.html" : "media.html"));
+                var html = IsDocument ? MarkdownPage.Render(path) : File.ReadAllText(Path.Combine(AppContext.BaseDirectory, IsModel ? "model.html" : "media.html"));
                 var ext = Path.GetExtension(path).ToLowerInvariant();
                 var type = ext is ".mp4" or ".webm" or ".mov" or ".m4v" ? "video" : "img";
-                var content = new MemoryStream(Encoding.UTF8.GetBytes(html.Replace("__TYPE__", type)));
+                var content = new MemoryStream(Encoding.UTF8.GetBytes(IsDocument ? html : html.Replace("__TYPE__", type).Replace("__INLINE__", inline ? "true" : "false")));
                 e.Response = env.CreateWebResourceResponse(content, 200, "OK", "Content-Type: text/html; charset=utf-8");
             }
-            else if (e.Request.Uri == new Uri(page, "asset").AbsoluteUri)
+            else if (!IsDocument && e.Request.Uri == new Uri(page, "asset").AbsoluteUri)
             {
                 try { e.Response = Asset(env, e.Request, path); }
                 catch (IOException) { /* Replaced between the two requests. */ }
                 catch (UnauthorizedAccessException) { }
             }
-            else if (IsModel)
+            else if (IsModel || IsDocument)
             {
                 var uri = new Uri(e.Request.Uri);
                 var folder = new Uri(page, ".");
@@ -53,9 +54,9 @@ sealed class MediaPage
                 var rel = Uri.UnescapeDataString(folder.MakeRelativeUri(uri).ToString());
                 if (rel.Length > 1024 || rel.Contains('\\') || rel.Split('/').Any(p =>
                     p is "." or ".." or "" || p.EndsWith('.') || p.EndsWith(' ') || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) return;
-                var script = rel == "model.js" || (rel.StartsWith("three/") && rel.EndsWith(".js"));
+                var script = IsModel && (rel == "model.js" || (rel.StartsWith("three/") && rel.EndsWith(".js")));
                 var ext = Path.GetExtension(rel).ToLowerInvariant();
-                if (!script && ext is not (".bin" or ".png" or ".jpg" or ".jpeg" or ".webp")) return;
+                if (!script && !(IsModel && ext == ".bin") && ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".gif")) return;
                 var src = script ? AppContext.BaseDirectory : Path.GetDirectoryName(path)!;
                 try
                 {
@@ -71,11 +72,12 @@ sealed class MediaPage
             }
         };
         core.WebMessageReceived += (_, e) => {
-            if (IsModel || page == null || path == null || e.Source != page.AbsoluteUri || core.Source != e.Source) return;
+            if (IsModel || IsDocument || page == null || path == null || e.Source != page.AbsoluteUri || core.Source != e.Source) return;
             try
             {
                 using var doc = JsonDocument.Parse(e.WebMessageAsJson);
                 var data = doc.RootElement;
+                if (inline && data.TryGetProperty("close", out var close)) { panel.BeginInvoke(panel.Close); return; }
                 var png = Convert.FromBase64String(data.GetProperty("png").GetString()!);
                 var mask = Convert.FromBase64String(data.GetProperty("mask").GetString()!);
                 using var save = new SaveFileDialog {
@@ -92,8 +94,7 @@ sealed class MediaPage
                     paths = new[] { save.FileName, maskPath }, source = path,
                     time = data.GetProperty("time").GetString(), note = data.GetProperty("note").GetString()
                 });
-                using var stdout = Console.OpenStandardOutput();
-                stdout.Write(result);
+                session.Review = result;
                 panel.BeginInvoke(panel.Close);
             }
             catch (Exception ex) { MessageBox.Show(panel, ex.Message, "Cannot attach review"); }

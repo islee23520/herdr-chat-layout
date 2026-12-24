@@ -8,8 +8,9 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Markdig" Version="1.8.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
-    <Content Include="media.html;model.html;model.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="media.html;document.html;model.html;model.js" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="WinFormsOnly" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>

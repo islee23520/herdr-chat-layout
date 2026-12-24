@@ -12,9 +12,6 @@ import { renderTopQuickStrip } from './topbar-strip.js';
 
 export const renderTopBar = (ctx) => {
   const { view, t, sidebarHidden, artifactHidden } = ctx;
-  const currentTheme = String(settings()?.theme || 'theme');
-  const currentLayout = String(shared('layout') || 'chat');
-  const apMode = shared(APPEARANCE_KEY);
   const swarmWorking = (shared(INSPECTOR_DATA_KEY)?.swarm?.counts?.working || 0) > 0;
   const stopDrag = (_e, cx) => cx.stop_propagation();
   const own = (el) => el.on_mouse_down('left', stopDrag).on_mouse_down('right', stopDrag);
@@ -51,27 +48,27 @@ export const renderTopBar = (ctx) => {
         .on_click(() => run('app.palette'))
         .child(chrome.isMac ? '⌘P' : 'Ctrl+P'))))
     .when(!quickStrip, (el) => el
-      .child(div().flex_shrink(0).text_size(14).font_semibold().child('herdr / team chat'))
+      .child(div().flex_shrink(0).text_size(14).font_semibold().child('Herdr'))
       .child(div().flex_1().min_w(4))
-      .child(own(h_flex().id('top-palette-bar').flex_shrink(1).w(320).min_w(110).h(26).px(10).items_center().rounded(6).bg(t.surface).border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer()
+      .child(own(h_flex().id('top-palette-bar').flex_shrink(1).w(320).min_w(110).h(26).px(10).items_center().rounded(9).bg(t.chrome).text_size(11.5).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
-        .child(div().min_w(0).truncate().child(`Command palette (${chrome.paletteHint})`))))
+        .child(div().min_w(0).truncate().child(`Search commands     ${chrome.paletteHint}`))))
       .child(div().flex_1().min_w(4)))
     .child(own(h_flex().id('top-theme-btn').h(26).px(9).gap(6).flex_shrink(0).items_center().rounded(6).cursor_pointer()
-      .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
+      .bg('#00000000').hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 480 }))
       .child(div().size(9).rounded(99).bg(t.accent))
-      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(currentTheme))
-      .when(apMode === 'system', (e) => e.child(div().text_size(9.5).text_color(t.dim).child('auto')))))
+      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child('Theme'))
+      ))
     .child(own(h_flex().id('top-keys-btn').h(26).px(9).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
-      .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
+      .bg('#00000000').hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'keys' }, kind: 'popup', width: 440, height: 540 }))
-      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child('⌨ Keys'))))
+      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child('Shortcuts'))))
     .child(own(h_flex().id('top-mode-btn').h(26).px(9).gap(6).flex_shrink(0).items_center().rounded(6).cursor_pointer()
-      .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
+      .bg('#00000000').hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 }))
-      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child(`Mode · ${currentLayout}`))))
+      .child(div().text_size(11.5).font_medium().text_color(t.foreground).child('Layout'))))
     .child(own(h_flex().id('top-right-sidebar-btn').h(26).px(8).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(!artifactHidden ? t.selected : t.surface).border(1).border_color(!artifactHidden ? t.accent : t.border)
       .text_size(12).text_color(!artifactHidden ? t.accent : t.muted)
@@ -152,7 +149,7 @@ export const renderSwitcher = (ctx) => {
 
   const actionRow = (id, label, kbd, onClick) =>
     h_flex().id(id).h(34).px(10).gap(8).items_center().rounded(7).cursor_pointer()
-      .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
+      .bg('#00000000').hover((st) => st.bg(t.hover))
       .on_click(() => { if (overlayId) closeOverlay(overlayId); onClick(); })
       .child(div().flex_1().text_size(12).text_color(t.foreground).child(label))
       .child(badge(kbd, t, false));

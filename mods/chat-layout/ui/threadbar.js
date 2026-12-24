@@ -1,3 +1,4 @@
+import { canPreview, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { hc, notify, openOverlay, props, run, setShared, shared } from 'herdr';
@@ -32,7 +33,10 @@ export const renderThreadBar = (ctx) => {
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
     .child(h_flex().h(46).flex_shrink(0).px(16).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.7))
       .child(div().text_size(16).font_semibold().truncate().child('# ' + (channel?.name || '')))
-      .child(badge('TERMINAL', t, true))
+      .when(canPreview(), e => e.child(
+        h_flex().id('terminal-preview').h(26).px(9).items_center().rounded(8).bg(t.chrome)
+          .cursor_pointer().text_size(11).text_color(t.foreground).hover(st => st.bg(t.hover))
+          .on_click((_, cx) => openPreview(view, cx)).child('Preview')))
       .when(Boolean(activeTarget), (e) => e
         .child(div().text_size(12).font_medium().text_color(t.muted).truncate().child(activeTarget.name))
         .child(badge(activeTarget.address, t, false))
