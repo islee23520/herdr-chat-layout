@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10141c;color:#eef2fa;font:13px system-ui;display:flex;flex-direction:column;height:100vh}
+main{position:relative;display:grid;place-items:center;flex:1;min-height:0;overflow:hidden}
+img,video,canvas{position:absolute;width:100%;height:100%;object-fit:contain}
+canvas{cursor:crosshair;touch-action:none}
+footer{display:flex;gap:6px;flex-wrap:wrap;padding:8px;align-items:center;background:#1e232e}
+input,button{min-width:0;border:1px solid #50596c;border-radius:6px;background:#2a3342;color:inherit;padding:6px}
+button{cursor:pointer}button:hover{background:#485466}
+button[aria-pressed=true],#save{background:#285cbf;border-color:#759ef0}
+button:disabled{opacity:.5;cursor:default}
+#note{flex:1;min-width:110px}#size{width:74px;padding:0}#status{margin-right:auto}
+</style>
+<main><__TYPE__ controls playsinline></__TYPE__><canvas hidden></canvas></main>
+<footer>
+  <button id="pen" disabled>Pen</button>
+  <input id="size" type="range" min="1" max="80" value="14" aria-label="Brush width">
+  <button id="undo" disabled>Undo</button>
+  <button id="clear" disabled>Clear</button>
+  <span id="status">Loading…</span>
+</footer>
+<footer>
+  <input id="note" placeholder="Describe the change…" maxlength="2000">
+  <button id="save" disabled>Add to draft</button>
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+const media = document.querySelector('video,img'), video = media.tagName === 'VIDEO';
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const frame = document.createElement('canvas');
+let strokes = [], drawing = false, time = '';
+function ready() {
+  const w = video ? media.videoWidth : media.naturalWidth;
+  const h = video ? media.videoHeight : media.naturalHeight;
+  const scale = Math.min(1, 4096 / Math.max(w,h));
+  canvas.width = frame.width = Math.round(w * scale);
+  canvas.height = frame.height = Math.round(h * scale);
+  $('pen').disabled = false;
+  $('status').textContent = w + ' × ' + h;
+  document.title = 'Review ' + $('status').textContent;
+}
+media.addEventListener(video ? 'loadeddata' : 'load', ready);
+media.onerror = () => $('status').textContent = 'Cannot decode media';
+window.chrome.webview.addEventListener('message', () => {
+  if (!canvas.hidden || $('note').value) $('status').textContent = 'File changed · save marks first';
+  else location.reload();
+});
+media.src = 'asset';
+function paint(mask = false) {
+  ctx.fillStyle = 'black';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  if (!mask) ctx.drawImage(frame,0,0);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.strokeStyle = mask ? 'white' : 'rgba(255,48,86,.72)';
+  for (const stroke of strokes) {
+    ctx.lineWidth = stroke.size;
+    ctx.beginPath();
+    for (const [x,y] of stroke.points) ctx.lineTo(x,y);
+    ctx.stroke();
+  }
+  $('save').disabled = $('undo').disabled = $('clear').disabled = !strokes.length;
+}
+$('pen').onclick = () => {
+  if (!canvas.hidden) {
+    if (strokes.length && !confirm('Discard marks and return to playback?')) return;
+    strokes = [];
+    paint();
+    canvas.hidden = true;
+    $('pen').setAttribute('aria-pressed','false');
+    return;
+  }
+  if (video) {
+    media.pause();
+    time = new Date(media.currentTime * 1000).toISOString().slice(11,23);
+    $('status').textContent = time;
+  }
+  const f = frame.getContext('2d');
+  f.clearRect(0,0,frame.width,frame.height);
+  f.drawImage(media,0,0,frame.width,frame.height);
+  canvas.hidden = false;
+  $('pen').setAttribute('aria-pressed','true');
+  paint();
+};
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  const s = Math.min(r.width/canvas.width,r.height/canvas.height);
+  return [(e.clientX-r.left-r.width/2)/s + canvas.width/2, (e.clientY-r.top-r.height/2)/s + canvas.height/2];
+}
+canvas.onpointerdown = e => {
+  const [x,y] = point(e);
+  if (!e.isPrimary || e.button !== 0 || x<0 || y<0 || x>canvas.width || y>canvas.height) return;
+  canvas.setPointerCapture(e.pointerId);
+  drawing = true;
+  strokes.push({size: +$('size').value, points:[[x,y],[x+.01,y]]});
+  paint();
+};
+canvas.onpointermove = e => {
+  if (drawing && e.isPrimary) { strokes.at(-1).points.push(point(e)); paint(); }
+};
+canvas.onlostpointercapture = () => drawing = false;
+$('undo').onclick = () => { strokes.pop(); paint(); };
+$('clear').onclick = () => { strokes = []; paint(); };
+$('save').onclick = () => {
+  const encode = () => canvas.toDataURL('image/png').split(',')[1];
+  const png = encode();
+  paint(true);
+  const mask = encode();
+  paint();
+  window.chrome.webview.postMessage({png, mask, time, note:$('note').value});
+};
+</script>

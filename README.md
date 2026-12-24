@@ -73,6 +73,57 @@ herdr-app do layout.switch --name chat
 
 On Linux/macOS, `./install.sh` wraps `python3 -B install.py`.
 
+### Windows embedded preview (optional)
+
+With the .NET 8 SDK (or newer), .NET 8 Desktop Runtime and Edge WebView2 Runtime installed, run:
+
+```powershell
+python -B install.py --windows-preview
+herdr-app do layout.switch --name chat
+```
+
+Close any active preview before reinstalling. The flag builds the helper from source and
+installs it inside the backed-up mod directory. No changes to herdr-core or the Herdr
+binary are needed. A normal install omits this feature.
+
+- In chat, click **Preview** beside Attach (or run `herdr-app do chat-layout.preview`).
+  Open a local file or enter a URL including its scheme. Use **↔** for more room and **✕** to dismiss.
+- Local Markdown images offer **Mark up**. Local video and HTML paths and loopback URLs
+  get clickable cards. Quote paths with spaces or use Markdown. Video opens over the
+  clicked message, web pages in the right half. The child panel stays fixed while chat
+  scrolls. Only one preview is active per window.
+- Pause a recording at the relevant moment or press **Pen** to freeze it. Draw, adjust
+  brush size, undo or clear. Enter a note and choose **Add to draft**. Save under a new
+  PNG name. The sibling `.mask.png` has white marks over black. Both files are yours to keep.
+  The draft includes the source and video time. Review before sending. Switching sessions
+  or exceeding the attachment limit leaves files on disk without inserting them.
+- Supported local formats depend on WebView2 codecs. Try PNG/JPEG/WebP, H.264 MP4 or
+  WebM. Annotations are single frames, scaled to at most 4096 pixels on the longest side.
+  SVG and HTML open as active documents after confirmation, without the drawing tools.
+- Only open trusted content. The browser uses an InPrivate profile. Top-level navigation
+  is limited to the selected document or web origin. HTTP is limited to loopback and
+  HTTPS is available by explicit address. Popups, downloads and permission requests
+  are denied. A page can still make network requests. No remote path is fetched by the helper.
+- The preview uses Herdr's local exec API with a 10-minute limit. Save before timeout,
+  switching previews, refreshing, changing layouts or closing the app.
+
+#### Inspecting 3D output
+
+Open a GLB, glTF or FBX file or click its **3D** card. Drag to orbit, use the wheel
+to zoom and right-drag to pan. Switch between Material, Albedo, Normals, UV checker,
+Wireframe and Solid. Fit, Front, Side, Orbit, Grid and a light background help with
+inspection. Use the clip picker, playback speed and timeline for animated models.
+Changes to the main file reload the mesh while retaining the camera and surface mode.
+The time shown in the corner covers loading and shader preparation inside the page,
+excluding the host startup. Static scenes render on demand.
+
+The optional installer fetches a pinned, integrity-checked Three.js package (MIT)
+from npm. It copies the required browser modules and license next to the helper.
+No CDN is used while viewing a model. Prefer self-contained, uncompressed GLB.
+The model page can request subordinate BIN, PNG, JPEG and WebP files under the
+selected directory. External URLs, parent directories, reparse points, Draco and
+KTX2 are unsupported. Changes to sidecars alone require a refresh.
+
 ## Rollback
 
 ```sh

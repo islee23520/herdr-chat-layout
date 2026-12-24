@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 BACKUP_TARGETS = (
@@ -126,11 +127,24 @@ def install_files(repo_dir: Path, app_home: Path) -> int:
     return sum(1 for p in mod_dst.rglob("*") if p.is_file())
 
 
+def build_preview(repo_dir: Path, dest: Path) -> None:
+    if sys.platform != "win32":
+        raise SystemExit("--windows-preview requires Windows")
+    subprocess.run([
+        "dotnet", "publish", str(repo_dir / "windows-preview"),
+        "--artifacts-path", str(dest / "build"), "-c", "Release",
+        "-o", str(dest / "publish"),
+    ], check=True, stdout=sys.stderr)
+    from preview_assets import install_three
+    install_three(dest / 'publish')
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Install herdr-chat-layout safely with backup.")
     parser.add_argument("--skip-check", action="store_true", help="Skip running herdr-app check")
     parser.add_argument("--install-app", action="store_true", help="Install herdr-app first if missing")
     parser.add_argument("--json", action="store_true", help="Print structured JSON summary")
+    parser.add_argument("--windows-preview", action="store_true", help="Build and install the WebView2 child panel (.NET 8 SDK)")
     args = parser.parse_args(argv)
 
     herdr_bin = find_herdr_app()
@@ -138,6 +152,10 @@ def main(argv: list[str] | None = None) -> int:
         herdr_bin = install_herdr_app()
 
     repo_dir = Path(__file__).resolve().parent
+    preview = None
+    if args.windows_preview:
+        preview = tempfile.TemporaryDirectory(prefix="herdr-preview-")
+        build_preview(repo_dir, Path(preview.name))
     app_home = default_app_home()
     for sub in ("layouts", "mods", "themes", ".backups"):
         (app_home / sub).mkdir(parents=True, exist_ok=True)
@@ -154,6 +172,11 @@ def main(argv: list[str] | None = None) -> int:
     shutil.copy2(rollback_src, standalone_rollback)
 
     file_count = install_files(repo_dir, app_home)
+    if preview:
+        mod = app_home / "mods" / "chat-layout"
+        shutil.copytree(Path(preview.name) / "publish", mod / "preview-bin")
+        (mod / "lib" / "preview-config.js").write_text("export const enabled = true;\n", encoding="utf-8")
+        preview.cleanup()
     check_status = "skipped"
     check_output = ""
 

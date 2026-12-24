@@ -1,3 +1,4 @@
+import { canPreview, openPreview } from './preview.js';
 import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { Textarea, h_flex, v_flex } from 'gpui-base';
@@ -179,6 +180,11 @@ export const renderComposer = (ctx) => {
               .hover((st) => st.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => pickAndAttachFiles(view, cx))
               .child('+ Attach'))
+            .when(canPreview(), e => e.child(
+              h_flex().id('open-preview').flex_shrink(0).px(8).py(3).rounded(6).cursor_pointer()
+                .bg(t.raised).border(1).border_color(t.border).text_size(11).text_color(t.accent)
+                .hover(st => st.bg(t.hover).border_color(t.accent))
+                .on_click((_, cx) => openPreview(view, cx)).child('Preview')))
             .child(h_flex().id('voice-btn').flex_shrink(0).px(8).py(3).rounded(6).items_center().justify_center().cursor_pointer()
               .bg(view.voiceState === 'recording' ? alpha(t.blocked, 0.22) : (view.voiceState === 'transcribing' ? alpha(t.accent, 0.16) : t.raised))
               .border(1).border_color(view.voiceState === 'recording' ? t.blocked : (view.voiceState === 'transcribing' ? t.accent : t.border))

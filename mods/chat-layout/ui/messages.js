@@ -1,3 +1,5 @@
+import { previewLinks } from '../lib/preview.js';
+import { canPreview, openPreview } from './preview.js';
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { hc, notify } from 'herdr';
@@ -45,6 +47,10 @@ const renderImageStrip = (view, refs, keyPrefix, t) => {
           .border(1).border_color(t.border).bg(t.raised).hover((st) => st.border_color(t.accent))
           .on_click(() => view.openImageViewer(entry, ref))
           .child(image(entry.rel).w(240).h(150))
+          .when(canPreview() && ref.kind === 'local', e => e.child(
+            div().id(keyPrefix + '-pen-' + i).px(8).py(5).text_size(11).text_color(t.accent)
+              .on_click((_, cx) => { cx.stop_propagation(); openPreview(view, cx, ref.src); })
+              .child('✎ Mark up')))
           .child(div().px(8).py(4).border_t(1).border_color(t.border).text_size(10).text_color(t.muted).truncate().child(entry.label))
       );
     } else if (entry.status === 'loading') {
@@ -132,6 +138,17 @@ export const buildFeedChildren = (ctx) => {
     const { work, text } = groupTurnParts(turn);
     const msgKey = `turn-${addr}-${idx}`, turnTime = shortTimeHHMM(turn.at);
     const imgStrip = renderImageStrip(view, turn.images, msgKey, t);
+    const previews = canPreview() ? previewLinks(text, targetMachine, target?.cwd) : [];
+    const cards = previews.map(({ path, type }, i) =>
+      h_flex().id(msgKey + '-preview-' + i).max_w_full().min_w(0).gap(8).px(12).py(9)
+        .bg(t.raised).rounded(8).border(1).border_color(t.border).cursor_pointer()
+        .hover(s => s.border_color(t.accent))
+        .on_mouse_down('left', (event, cx) => {
+          cx.stop_propagation();
+          openPreview(view, cx, path, type === 'Video' ? event.bounds : null);
+        })
+        .child(div().text_color(t.accent).child(type === 'Video' ? '▶ Video' : '▣ ' + type))
+        .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(path)));
     const selCtx = { view, msgKey, machine: targetMachine };
     const extMeta = target?.isDori ? renderDoriTurnHeaderMeta(turn, idx, view, t) : null;
     if (turn.role === 'user') {
@@ -150,6 +167,7 @@ export const buildFeedChildren = (ctx) => {
                 .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, showText, view))
                 .child(renderSelectableText(msgKey, showText, t, selCtx))
             ))
+            .children(cards)
             .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
       );
       return;
@@ -179,6 +197,7 @@ export const buildFeedChildren = (ctx) => {
               .child(renderMarkdownBlocks(msgKey, disp.text, t, selCtx))
               .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t)))
           ))
+          .children(cards)
           .when(Boolean(artStrip), (e) => e.child(artStrip))
           .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
     );

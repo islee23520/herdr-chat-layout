@@ -1,3 +1,4 @@
+import { openPreview } from './ui/preview.js';
 import * as fs from 'fs/promises';
 import { View, div } from 'gpui-kit';
 import { InputState, ScrollHandle, TextareaState, v_flex } from 'gpui-base';
@@ -166,6 +167,7 @@ export default class Chat extends View {
       for (;;) {
         const cmd = await nextCommand(); if (!cmd) break;
         if (cmd === 'focus' || cmd === 'focus-input') this.focusComposer(cx);
+        else if (cmd === 'preview') openPreview(this, cx);
         else if (cmd === 'voice-toggle') toggleVoiceInput(this, cx, { appHome, checking, exec, readTextFile, notify });
         else if (cmd === 'move-to') this.openMoveTo(cx);
         else if (cmd === 'refresh') { const cur = getCurrentTarget(); if (cur?.address) { this.refreshTranscript(cx, cur.address, true); this.refreshNative(cx, cur, true, true); this.refreshSlash(cx, cur, true); } }
