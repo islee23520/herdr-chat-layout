@@ -11,6 +11,7 @@ import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStri
 import { badge, dot, uiIcon } from './primitives.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
+import { renderRoomSubCard } from './subagent-feed-cards.js';
 
 export const getRoomFeedMemo = (ctx) => {
   const { view, target, roomSessions = [], roomSent = [] } = ctx;
@@ -190,11 +191,13 @@ export const buildProjectRoomChildren = (ctx) => {
       .child(renderMarkdownBlocks(msgKey, disp.text, t, { view, msgKey, machine: targetMachine, availW }))
       .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t))) : null;
     const openEditor = (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(item.session || { address: item.address }, persona, { openOverlay }); };
-    const isSub = Boolean(item.session?.isSubAgent);
-    const parentAddr = isSub ? (item.session?.parentAddress || '') : '';
-    const parentP = parentAddr ? personaMap.get(parentAddr) : null;
+    const isSub = Boolean(item.isSubReport || item.session?.isSubAgent);
+    const parentAddr = isSub ? (item.parentAddress || item.session?.parentAddress || '') : '';
+    const parentP = item.parentPersona || (parentAddr ? personaMap.get(parentAddr) : null);
     const replyAddr = parentAddr || item.address, replyP = parentP || persona;
     const replyTo = (_e, cx) => { cx?.stop_propagation?.(); view.roomReplyTarget = { address: replyAddr, handle: replyP.handle, displayName: replyP.displayName, colorIdx: replyP.colorIdx, preview: String(item.text || '').replace(/\s+/g, ' ').trim().slice(0, 80) }; view.focusComposer?.(cx, true); cx?.notify?.(); };
+
+    if (isSub) { children.push(renderRoomSubCard({ item, idx, msgKey, timeStr, parentP, replyP, replyTo, workEl, bodyEl, artEl, imgEl, view, t })); return; }
 
     if (item.compact) {
       children.push(

@@ -11,7 +11,6 @@ import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { formatSessionDisplayLabel, formatSessionMonogram } from '../lib/session-title.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
-import { clearSplitDrag, startSplitDrag } from '../lib/split-layout.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, botAvatar, dot, miniStatusTag, uiIcon } from './primitives.js';
 
@@ -31,7 +30,7 @@ export const closeBtn = (id, key, label, view, t, onConfirm) => {
     .child(confirming ? div().text_size(9.5).child(label) : uiIcon('x', 11, t.dim));
 };
 
-export const renderPersonaSidebarRow = (sess, persona, { activeTarget, doriSelected, view, t, openOverlay }) => {
+export const renderPersonaSidebarRow = (sess, persona, { activeTarget, doriSelected, view, t, openOverlay, subCount = 0, subOpen = false, onToggleSubs = null }) => {
   const isSel = !doriSelected && activeTarget?.address === sess.address;
   const p = persona || resolveSessionPersona(sess, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY));
   const acc = personaAccentColor(p?.colorIdx, t);
@@ -41,56 +40,55 @@ export const renderPersonaSidebarRow = (sess, persona, { activeTarget, doriSelec
   const avP = p ? { ...p, displayName: label, monogram: formatSessionMonogram(sess, p) } : p;
   const dutyLine = p?.duty || (p?.role && p.role !== p.runtime ? p.role : '') || '';
   const showRt = Boolean(p?.runtime && dutyLine && p.runtime !== dutyLine && p.runtime !== p.role);
-  const dragPayload = { kind: 'item', address: sess.address, spaceId: sess.spaceId || '', label };
-  return h_flex().id(`sp-persona-${sess.address}`).ml(16).mr(6).px(6).py(4).gap(7)
+  const totalSubs = subCount || sess.subCount || 0;
+  return h_flex().id(`sp-persona-${sess.address}`).ml(14).mr(6).px(6).py(4).gap(6)
     .items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
     .bg(isSel ? t.selected : '#00000000').border_l(2).border_color(isSel ? t.accent : '#00000000')
     .hover((st) => st.bg(isSel ? t.selected : t.hover))
-    .on_mouse_down('left', (e, cx) => { cx.stop_propagation(); view._pendingSplit = { payload: dragPayload, x: e?.position?.x ?? 0, y: e?.position?.y ?? 0 }; })
-    .on_mouse_move((e, cx) => {
-      const ps = view._pendingSplit;
-      if (!ps || ps.payload.address !== sess.address) return;
-      if (Math.hypot((e?.position?.x ?? 0) - ps.x, (e?.position?.y ?? 0) - ps.y) >= 6) { view._pendingSplit = null; startSplitDrag(ps.payload, { setShared }); cx.notify(); }
-    })
-    .on_click((_e, cx) => { cx.stop_propagation(); view._pendingSplit = null; clearSplitDrag({ setShared }); view.selectItem(sess, false, cx); })
+    .on_click((_e, cx) => { cx.stop_propagation(); view.selectItem(sess, false, cx); })
     .child(personaAvatar(avP, sess.status, t, {
-      size: 26, bgCutout: t.chrome, id: `sp-p-av-${sess.address}`,
+      size: 24, bgCutout: t.chrome, id: `sp-p-av-${sess.address}`,
       onClick: (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(sess, p, { openOverlay }); },
     }))
     .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(1)
       .child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold()
           .text_color(isSel ? t.foreground : acc).child(label))
-        .when(Boolean(sess.subCount > 0), (e) => e.child(badge(`서브 ${sess.subCount}`, t, false)))
         .when(Boolean(tag), (e) => e.child(tag))
         .when(Boolean(shortId), (e) => e.child(div().flex_shrink(0).text_size(9).text_color(isSel ? t.accent : t.dim).child(shortId))))
       .when(Boolean(dutyLine), (e) => e.child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(isSel ? t.foreground : t.muted).child(dutyLine))
         .when(showRt, (r) => r.child(div().flex_shrink(0).text_size(8.5).text_color(t.dim).child(p.runtime))))))
-    .child(h_flex().id(`sp-split-${sess.address}`).tooltip('화면 분할로 열기 (또는 행을 드래그)').size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
-      .hover((st) => st.bg(t.hover))
-      .on_mouse_down('left', (_e, cx) => cx.stop_propagation()).on_mouse_up('left', (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); startSplitDrag(dragPayload, { setShared }); cx.notify(); })
-      .child(uiIcon('panel-right', 10, t.dim)));
+    .when(totalSubs > 0, (e) => e.child(
+      h_flex().id(`sp-sub-tog-${sess.address}`).tooltip(subOpen ? '하위 레인 접기' : '하위 레인 펼치기').h(18).px(4).gap(2).rounded(4).flex_shrink(0).items_center().cursor_pointer()
+        .bg(subOpen ? alpha(t.accent, 0.16) : t.raised).border(1).border_color(subOpen ? alpha(t.accent, 0.45) : t.border)
+        .text_size(9).font_semibold().text_color(subOpen ? t.accent : t.muted)
+        .hover((st) => st.bg(t.hover).border_color(t.accent))
+        .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); onToggleSubs?.(cx); })
+        .child(uiIcon(subOpen ? 'chevron-down' : 'chevron-right', 8.5, subOpen ? t.accent : t.muted))
+        .child(`↳${totalSubs}`)
+    ));
 };
 
 export const renderSubRow = (sub, activeTarget, prefix, view, t, pins) => {
   const isSel = activeTarget?.address === sub.address;
   const key = `${prefix}-sub-${sub.address}`;
   const tag = miniStatusTag(sub.status, t);
+  const narrow = (view?.sidebarWidth || 216) < 250;
   const p = sub?.address ? resolveSessionPersona(sub, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)) : null;
-  return h_flex().id(key).h(28).ml(24).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+  const shortId = bareAddr(sub.address);
+  return h_flex().id(key).h(26).ml(26).mr(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(5).cursor_pointer()
     .bg(isSel ? t.selected : '#00000000')
-    .border_l(2).border_color(isSel ? t.accent : t.border)
+    .border_l(1).border_color(isSel ? t.accent : alpha(t.border, 0.85))
     .hover((st) => st.bg(isSel ? t.selected : t.hover))
-    .on_click((_e, cx) => view.selectItem(sub, false, cx))
-    .child(uiIcon('corner-up-right', 10, t.dim))
+    .on_click((_e, cx) => { cx.stop_propagation(); view.selectItem(sub, false, cx); })
     .child(dot(sub.status, t))
-    .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(formatSessionDisplayLabel(sub, p)))
-    .when(Boolean(tag), (e) => e.child(tag))
-    .child(badge(sub.address, t, isSel).max_w(64).truncate())
-    .child(pinBtn(`pin-${key}`, makeItemPin(sub), isPinned(pins, pinKeyForItem(sub)), t))
-    .child(closeBtn(`kill-${key}`, key, '?', view, t, () => run('terminal.kill', { terminal: sub.address })));
+    .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(isSel ? t.foreground : t.muted).child(formatSessionDisplayLabel(sub, p)))
+    .when(!narrow && Boolean(tag), (e) => e.child(tag))
+    .when(Boolean(shortId), (e) => e.child(div().flex_shrink(0).text_size(9).text_color(isSel ? t.accent : t.dim).child(shortId)))
+    .when(!narrow, (e) => e.child(pinBtn(`pin-${key}`, makeItemPin(sub), isPinned(pins, pinKeyForItem(sub)), t)))
+    .when(!narrow || isSel, (e) => e.child(closeBtn(`kill-${key}`, key, '?', view, t, () => run('terminal.kill', { terminal: sub.address }))));
 };
 
 export const triggerTogglePin = (entry, cx) => {

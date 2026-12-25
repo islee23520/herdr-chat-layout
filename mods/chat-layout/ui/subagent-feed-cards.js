@@ -169,3 +169,28 @@ export const renderSubordinateReportCard = (item, { view, t, mainPersona, target
         onRightClick: onRightCopy(msgKey, item.text || '', view), t,
       })));
 };
+
+export const renderRoomSubCard = ({ item, idx, msgKey, timeStr, parentP, replyP, replyTo, workEl, bodyEl, artEl, imgEl, view, t }) => {
+  const sem = semanticTokens(t), subP = item.subagent || item.persona || {};
+  const subAcc = personaAccentColor(subP?.colorIdx ?? item.persona?.colorIdx ?? 0, t);
+  const railCol = item.tone === 'working' ? sem.working : (item.tone === 'done' ? sem.done : subAcc);
+  const subName = subP?.displayName || subP?.name || '하위 레인';
+  const parentTag = parentP?.displayName ? `↳ ${parentP.displayName}` : '↳ 하위 레인';
+  const footerEl = h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
+    .child(smallAct(`room-sub-rep-${idx}`, `@${replyP.handle}에게 피드백`, 'corner-up-right', t.accent, t, replyTo))
+    .when(Boolean(item.session?.isSubAgent && item.address), (e) => e.child(smallAct(`room-sub-pk-${idx}`, 'Peek', 'terminal', t.muted, t, (_e, cx) => { cx.stop_propagation(); run('terminal.peek', { terminal: item.address }); })))
+    .when(Boolean(item.text), (e) => e.child(copyBtn(msgKey, item.text, view, t)))
+    .child(div().flex_1())
+    .child(div().text_size(9).text_color(t.dim).child(`${parentTag} · 하위 보고`));
+  return h_flex().id(`room-sub-row-${idx}`).w_full().min_w(0).pl(22).gap(8).items_stretch()
+    .child(div().w(2).rounded(2).flex_shrink(0).bg(alpha(railCol, 0.55)))
+    .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
+      .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
+        .child(personaAvatar(subP, item.session?.status || subP?.status || 'done', t, { size: 22, showPresence: true, bgCutout: t.background }))
+        .child(div().text_size(11.5).font_bold().text_color(subAcc).child(subName))
+        .when(Boolean(subP?.role && subP.role !== subName), (e) => e.child(personaRolePill(subP.role, subAcc, t)))
+        .child(badge(parentTag, t, false))
+        .when(Boolean(item.badgeLabel), (e) => e.child(badge(item.badgeLabel, t, item.tone === 'working')))
+        .when(Boolean(timeStr), (e) => e.child(div().text_size(9).text_color(t.dim).child(timeStr))))
+      .child(renderEmbedFrame({ id: `room-sub-emb-${idx}`, accentColor: railCol, badgeLabel: '', title: item.title, workEl, bodyEl, artEl, imgEl, footerEl, onRightClick: item.text ? onRightCopy(msgKey, item.text, view) : null, t })));
+};

@@ -15,7 +15,7 @@ import { selectProjectRoom } from '../lib/room-actions.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { toggleArchiveAndSave, unarchiveAndSave } from '../lib/sidebar-archive.js';
-import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { isCollapsed, partitionSubItems, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
 import { pinBtn, renderPersonaSidebarRow, renderSubRow } from './sidebar-pins.js';
 
@@ -141,11 +141,23 @@ export const buildProjectRows = ({
     );
     if (!memOpen) continue;
     const pMap = resolveProjectPersonas(sessions, shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));
-    for (const s of sessions.slice(0, 8)) {
-      rows.push(s.isSubAgent
-        ? renderSubRow(s, activeTarget, 'pj', view, t, pins)
-        : renderPersonaSidebarRow(s, pMap.get(s.address), { activeTarget, doriSelected, view, t, openOverlay }));
+    const mainList = sessions.filter((s) => !s?.isSubAgent), subList = sessions.filter((s) => s?.isSubAgent);
+    const { byParent, ungrouped } = partitionSubItems(mainList, subList);
+    for (const s of mainList.slice(0, 8)) {
+      const kids = byParent.get(s.address) || [];
+      const subKey = `pj-sub:${s.address}`;
+      const kidActive = kids.some((k) => k.address === activeTarget?.address || k.status === 'working' || k.status === 'blocked');
+      const subOpen = kids.length > 0 && !isCollapsed(col, subKey, !kidActive);
+      rows.push(renderPersonaSidebarRow(s, pMap.get(s.address), {
+        activeTarget, doriSelected, view, t, openOverlay,
+        subCount: kids.length, subOpen,
+        onToggleSubs: (cx) => { toggleCollapsed(col, subKey, !kidActive); cx.notify(); },
+      }));
+      if (subOpen) {
+        for (const kid of kids.slice(0, 6)) rows.push(renderSubRow(kid, activeTarget, 'pj', view, t, pins));
+      }
     }
+    for (const orphanSub of ungrouped.slice(0, 4)) rows.push(renderSubRow(orphanSub, activeTarget, 'pj', view, t, pins));
   }
   return rows;
 };

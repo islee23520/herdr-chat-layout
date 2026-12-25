@@ -130,25 +130,26 @@ export const buildProjectRoomFeed = ({
     const rawTurns = (Array.isArray(nat?.turns) && nat.turns.length > 0 ? nat.turns : (tr?.turns || [])).slice(-20);
     const seenKeys = new Set();
     let lastTs = Number(session?.createdMs) > 0 ? Number(session.createdMs) : 0;
+    const isSubSess = Boolean(session?.isSubAgent), parentAddr = isSubSess ? String(session?.parentAddress || '') : '';
+    const parentPersona = parentAddr ? (mapGet(personaMap, parentAddr) || null) : null;
     const pushTurn = (turn, pendingPrompt = null) => {
-      if (turn?.role === 'subagent') return;
       const rawText = String(turn?.text || ''), role = turn?.role || 'agent', tsMs = parseTurnTs(turn?.at);
-      const text = role === 'user' ? stripContextPrefix(rawText) : rawText;
-      const key = normKey(text);
+      const isNativeSub = role === 'subagent', isSubReport = isNativeSub || (isSubSess && role !== 'user');
+      const text = role === 'user' ? stripContextPrefix(rawText) : rawText, key = normKey(text);
       if (role === 'user' && key) {
         if (isEchoOfRoomSent(addr, key, tsMs)) return;
         const prevEcho = echoedUsers.get(key);
-        if (prevEcho && (!(tsMs > 0 && prevEcho.tsMs > 0) || Math.abs(tsMs - prevEcho.tsMs) <= 15000)) {
-          if (addr && !prevEcho.recipients.includes(addr)) prevEcho.recipients.push(addr);
-          return;
-        }
+        if (prevEcho && (!(tsMs > 0 && prevEcho.tsMs > 0) || Math.abs(tsMs - prevEcho.tsMs) <= 15000)) { if (addr && !prevEcho.recipients.includes(addr)) prevEcho.recipients.push(addr); return; }
       }
       const seenTs = tsMs === 0 && key ? (Number(mapGet(firstSeenMap, `${addr}|${key}`)) || 0) : 0;
       const sortTs = tsMs > 0 ? tsMs : (seenTs > 0 ? seenTs : (lastTs > 0 ? lastTs + 1 : seq + 1));
       lastTs = sortTs;
-      const cls = role === 'user' ? { kind: 'chat', badgeLabel: '', title: '', tone: 'user' } : classifyRoomMessage({ turn, session, pendingPrompt });
+      const subObj = isNativeSub ? (turn.subagent || { displayName: 'Subagent', role: 'Subagent' }) : (isSubSess ? persona : null);
+      const cls = role === 'user' ? { kind: 'chat', badgeLabel: '', title: '', tone: 'user' }
+        : (isSubReport ? { kind: 'report', badgeLabel: isNativeSub ? '서브 보고' : 'HC 하위 레인', title: extractReportTitle(text) || `${subObj?.displayName || subObj?.name || '하위 레인'} 보고`, tone: session?.status === 'working' ? 'working' : 'persona' }
+          : classifyRoomMessage({ turn, session, pendingPrompt }));
       if (key) seenKeys.add(key);
-      const entry = { id: `${addr || 'room'}:${seq}`, address: addr, role, senderKey: role === 'user' ? 'user' : (persona?.id || addr || 'agent'), persona, session, text, recipients: role === 'user' && addr ? [addr] : [], at: turn?.at || '', model: turn?.model || '', images: Array.isArray(turn?.images) ? turn.images : [], artifacts: Array.isArray(turn?.artifacts) ? turn.artifacts : [], artifact: pendingPrompt?.artifact || null, pendingPrompt: pendingPrompt || null, work: Array.isArray(turn?.work) ? turn.work : [], tools: Array.isArray(turn?.tools) ? turn.tools : [], tsMs, sortTs, orderSeq: seq++, ...cls, compact: false };
+      const entry = { id: `${addr || 'room'}:${seq}`, address: addr, role: isNativeSub ? 'agent' : role, isSubReport, parentAddress: isNativeSub ? addr : parentAddr, parentPersona: isNativeSub ? persona : parentPersona, subagent: subObj, senderKey: role === 'user' ? 'user' : (isSubReport ? `sub:${subObj?.id || addr}` : (persona?.id || addr || 'agent')), persona, session, text, recipients: role === 'user' && addr ? [addr] : [], at: turn?.at || '', model: turn?.model || subObj?.model || '', images: Array.isArray(turn?.images) ? turn.images : [], artifacts: Array.isArray(turn?.artifacts) ? turn.artifacts : [], artifact: pendingPrompt?.artifact || null, pendingPrompt: pendingPrompt || null, work: Array.isArray(turn?.work) ? turn.work : [], tools: Array.isArray(turn?.tools) ? turn.tools : [], tsMs, sortTs, orderSeq: seq++, ...cls, compact: false };
       if (role === 'user' && key) echoedUsers.set(key, entry);
       all.push(entry);
     };
@@ -165,8 +166,7 @@ export const buildProjectRoomFeed = ({
     }
     for (const sm of Array.isArray(mapGet(sentMap, addr)) ? mapGet(sentMap, addr) : []) {
       if (!sm || isSentEntryReflected(sm, rawTurns, tr?.raw || '')) continue;
-      const smKey = normKey(stripContextPrefix(sm.text));
-      const tsMs = parseTurnTs(sm.at || sm.tsMs);
+      const smKey = normKey(stripContextPrefix(sm.text)), tsMs = parseTurnTs(sm.at || sm.tsMs);
       if (smKey && isEchoOfRoomSent(addr, smKey, tsMs)) continue;
       seenSent.add(`${addr}|${smKey}`);
       all.push(makeUserItem({ id: sm.id || `sent-map:${seq}`, address: addr, text: sm.text, recipients: [addr], status: sm.status, error: sm.error, tsMs, sortTs: tsMs > 0 ? tsMs : (lastTs > 0 ? lastTs + 1 : seq + 1), orderSeq: seq++ }));
@@ -174,16 +174,15 @@ export const buildProjectRoomFeed = ({
   }
   for (const m of Array.isArray(roomSent) ? roomSent : []) {
     if (!m) continue;
-    const recipients = Array.isArray(m.recipients) ? m.recipients : (m.targetAddr ? [m.targetAddr] : []);
+    const recipients = Array.isArray(m.recipients) ? m.recipients : (m.targetAddr ? [m.targetAddr] : []), tsMs = parseTurnTs(m.at || m.tsMs);
     if (recipients.length === 1 && seenSent.has(`${recipients[0]}|${normKey(m.text)}`)) continue;
-    const tsMs = parseTurnTs(m.at || m.tsMs);
     all.push(makeUserItem({ id: m.id || `sent:${seq}`, address: m.targetAddr || recipients[0] || '', text: m.text, recipients, status: m.deliveryStatus || m.status, error: m.error, tsMs, sortTs: tsMs > 0 ? tsMs : seq + 1, orderSeq: seq++ }));
   }
   all.sort((a, b) => (a.sortTs - b.sortTs) || (a.orderSeq - b.orderSeq));
   const isRep = (it) => it.kind === 'report' || it.kind === 'approval' || it.kind === 'progress';
   const totalCount = all.length, reportCount = all.filter(isRep).length, approvalCount = all.filter((it) => it.kind === 'approval').length;
   let items = filter === 'reports' ? all.filter(isRep) : (filter === 'approvals' ? all.filter((it) => it.kind === 'approval') : all);
-  if (filterPersonaAddr) items = items.filter((it) => (it.role !== 'user' && it.address === filterPersonaAddr) || (it.role === 'user' && (it.address === filterPersonaAddr || it.recipients?.includes(filterPersonaAddr))));
+  if (filterPersonaAddr) items = items.filter((it) => (it.role !== 'user' && (it.address === filterPersonaAddr || it.parentAddress === filterPersonaAddr)) || (it.role === 'user' && (it.address === filterPersonaAddr || it.recipients?.includes(filterPersonaAddr))));
   items = items.map((it, idx) => { const prev = idx > 0 ? items[idx - 1] : null; return { ...it, compact: Boolean(prev && prev.senderKey === it.senderKey && prev.role === it.role && prev.kind === 'chat' && it.kind === 'chat' && (!(it.tsMs > 0 && prev.tsMs > 0) || Math.abs(it.tsMs - prev.tsMs) <= 180000)) }; });
   return { items, totalCount, reportCount, approvalCount };
 };
