@@ -171,6 +171,10 @@ export class ImageCacheManager {
 
   async fetchOne(ref, cacheDir, absDst) {
     const { exec, fs, appHome } = this.deps;
+    if (fs?.stat) {
+      const cached = await fs.stat(absDst).catch(() => null);
+      if (cached?.isFile?.() && cached.size > 0) return true;
+    }
     const appHomePath = typeof appHome === 'function' ? appHome() : '';
     if (ref.kind === 'local') {
       await fs?.mkdir?.(cacheDir, { recursive: true }).catch(() => {});

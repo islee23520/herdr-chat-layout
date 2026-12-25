@@ -61,7 +61,11 @@ export const renderImageStrip = (view, refs, keyPrefix, t) => {
   if (!refs?.length) return null;
   const nodes = [];
   refs.forEach((ref, i) => {
-    const entry = view.imgCache.get(ref.key);
+    let entry = view.imgCache.get(ref.key);
+    if (!entry && ref?.key && view._renderCx) {
+      view.imgCache.ensure(view._renderCx, ref);
+      entry = view.imgCache.get(ref.key);
+    }
     if (!entry) return;
     if (entry.status === 'ready' && entry.rel) {
       nodes.push(

@@ -213,7 +213,7 @@ export default class Chat extends View {
   }
 
   render(cx) {
-    const base = theme(), role = props()?.role;
+    this._renderCx = cx; const base = theme(), role = props()?.role;
     const t = base.background?.toLowerCase() === '#ffffff' ? { ...base, foreground: '#1d1d1f', chrome: '#f5f5f7', muted: '#5f636c', dim: '#737783', accent: '#0066cc', selected: '#e4effc', hover: '#ebedf1', border: '#e5e6e9', input: '#d7d9df' } : base;
     if (role === 'history') return renderHistory(this, t);
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });

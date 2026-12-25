@@ -181,11 +181,11 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
       const prev = view.nativeData.get(target.address), prevSig = nativeSnapshotSig(prev);
       const next = await probeProvider(target, view.transcripts.get(target.address)?.raw || '', kids);
       if (next) {
+        if (next.turns?.length) ensureTurnImages(view, cx, next.turns, target.address, next.resolvedCwd || target.cwd || null);
         if (nativeSnapshotSig(next) !== prevSig || !prev) {
           emitted = true; view.nativeData.set(target.address, next);
           publishSessionDuty(target, next, view.transcripts.get(target.address) || null, { shared, setShared });
           publishSessionTitle(target.address, deriveSessionTitle({ target, nativeState: next, transcript: view.transcripts.get(target.address) || null }), { shared, setShared });
-          if (next.turns?.length) ensureTurnImages(view, cx, next.turns, target.address, next.resolvedCwd || target.cwd || null);
           const machine = resolveTargetMachine(target), kind = machine ? 'remote' : 'local';
           for (const art of (next.artifacts || []).filter((a) => a.kind === 'image').slice(0, 12)) view.imgCache.ensure(cx, { key: `${kind}|${machine || ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
           publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
