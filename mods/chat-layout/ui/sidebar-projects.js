@@ -2,7 +2,7 @@ import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { Input, h_flex } from 'gpui-base';
 import {
-  appHome, checking, notify, openOverlay, readTextFile, run, setShared, shared, writeTextFile,
+  appHome, checking, layout, notify, openOverlay, readTextFile, run, setShared, shared, writeTextFile,
 } from 'herdr';
 import { DEFAULT_AGENT_KEY, TARGET_KEY } from '../lib/channels.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
@@ -13,6 +13,7 @@ import { isPinned, makeItemPin, makeSpacePin } from '../lib/pins.js';
 import { makeRoomAddress } from '../lib/project-room.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
 import { clearSplitDrag, startSplitDrag } from '../lib/split-layout.js';
+import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { toggleArchiveAndSave, unarchiveAndSave } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
@@ -64,8 +65,11 @@ const quickLaunchIn = (project) => {
 };
 
 const openItem = (view, item, cx) => {
-  if ((item.kind === 'space' || item.kind === 'workspace') && item.space && item.sessions.length > 1) {
-    selectProjectRoom(view, item.space, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: item.kind === 'workspace' ? item.folder : '' });
+  if ((item.kind === 'space' || item.kind === 'workspace') && item.space) {
+    selectProjectRoom(view, item.space, cx, {
+      setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout,
+      workspaceCwd: item.kind === 'workspace' ? item.folder : '',
+    });
     return;
   }
   if (item.primaryItem) {
@@ -79,12 +83,12 @@ const openItem = (view, item, cx) => {
 };
 
 export const renderViewModeSwitch = (mode, t, onSetMode) => {
-  const seg = (id, label, value, tip) => h_flex().id(id).tooltip(tip).flex_1().min_w(0).h_full().items_center().justify_center()
+  const seg = (id, label, value, tip) => h_flex().id(id).tooltip(tip).flex_1().min_w(0).h_full().px(3).overflow_hidden().items_center().justify_center()
     .rounded(5).cursor_pointer().bg(mode === value ? t.selected : '#00000000')
-    .text_size(11).font_medium().text_color(mode === value ? t.foreground : t.muted)
+    .text_size(10.5).font_medium().text_color(mode === value ? t.foreground : t.muted)
     .on_click((_e, cx) => onSetMode(value, cx))
     .child(div().min_w(0).truncate().child(label));
-  return h_flex().id('sidebar-view-mode').h(24).p(2).gap(2).w_full().min_w(0).items_center()
+  return h_flex().id('sidebar-view-mode').h(24).p(2).gap(2).w_full().min_w(0).overflow_hidden().items_center()
     .rounded(7).bg(t.raised).border(1).border_color(t.border)
     .child(seg('sidebar-view-projects', '프로젝트', 'projects', '프로젝트별 묶어 보기'))
     .child(seg('sidebar-view-machines', '머신', 'machines', '머신별 묶어 보기'));
@@ -106,6 +110,7 @@ export const buildProjectRows = ({
   view, t, col, projects, hasDef, pins, activeTarget, doriSelected, searching, archivedSet,
 }) => {
   const sem = semanticTokens(t);
+  const narrow = (view?.sidebarWidth || 216) < 250;
   const rows = [];
   if (projects.length === 0) {
     rows.push(h_flex().id('projects-empty').h(26).mx(12).items_center().min_w(0).text_size(10.5).text_color(t.dim)
@@ -115,15 +120,15 @@ export const buildProjectRows = ({
     const pKey = `pj:${project.key}`;
     const hidden = !searching && isCollapsed(col, pKey);
     rows.push(
-      h_flex().id(`pj-hdr-${project.key}`).h(28).mx(6).mt(4).px(5).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+      h_flex().id(`pj-hdr-${project.key}`).h(28).mx(6).mt(4).px(5).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
         .hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => { toggleCollapsed(col, pKey); cx.notify(); })
         .child(uiIcon(hidden ? 'chevron-right' : 'chevron-down', 10, t.muted))
         .child(uiIcon('folder', 11, project.blockedCount ? sem.blocked : t.muted))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.foreground).child(project.label))
-        .when(Boolean(project.machine), (e) => e.child(badge(project.machineLabel, t, false).max_w(56).truncate()))
+        .when(Boolean(project.machine && !narrow), (e) => e.child(badge(project.machineLabel, t, false).max_w(48).truncate()))
         .child(badge(String(project.items.length), t, project.workingCount > 0))
-        .when(hasDef, (e) => e.child(iconBtn(`pj-quick-${project.key}`, 'sparkles', t, () => quickLaunchIn(project), t.muted, '이 프로젝트에서 기본 에이전트 실행')))
+        .when(hasDef && !narrow, (e) => e.child(iconBtn(`pj-quick-${project.key}`, 'sparkles', t, () => quickLaunchIn(project), t.muted, '이 프로젝트에서 기본 에이전트 실행')))
         .child(iconBtn(`pj-add-${project.key}`, 'plus', t, () => openLauncherIn(project), t.muted, '이 프로젝트에 새 세션 열기'))
     );
     if (hidden) continue;
@@ -137,12 +142,12 @@ export const buildProjectRows = ({
       const memOpen = sessions.length > 1 && !isCollapsed(col, memKey, !active);
       const pin = itemPin(item);
       const name = item.isWorktree ? (item.branch || item.label) : item.label;
-      const dragAddr = ((item.kind === 'space' || item.kind === 'workspace') && item.sessions.length > 1 && roomAddr)
+      const dragAddr = ((item.kind === 'space' || item.kind === 'workspace') && roomAddr)
         ? roomAddr
         : (item.primaryItem?.address || '');
       const dragPayload = dragAddr ? { kind: item.kind, address: dragAddr, spaceId: item.space?.id || '', label: name } : null;
       rows.push(
-        h_flex().id(`pj-item-${item.key}`).h(30).ml(14).mr(6).px(6).gap(5).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+        h_flex().id(`pj-item-${item.key}`).h(30).ml(10).mr(6).px(5).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
           .bg(active ? t.selected : '#00000000')
           .border_l(2).border_color(active ? t.accent : t.border)
           .hover((st) => st.bg(active ? t.selected : t.hover))
@@ -164,12 +169,12 @@ export const buildProjectRows = ({
           .child(dot(item.status, t))
           .when(item.isWorktree, (e) => e.child(uiIcon('git-branch', 10, t.dim)))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(active ? t.foreground : t.muted).child(name))
-          .when(item.isWorktree, (e) => e.child(badge('wt', t, false)))
-          .when(!item.isWorktree && Boolean(item.branch), (e) => e.child(badge(item.branch, t, false).max_w(64).truncate()))
-          .when(Boolean(miniStatusTag(item.status, t)), (e) => e.child(miniStatusTag(item.status, t)))
-          .when(Boolean(dragPayload), (e) => e.child(iconBtn(`pj-split-${item.key}`, 'panel-right', t, (cx) => { startSplitDrag(dragPayload, { setShared }); cx.notify(); }, t.dim, '화면 분할로 열기 (또는 행을 드래그)')))
-          .when(Boolean(pin), (e) => e.child(pinBtn(`pin-pj-${item.key}`, pin, isPinned(pins, pin.key), t)))
-          .child(archiveBtn(`arch-pj-${item.key}`, item.archiveEntry, t, archivedSet.has(item.key)))
+          .when(!narrow && item.isWorktree, (e) => e.child(badge('wt', t, false)))
+          .when(!narrow && !item.isWorktree && Boolean(item.branch), (e) => e.child(badge(item.branch, t, false).max_w(54).truncate()))
+          .when(!narrow && Boolean(miniStatusTag(item.status, t)), (e) => e.child(miniStatusTag(item.status, t)))
+          .when(Boolean(dragPayload && (!narrow || active)), (e) => e.child(iconBtn(`pj-split-${item.key}`, 'panel-right', t, (cx) => { startSplitDrag(dragPayload, { setShared }); cx.notify(); }, t.dim, '화면 분할로 열기 (또는 행을 드래그)')))
+          .when(Boolean(pin && (!narrow || isPinned(pins, pin.key))), (e) => e.child(pinBtn(`pin-pj-${item.key}`, pin, isPinned(pins, pin.key), t)))
+          .when(!narrow, (e) => e.child(archiveBtn(`arch-pj-${item.key}`, item.archiveEntry, t, archivedSet.has(item.key))))
       );
       if (!memOpen) continue;
       const pMap = resolveProjectPersonas(sessions, shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));

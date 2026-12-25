@@ -12,14 +12,23 @@ import {
   resolveDefaultAgentArgv, saveDefaultAgent, spacesForMachine,
 } from '../lib/launcher.js';
 import { badge, dot, icon, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
+import { loadResumeCandidates, renderLauncherResumeTab } from './launcher-resume.js';
 
-export const openLauncherOverlay = (target) => {
+export const openLauncherOverlay = (target, opts = {}) => {
   openOverlay({
     mod: 'chat-layout',
-    props: { role: 'launcher', machine: target?.machine ?? null, spaceId: target?.spaceId ?? target?.id ?? '' },
+    props: {
+      role: 'launcher',
+      machine: target?.machine ?? null,
+      spaceId: target?.spaceId ?? target?.id ?? '',
+      folder: target?.cwd ?? target?.folder ?? '',
+      mode: opts.mode || 'new',
+      activeAddress: opts.activeAddress || '',
+      activeProvider: opts.activeProvider || '',
+    },
     kind: 'dialog',
-    width: 580,
-    height: 560,
+    width: 600,
+    height: 580,
   });
 };
 
@@ -46,6 +55,7 @@ export const renderLauncherOverlay = (ctx) => {
   const selectedOpt = machineOpts.find((m) => m.id === selectedKey) || machineOpts[0];
   const machineSpaces = spacesForMachine(spaces(), selectedNorm);
   const activeSpaceObj = machineSpaces.find((s) => s.id === view.launcherSpaceId) || null;
+  const tabMode = view.launcherTab === 'resume' ? 'resume' : 'new';
   const agentList = view.launcherAgentsByMachine.get(selectedKey) || [];
   const installed = agentList.filter((a) => a.installed);
   const missing = agentList.filter((a) => !a.installed);
@@ -136,11 +146,17 @@ export const renderLauncherOverlay = (ctx) => {
     .child(modalHeader(t, {
       id: 'ln-hdr',
       iconName: 'terminal',
-      title: '에이전트 · 터미널 실행',
-      actions: [reloadBtn('ln-reload', Boolean(view.launcherLoading), t, (_e, cx) => loadLauncherAgents(view, cx, selectedNorm, deps, true))],
+      title: tabMode === 'resume' ? '이전 세션 이어가기 · 이동' : '에이전트 · 터미널 실행',
+      actions: [reloadBtn('ln-reload', Boolean(tabMode === 'resume' ? view.launcherResumeLoading : view.launcherLoading), t, (_e, cx) => {
+        if (tabMode === 'resume') loadResumeCandidates(view, cx, view.launcherFolder || activeSpaceObj?.folder || '', selectedNorm, true);
+        else loadLauncherAgents(view, cx, selectedNorm, deps, true);
+      })],
       closeId: 'ln-close',
       onClose: () => { if (overlayId) closeOverlay(overlayId); },
     }))
+    .child(h_flex().px(14).py(7).gap(6).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+      .child(pillBtn('ln-tab-new', '새 세션 시작', tabMode === 'new', (_e, cx) => { view.launcherTab = 'new'; cx.notify(); }, null, false, 'plus'))
+      .child(pillBtn('ln-tab-resume', '이전 세션 이어가기 (Resume)', tabMode === 'resume', (_e, cx) => { view.launcherTab = 'resume'; loadResumeCandidates(view, cx, view.launcherFolder || activeSpaceObj?.folder || '', selectedNorm, false); cx.notify(); }, null, false, 'rotate')))
     .child(v_flex().id('launcher-scroll').flex_1().min_h(0).overflow_y_scrollbar().p(14).gap(10)
       .child(v_flex().gap(6).child(stepHeader('1', '실행 머신', t))
         .child(h_flex().flex_wrap().gap(6).children(machineOpts.map((m) => {
@@ -168,7 +184,8 @@ export const renderLauncherOverlay = (ctx) => {
               .child(uiIcon('folder', 11.5, t.muted))
               .child('폴더 선택')
           ))))
-      .child(v_flex().gap(6).child(stepHeader('3', '에이전트 · 셸', t))
+      .when(tabMode === 'resume', (e) => e.child(renderLauncherResumeTab({ view, t, selectedNorm, activeSpaceObj, folder: view.launcherFolder, overlayId, cx: ctx.cx })))
+      .when(tabMode === 'new', (e) => e.child(v_flex().gap(6).child(stepHeader('3', '에이전트 · 셸', t))
         .when(Boolean(savedDef && defArgv), (e) => e.child(
           h_flex().id('ln-run-default').w_full().min_w(0).px(10).py(7).gap(8).items_center().rounded(8).cursor_pointer()
             .bg(alpha(t.accent, 0.16)).border(1).border_color(t.accent)
@@ -187,7 +204,7 @@ export const renderLauncherOverlay = (ctx) => {
         .child(agentRow('ln-plain-term', null, { icon: 'icons/shell.svg', tint: true }, 'Plain Terminal (shell)', '기본 셸 열기', true, () => launch(null)))
         .children(installed.map((a, i) => agentRow(`ln-ag-${i}`, a, a, a.name || a.key, (a.run || []).join(' '), true, () => launch(a.run))))
         .when(missing.length > 0, (e) => e.child(div().pt(4).text_size(10).text_color(sem.subtleText).child('미설치')))
-        .children(missing.map((a, i) => agentRow(`ln-ms-${i}`, a, a, a.name || a.key, (a.run || []).join(' '), false, null)))))
+        .children(missing.map((a, i) => agentRow(`ln-ms-${i}`, a, a, a.name || a.key, (a.run || []).join(' '), false, null))))))
     .child(h_flex().h(32).flex_shrink(0).px(14).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(10).text_color(sem.subtleText)
       .child(`${selectedOpt?.label || 'This machine (local)'} · ${activeSpaceObj ? `# ${activeSpaceObj.name}` : '새 스페이스'} · 기본 지정 후 즉시 실행 · [Esc] 닫기`));
 };

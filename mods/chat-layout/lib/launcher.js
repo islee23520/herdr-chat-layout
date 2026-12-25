@@ -121,6 +121,9 @@ export const initLauncherState = (view, cx, p, deps) => {
   view.launcherMachine = normalizeMachine(p?.machine);
   view.launcherSpaceId = String(p?.spaceId || '');
   view.launcherFolder = String(p?.folder || '');
+  view.launcherTab = p?.mode === 'resume' ? 'resume' : 'new';
+  view.launcherResumeProvider = 'all';
+  view.launcherResumeAllFolders = !view.launcherFolder && !view.launcherSpaceId;
   view.launcherLoading = false;
   view.launcherError = null;
   view.launcherAgentsByMachine = new Map();

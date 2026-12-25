@@ -200,9 +200,13 @@ export const warmWorkspaceSessionDuties = (view, cx, sessions = [], deps = {}) =
   }
 };
 
-export const selectProjectRoom = (view, space, cx, { setShared, run, TARGET_KEY: targetKey = TARGET_KEY, emitFeedPulse, workspaceCwd = '' } = {}) => {
+export const selectProjectRoom = (view, space, cx, { setShared, shared, layout, run, TARGET_KEY: targetKey = TARGET_KEY, emitFeedPulse, workspaceCwd = '', switchWorkspaceLayout } = {}) => {
   if (!space?.id) return;
   const addr = makeRoomAddress(space.id, workspaceCwd);
+  if (typeof switchWorkspaceLayout === 'function' && typeof layout === 'function') {
+    switchWorkspaceLayout({ spaceId: space.id, workspaceCwd, defaultRoomAddr: addr, layout, run, shared, setShared, cx, view, spaceActive: Boolean(space.active) });
+    return;
+  }
   setShared?.(targetKey, addr);
   if (!space.active) run?.('space.select', { id: space.id });
   run?.('layout.hide', { id: 'thread' });

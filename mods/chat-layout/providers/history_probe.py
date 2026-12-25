@@ -1,41 +1,123 @@
-"""Read only the metadata needed to offer local session choices for a folder."""
-import json
+"""Read local session metadata for AGY, Claude, and Codex resume/switching."""
 from datetime import datetime, timedelta
+import json
 import os
-import sys
 from pathlib import Path
+import sqlite3
+import sys
+import urllib.parse
 
 
 def same(a, b):
     return bool(a and b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
 
+def _parse_file_uri(uri):
+    s = str(uri or "").strip()
+    if not s:
+        return ""
+    if s.lower().startswith("file://"):
+        parsed = urllib.parse.urlparse(s)
+        path = urllib.parse.unquote(parsed.path or "")
+        if os.name == "nt" and len(path) >= 3 and path[0] == "/" and path[2] == ":":
+            path = path[1:]
+        return path
+    return s
+
+
+def _parse_iso_ms(raw):
+    s = str(raw or "").strip()
+    if not s or s.startswith("0001-01-01"):
+        return 0
+    try:
+        s = s.replace(" ", "T", 1)
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        dot = s.find(".")
+        if dot != -1:
+            tz_pos = max(s.find("+", dot), s.find("-", dot))
+            frac = s[dot + 1:tz_pos] if tz_pos != -1 else s[dot + 1:]
+            tail = s[tz_pos:] if tz_pos != -1 else ""
+            s = f"{s[:dot]}.{frac[:6]}{tail}"
+        return int(datetime.fromisoformat(s).timestamp() * 1000)
+    except (ValueError, TypeError, OverflowError):
+        return 0
+
+
 def started_sessions(provider, cwd, created):
     """Return only local interactive sessions in this terminal's launch window."""
-    if not cwd or provider not in ('claude', 'codex'):
+    if not cwd or provider not in ("claude", "codex", "agy"):
         return []
     start = int(created)
     results = []
     for entry in candidates(provider, cwd, start):
         results.append(entry)
-        if len(results) == 2:  # ambiguity is sufficient, never rank by recency
+        if len(results) == 2:
             break
     return results
 
 
 def launch_time(provider, obj):
-    if provider == 'codex':
-        if obj.get('originator') not in ('codex-tui', 'codex_cli_rs') or obj.get('thread_source') not in (None, 'user'):
+    if provider == "codex":
+        if obj.get("originator") not in ("codex-tui", "codex_cli_rs") or obj.get("thread_source") not in (None, "user"):
             return None
-    elif obj.get('isSidechain') or obj.get('type') not in ('user', 'assistant'):
+    elif obj.get("isSidechain") or obj.get("type") not in ("user", "assistant"):
         return None
-    stamp = obj.get('timestamp')
+    stamp = obj.get("timestamp")
     if not isinstance(stamp, str):
         return None
-    return int(datetime.fromisoformat(stamp.replace('Z', '+00:00')).timestamp() * 1000)
+    return _parse_iso_ms(stamp)
+
+
+def _agy_candidates(cwd, created=None):
+    agy_dir = Path(os.getenv("AGY_DATA_DIR") or Path.home() / ".gemini" / "antigravity-cli")
+    db_path = agy_dir / "conversation_summaries.db"
+    if not db_path.is_file():
+        return
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.6)
+        rows = conn.execute(
+            "SELECT conversation_id, title, workspace_uris, last_modified_time "
+            "FROM conversation_summaries "
+            "WHERE killed = 0 AND non_top_level = 0 AND (parent_conversation_id = '' OR parent_conversation_id IS NULL) "
+            "ORDER BY last_modified_time DESC LIMIT 80"
+        ).fetchall()
+    except (sqlite3.Error, OSError):
+        return
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+    for cid, title, uris_raw, lm in rows:
+        if not cid:
+            continue
+        ws_path = ""
+        try:
+            uris = json.loads(uris_raw or "[]")
+            if isinstance(uris, list):
+                for u in uris:
+                    p = _parse_file_uri(u)
+                    if p:
+                        ws_path = p
+                        if cwd and same(p, cwd):
+                            break
+        except (ValueError, TypeError):
+            pass
+        if cwd and not same(ws_path, cwd):
+            continue
+        ts_ms = _parse_iso_ms(lm)
+        if created is not None and (ts_ms <= 0 or not (created - 15000 <= ts_ms <= created + 20000)):
+            continue
+        yield {"id": str(cid), "time": ts_ms, "title": str(title or "").strip()[:120], "cwd": ws_path, "provider": "agy"}
 
 
 def candidates(provider, cwd, created=None):
+    if provider == "agy":
+        yield from _agy_candidates(cwd, created)
+        return
     if provider == "claude":
         root = Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
         paths = root.glob("*/*.jsonl")
@@ -44,11 +126,10 @@ def candidates(provider, cwd, created=None):
         paths = root.glob("*/*/*/rollout-*.jsonl")
     else:
         return
-    if created is not None and provider == 'codex':
-        # Session directories use local dates on some installations and UTC on others.
+    if created is not None and provider == "codex":
         day = datetime.fromtimestamp(created / 1000)
         paths = (f for n in (-1, 0, 1) for f in
-                 (root / (day + timedelta(days=n)).strftime('%Y/%m/%d')).glob('rollout-*.jsonl'))
+                 (root / (day + timedelta(days=n)).strftime("%Y/%m/%d")).glob("rollout-*.jsonl"))
     for path in paths:
         try:
             if created is not None and path.stat().st_mtime * 1000 < created:
@@ -74,24 +155,32 @@ def candidates(provider, cwd, created=None):
                             continue
                         if not created <= ts <= created + 15000:
                             break
-                    if same(obj["cwd"], cwd) and path.stem.endswith(sid):
-                        yield {"id": sid, "time": int(path.stat().st_mtime * 1000)}
+                    if (not cwd or same(obj["cwd"], cwd)) and path.stem.endswith(sid):
+                        yield {"id": sid, "time": int(path.stat().st_mtime * 1000), "cwd": obj["cwd"], "provider": provider}
                     break
         except (OSError, ValueError, AttributeError, KeyError, TypeError):
             continue
 
 
+def recent_all(cwd=""):
+    items = []
+    for prov in ("agy", "codex", "claude"):
+        for entry in candidates(prov, cwd):
+            items.append(entry)
+    items.sort(key=lambda r: -int(r.get("time") or 0))
+    return items[:40]
+
+
 def resolve(provider, folder):
-    if provider not in ("claude", "codex") or not os.path.isdir(folder):
+    if provider not in ("claude", "codex", "agy") or not os.path.isdir(folder):
         return {"error": "작업 폴더를 찾지 못했습니다. 다른 폴더를 선택하세요."}
-    # Avoid shell wrappers and HC template expansion. Do not search the project directory.
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if not os.path.isabs(entry):
             continue
         base = Path(entry)
         options = [base / provider]
         if os.name == "nt":
-            options = [base / (provider + ".exe")]
+            options = [base / (provider + ".exe"), base / (provider + ".cmd")]
             if provider == "claude":
                 options.append(base / "node_modules/@anthropic-ai/claude-code/bin/claude.exe")
         for option in options:
@@ -101,11 +190,15 @@ def resolve(provider, folder):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "started":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "started":
         print(json.dumps(started_sessions(*sys.argv[2:5])))
         sys.exit(0)
-    if sys.argv[1] == "resolve":
+    if cmd == "resolve":
         print(json.dumps(resolve(*sys.argv[2:4])))
+        sys.exit(0)
+    if cmd == "recent":
+        print(json.dumps(recent_all(sys.argv[2] if len(sys.argv) > 2 else "")))
         sys.exit(0)
     results = sorted(candidates(*sys.argv[1:3]), key=lambda r: -r["time"])
     print(json.dumps(results[:30]))

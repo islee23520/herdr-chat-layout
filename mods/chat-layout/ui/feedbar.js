@@ -119,7 +119,13 @@ export const renderFeedHeader = (ctx) => {
         .child(uiIcon('x', 11, t.muted))
     ))
     .child(headerDivider(t))
-    .child(viewModeToggle('feed', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
+    .child(viewModeToggle('feed', (ctx.splitCount || 1) > 1 ? 'chat' : getGlobalViewMode(), (mode, cx) => {
+      if ((ctx.splitCount || 1) > 1 && mode === 'terminal' && ctx.onTogglePaneMode) {
+        const termAddr = !isRoom && target?.address ? target.address : (roomSessions[0]?.address || '');
+        if (termAddr && ctx.onTogglePaneMode('terminal', cx, termAddr)) return;
+      }
+      view.setViewMode(mode, cx);
+    }, t));
 };
 
 export const renderFeedTitleBar = (ctx) => {
@@ -154,9 +160,13 @@ export const renderFeedTabStrip = (ctx) => {
     .when(Boolean(meta), (x) => x.child(div().flex_1().min_w(80).truncate().text_size(10).text_color(t.muted).child(meta)))
     .when(!meta, (x) => x.child(div().flex_1()))
     .when(Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length), (x) => x.child(miniBtn('feed-quick-agent', '빠른 실행', false, t, () => quickLaunchDefault(channel), '기본 에이전트 빠르게 실행')))
+    .child(miniBtn(`feed-resume-${pid}`, '이전 세션 이어가기', false, t, (_ev, cx) => {
+      cx.stop_propagation();
+      openLauncherOverlay(target && !isRoom ? target : channel, { mode: 'resume', activeAddress: !isRoom ? (target?.address || '') : '', activeProvider: ctx.provider || '' });
+    }, 'AGY · Codex · Claude 이전 세션 이어가기 또는 실행 중 세션으로 이동'))
     .when(Boolean(ctx.onSplitRight), (x) => x.child(miniBtn(`split-r-${pid}`, '좌우 분할', false, t, (_ev, cx) => { cx.stop_propagation(); ctx.onSplitRight(cx); }, '오른쪽으로 화면 분할')))
     .when(Boolean(ctx.onSplitDown), (x) => x.child(miniBtn(`split-d-${pid}`, '상하 분할', false, t, (_ev, cx) => { cx.stop_propagation(); ctx.onSplitDown(cx); }, '아래쪽으로 화면 분할')))
-    .child(miniBtn(`feed-split-${pid}`, 'Chat+Term', splitModeOn, t, (_ev, cx) => { cx.stop_propagation(); view.setViewMode(splitModeOn ? 'chat' : 'split', cx); }, '채팅 + 터미널 나란히 보기 전환'))
+    .when(Boolean((ctx.splitCount || 1) === 1), (x) => x.child(miniBtn(`feed-split-${pid}`, 'Chat+Term', splitModeOn, t, (_ev, cx) => { cx.stop_propagation(); view.setViewMode(splitModeOn ? 'chat' : 'split', cx); }, '채팅 + 터미널 나란히 보기 전환')))
     .when(Boolean(!isRoom && target?.address), (x) => x.child(miniBtn('feed-persona-edit', '이름·역할', false, t, (_ev, cx) => { cx.stop_propagation(); openPersonaEditor(target, ctx.activePersona, { openOverlay }); }, '세션 이름 · 역할 편집')))
     .child(miniBtn('toggle-verbose-btn', 'Verbose', verboseOn, t, (_ev, cx) => toggleVerboseMode(cx), '도구 호출 상세 표시 전환'))
     .when(Boolean(target?.address), (x) => x.child(

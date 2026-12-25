@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
-import { openOverlay, run, setShared, shared, spaces } from 'herdr';
+import { layout, openOverlay, run, setShared, shared, spaces } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
@@ -13,6 +13,7 @@ import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { formatSessionDisplayLabel } from '../lib/session-title.js';
 import { archiveKeyForItem, archiveKeyForSpace, archiveKeyForWorkspace } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { personaAccentColor } from './persona-avatar.js';
 import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
@@ -117,18 +118,16 @@ export const buildMachineRows = ({
               .bg(isWsActive ? t.selected : '#00000000')
               .hover((st) => st.bg(isWsActive ? t.selected : t.hover))
               .on_click((_e, cx) => {
-                if (wsSessions.length >= 1) { selectProjectRoom(view, s, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: ws.cwd }); return; }
-                if (wsPinItem) { view.selectItem(wsPinItem, false, cx); return; }
-                setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh');
+                selectProjectRoom(view, s, cx, { setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout, workspaceCwd: ws.cwd });
               })
               .when(wsSessions.length > 0, (e) => e.child(chevron(`ws-mem-tog-${ws.key}`, wsMemKey, !s.active)))
               .child(dot(ws.summary?.aggStatus || s.status || 'idle', t))
               .child(div().text_color(isWsActive ? t.accent : t.dim).text_size(12).child('#'))
               .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isWsActive ? t.foreground : t.muted).child(ws.label))
               .when(wsBlocked > 0, (e) => e.child(statusCountTag(wsBlocked > 1 ? `대기 ${wsBlocked}` : '대기', sem.blocked)))
-              .when(wsWorking > 1, (e) => e.child(statusCountTag(`작업중 ${wsWorking}`, sem.working)))
-              .when(Boolean(wsPin), (e) => e.child(pinBtn(`pin-ws-${ws.key}`, wsPin, isPinned(pins, wsPin.key), t)))
-              .child(archiveBtn(`arch-ws-${ws.key}`, entryFor('workspace', wsKey, ws.key, ws.label, ws.cwd), t, archivedSet.has(wsKey)))
+              .when(wsWorking > 1 && (view?.sidebarWidth || 216) >= 250, (e) => e.child(statusCountTag(`작업중 ${wsWorking}`, sem.working)))
+              .when(Boolean(wsPin && ((view?.sidebarWidth || 216) >= 250 || isPinned(pins, wsPin.key))), (e) => e.child(pinBtn(`pin-ws-${ws.key}`, wsPin, isPinned(pins, wsPin.key), t)))
+              .when((view?.sidebarWidth || 216) >= 250, (e) => e.child(archiveBtn(`arch-ws-${ws.key}`, entryFor('workspace', wsKey, ws.key, ws.label, ws.cwd), t, archivedSet.has(wsKey))))
           );
           if (ws.tabItems?.length > 0 && !wsHidden) {
             for (const sess of ws.tabItems.slice(0, 8)) rows.push(renderPersonaSidebarRow(sess, wsPMap.get(sess.address), { activeTarget, doriSelected, view, t, openOverlay }));
@@ -165,18 +164,16 @@ export const buildMachineRows = ({
             cx.stop_propagation();
             const res = finishDrag(view, 'space', s.id, cx);
             if (res?.moved) { const mv = computeSpaceMoveTarget(spaces(), res.fromId, s.id); if (mv) run('space.move', mv); return; }
-            if (spSessions.length >= 1) { selectProjectRoom(view, s, cx, { setShared, run, TARGET_KEY, emitFeedPulse }); return; }
-            if (summary?.primaryItem) { view.selectItem(summary.primaryItem, false, cx); return; }
-            setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh');
+            selectProjectRoom(view, s, cx, { setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout });
           })
           .when(spSessions.length > 0, (e) => e.child(chevron(`sp-mem-tog-${s.id}`, memKey, !s.active)))
           .child(dot(summary?.aggStatus || s.status || 'idle', t))
           .child(div().text_color(spRowOn ? t.accent : t.dim).text_size(12).child('#'))
           .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(spRowOn ? t.foreground : t.muted).child(s.name))
           .when(spBlocked > 0, (e) => e.child(statusCountTag(spBlocked > 1 ? `대기 ${spBlocked}` : '대기', sem.blocked)))
-          .when(spWorking > 1, (e) => e.child(statusCountTag(`작업중 ${spWorking}`, sem.working)))
-          .child(pinBtn(`pin-sp-${s.id}`, makeSpacePin(s), isPinned(pins, pinKeyForSpace(s)), t))
-          .child(archiveBtn(`arch-sp-${s.id}`, entryFor('space', spKey, s.id, s.name, s.folder), t, archivedSet.has(spKey)))
+          .when(spWorking > 1 && (view?.sidebarWidth || 216) >= 250, (e) => e.child(statusCountTag(`작업중 ${spWorking}`, sem.working)))
+          .when((view?.sidebarWidth || 216) >= 250 || isPinned(pins, pinKeyForSpace(s)), (e) => e.child(pinBtn(`pin-sp-${s.id}`, makeSpacePin(s), isPinned(pins, pinKeyForSpace(s)), t)))
+          .when((view?.sidebarWidth || 216) >= 250, (e) => e.child(archiveBtn(`arch-sp-${s.id}`, entryFor('space', spKey, s.id, s.name, s.folder), t, archivedSet.has(spKey))))
       );
       if (tabItems.length > 0 && !memHidden) {
         for (const sess of tabItems.slice(0, 8)) rows.push(renderPersonaSidebarRow(sess, pMap.get(sess.address), { activeTarget, doriSelected, view, t, openOverlay }));

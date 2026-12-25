@@ -12,7 +12,7 @@ import { badge, dot, uiIcon } from './primitives.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
 
-const getRoomFeedMemo = (ctx) => {
+export const getRoomFeedMemo = (ctx) => {
   const { view, target, roomSessions = [], roomSent = [] } = ctx;
   const personaMap = ctx.roomPersonas || ctx.personaMap || new Map();
   const addr = target?.address || '', filter = view?.roomFilter || 'all', filterPersonaAddr = view?.roomFilterPersonaAddr || '';

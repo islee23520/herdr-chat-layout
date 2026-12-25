@@ -4,20 +4,31 @@ const local = (tm) => /^t[0-9a-z]+$/.test(tm.address) && !tm.machine;
 const keyOf = (tm) => tm.address + '-' + tm.created_ms;
 const executable = (path) => String(path || '').split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
 
+const RESUME_PROVIDERS = ['claude', 'codex', 'agy'];
+
 function identify(tm) {
   for (const argv of [tm.argv, tm.foreground?.argv]) {
     if (!Array.isArray(argv)) continue;
     const provider = executable(argv[0]);
-    if (!['claude', 'codex'].includes(provider)) continue;
-    // Only parse CLI options, never text from a task, terminal screen or shell script.
+    if (!RESUME_PROVIDERS.includes(provider)) continue;
     let id = '';
     if (provider === 'codex' && argv[1] === 'resume') id = argv[2] === '--all' ? argv[3] : argv[2];
     if (provider === 'claude' && ['--resume', '-r', '--session-id'].includes(argv[1]) && !argv.includes('--fork-session')) id = argv[2];
+    if (provider === 'agy' && ['--resume', '-r', '--conversation'].includes(argv[1])) id = argv[2];
     return { provider, id: validId(id) ? id.toLowerCase() : '' };
   }
   const app = tm.report?.app || tm.program?.key || tm.template || '';
-  const provider = /^(claude|codex)(?:-|$)/.exec(app)?.[1];
+  const provider = /^(claude|codex|agy)(?:-|$)/.exec(app)?.[1];
   return provider ? { provider, id: '' } : null;
+}
+
+export function buildResumeArgv(provider, id, cwd = '') {
+  const prov = String(provider || '').toLowerCase();
+  const sid = String(id || '').trim();
+  if (!validId(sid) || !RESUME_PROVIDERS.includes(prov)) return null;
+  if (prov === 'codex') return cwd ? ['codex', 'resume', '--all', sid, '-C', cwd] : ['codex', 'resume', '--all', sid];
+  if (prov === 'claude') return ['claude', '--resume', sid];
+  return ['agy', '--resume', sid];
 }
 
 export function updateHistory(saved, terminals, now = Date.now()) {
@@ -46,18 +57,17 @@ export function updateHistory(saved, terminals, now = Date.now()) {
 }
 
 export function resumeArgs(row, cwd, history, binary) {
-  if (!validId(row.id) || !['claude', 'codex'].includes(row.provider)) throw Error('세션 ID를 확인하세요.');
+  if (!validId(row.id) || !RESUME_PROVIDERS.includes(row.provider)) throw Error('세션 ID를 확인하세요.');
   if (!/^(?:[a-z]:[\\/]|\/)/i.test(cwd) || /[\r\n\0]/.test(cwd)) throw Error('작업 폴더를 선택하세요.');
   if (row.state === 'live' || history.some(other => other.state === 'live' && other.provider === row.provider && other.id === row.id))
     throw Error('이미 실행 중인 세션입니다.');
-  // A bare "claude" or "codex" can be an HC template: it would send the flags as a prompt.
   if (!/^(?:[a-z]:[\\/]|\/)/i.test(binary) || executable(binary) !== row.provider) throw Error('CLI 경로를 확인하세요.');
-  const args = row.provider === 'codex' ? [binary, 'resume', '--all', row.id, '-C', cwd] : [binary, '--resume', row.id];
+  const args = row.provider === 'codex'
+    ? [binary, 'resume', '--all', row.id, '-C', cwd]
+    : [binary, '--resume', row.id];
   return ['run', '--json', '--bg', '--keep', '--no-parent', '--name', 'resume-' + row.id.slice(0, 18), '--cwd', cwd, '--', ...args];
 }
 
-// The HC run response can arrive before Herdr receives the terminal event.
-// Keep the dialog alive until Herdr can attach the new terminal.
 export async function waitForTerminal(address, list, delay) {
   for (let attempt = 0; attempt < 80; attempt++) {
     const tm = list().find(item => item.address === address);
@@ -68,7 +78,6 @@ export async function waitForTerminal(address, list, delay) {
   throw Error(address + ' 연결 대기 시간이 지났습니다. 세션 기록에서 실행 상태를 확인하세요.');
 }
 
-// Only accept the disconnected CLI footer, never a command in conversation text.
 export function codexReconnectId(text) {
   const lines = String(text || '').trim().split(/\r?\n/).map(s => s.trim());
   const usage = /^Token usage: total=[\d,]+/;
@@ -92,13 +101,10 @@ export async function lookupCodexId(row, hc, candidates) {
   const screen = JSON.parse(result.stdout);
   const id = screen.complete && codexReconnectId(screen.text);
   if (!id) return '';
-  // Check the UUID against the provider's own local metadata for this folder.
   const entries = await candidates('codex', row.cwd);
   return entries.some(entry => entry.id === id) ? id : '';
 }
 
-// A shared Codex app server can own several thread locks. Match the individual
-// CLI launch, never the server PID or the most recently updated transcript.
 export function uniqueLaunchId(row, matches, history) {
   if (row.id || !row.cwd || !Array.isArray(matches) || matches.length !== 1) return '';
   const id = matches[0].id;
@@ -110,8 +116,6 @@ export function uniqueLaunchId(row, matches, history) {
   return conflict ? '' : id.toLowerCase();
 }
 
-// Keep slow machines from stacking duplicate history jobs on successive ticks.
-// The foreground resume action is independent of this background limit.
 export function historyJobs(limit = 2) {
   const active = new Set();
   return (cx, key, work) => {

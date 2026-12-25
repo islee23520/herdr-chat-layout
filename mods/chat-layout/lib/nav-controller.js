@@ -1,10 +1,11 @@
-import { agents, focused, panes, run, setShared, shared, spaces, terminals } from 'herdr';
+import { agents, focused, layout, panes, run, setShared, shared, spaces, terminals } from 'herdr';
 import {
   DORI_FEED_KEY, TARGET_KEY, buildChannelItems, describeAgent, filterNavigableAgents, resolveTargetItem,
 } from './channels.js';
 import { DORI_INFO_KEY, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
 import { collectDoriManagedAddresses } from './dori-visibility.js';
-import { isRoomAddress, roomSpaceIdFromAddress } from './project-room.js';
+import { isRoomAddress, makeRoomAddress, roomSpaceIdFromAddress } from './project-room.js';
+import { switchWorkspaceLayout } from './workspace-layout.js';
 
 export const activeSpace = () => spaces().find((s) => s.active);
 
@@ -31,14 +32,13 @@ export const stepSpaceTarget = (view, cx, delta, applyTargetView) => {
   if (!sp.length) return;
   const idx = sp.findIndex((s) => s.active);
   const nextSpace = sp[idx === -1 ? 0 : (idx + delta + sp.length) % sp.length];
-  run('space.select', { id: nextSpace.id });
   const { allItems } = buildChannelItems(nextSpace, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
-  const tab = (nextSpace.tabs || []).find((tb) => tb.active);
-  const item = (tab && allItems.find((it) => !it.isSubAgent && it.tabId === tab.id)) || allItems.find((it) => it.isAgent) || allItems[0];
-  if (item) {
-    setShared(TARGET_KEY, item.address);
-    applyTargetView(view, item, cx);
-  }
+  const fallback = allItems.find((it) => it.isAgent) || allItems[0] || null;
+  switchWorkspaceLayout({
+    spaceId: nextSpace.id, defaultRoomAddr: makeRoomAddress(nextSpace.id),
+    fallbackAddr: fallback?.address || '', layout, run, shared, setShared, cx, view, spaceActive: false,
+  });
+  if (applyTargetView && fallback && !nextSpace.id) applyTargetView(view, fallback, cx);
   cx.notify();
 };
 
