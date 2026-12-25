@@ -57,6 +57,7 @@ export const renderTopQuickStrip = ({ view, t, stopDrag }) => {
         .on_click(onClick)
         .when(isDori, (el) => el.child(botAvatar(e.avatarRel, 16, '', t)))
         .when(!isDori, (el) => el.child(dot(e.status, t)))
+        .when(!isDori && e.kind === 'space', (el) => el.child(div().flex_shrink(0).text_size(11).font_semibold().text_color(e.active ? t.accent : t.dim).child('#')))
         .child(div().min_w(0).truncate().text_size(11).font_medium()
           .text_color(e.active || isDori ? t.foreground : t.muted).child(cleanLabel))
         .when(isDori && e.status === 'working', (el) => el.child(dot('working', t)));

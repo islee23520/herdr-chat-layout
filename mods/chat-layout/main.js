@@ -58,7 +58,6 @@ import { renderSlotHeader } from './ui/slot-header.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
 import { openImageModal, renderArtifactViewer, renderImageViewer } from './ui/viewers.js';
-import { renderWorkspaceTabBar } from './ui/workspace-tabbar.js';
 
 export default class Chat extends View {
   init(_props, cx) {
@@ -246,10 +245,10 @@ export default class Chat extends View {
     const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
     const sp = buildFeedSplitProps(this, paneId, activeTarget, { layout, run, shared, setShared, allSpaces, allPanes, allAgents, liveTerminals });
     const feedCtx = { ...baseCtx, ...menus, ...sp.splitMeta, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, onSplitRight: sp.onSplitRight, onSplitDown: sp.onSplitDown, onClosePane: sp.onClosePane, onSwapPane: sp.onSwapPane, onTogglePaneMode: sp.onTogglePaneMode, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(roomSentKey(activeTarget)) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
-    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx), wsTabBar = renderWorkspaceTabBar(feedCtx);
+    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx);
     return v_flex().id(`feed-root-${paneId}`).relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .on_mouse_up('left', (_e, cx) => { clearDrag(this, cx); clearSplitDrag({ setShared }); }).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(renderFeedHeader(feedCtx)).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(wsTabBar), (el) => el.child(wsTabBar)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
+      .child(renderFeedHeader(feedCtx)).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
       .when(!activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx) || div()))
       .child(v_flex().id(`feed-scroll-${paneId}`).track_scroll(this.scroll)
         .on_size_change((s, cx) => { const room = Math.round(s.height / (settings()?.zoom || 1)); if (room !== this.videoRoom) { this.videoRoom = room; cx.notify(); } })

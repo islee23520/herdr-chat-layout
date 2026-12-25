@@ -108,18 +108,12 @@ export const renderRightSidebar = (ctx) => {
   const subFiltered = filterSubagentItems(allSubs, q).length + filterSubagentItems(insp.recentSubagents || [], q).length;
   const swLive = insp.swarm?.counts?.live || 0;
   const dagActiveCount = view.dagState?.data?.activeCount || (insp.dags || []).filter((d) => d.running > 0).length;
-  const dagRunTotal = view.dagState?.data?.runs?.length || insp.dags?.length || 0;
-  const dagLabel = dagActiveCount > 0 && swLive > 0
-    ? `DAG ${dagActiveCount}·Sw`
-    : (dagActiveCount > 0
-      ? `DAG ${dagActiveCount}`
-      : (swLive > 0 ? `DAG·Sw ${swLive}` : (dagRunTotal > 0 ? `DAG ${dagRunTotal}` : 'DAG')));
-
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
   const TAB_TIPS = { overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트 (Todo)', subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git 변경(Diff) · 그래프 · 워크트리 · PR · 이슈', config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록' };
+  const workSubTabs = new Set(['overview', 'todos', 'subagents', 'dag', 'members']);
   const tabBtn = (id, label, iconName = '') => {
-    const on = activeTab === id;
-    return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(26).px(6).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
+    const on = activeTab === id || (id === 'overview' && !isDori && workSubTabs.has(activeTab));
+    return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(26).px(7).gap(4).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(on ? t.selected : '#00000000')
       .border(1).border_color(on ? t.accent : '#00000000')
       .text_size(9.5).font_semibold().text_color(on ? t.foreground : t.muted)
@@ -153,20 +147,18 @@ export const renderRightSidebar = (ctx) => {
   const searchOpen = Boolean(searching || (view.sideSearchOpen != null ? view.sideSearchOpen : defaultSearchOpen));
   const activeSearchInput = searchOpen ? getTabSearchInput(view, activeTab) : null;
 
-  const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(2).items_center()
-    .child(tabBtn('overview', '홈', 'panel'))
+  const workBadge = subTotal + dagActiveCount + (todoTotal > todoDone ? (todoTotal - todoDone) : 0);
+  const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(3).items_center()
     .when(isDori, (e) => e
+      .child(tabBtn('overview', '홈', 'panel'))
       .child(tabBtn('hc', hcTabText, 'terminal'))
       .child(tabBtn('slack', cntTab('Slack', searching ? doriState.messages.length : doriState.allThreadCount), 'message'))
       .child(tabBtn('rooms', '룸', 'bot'))
-      .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
+      .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
+      .child(tabBtn('overview', cntTab('작업', workBadge), 'sparkles'))
       .child(tabBtn('git', 'Git', 'git-branch'))
-      .child(tabBtn('todos', searching ? cntTab('Todo', todoFiltered) : (todoTotal > 0 ? `Todo ${todoDone}/${todoTotal}` : 'Todo'), 'list-checks'))
-      .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
-      .child(tabBtn('subagents', cntTab('Sub', searching ? subFiltered : subTotal), 'cpu'))
-      .child(tabBtn('dag', dagLabel, 'sparkles'))
-      .child(tabBtn('members', '멤버', 'bot'))
+      .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
       .child(tabBtn('config', '설정', 'wrench')));
 
   const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
@@ -251,8 +243,16 @@ export const renderRightSidebar = (ctx) => {
         : activeTab === 'dag' ? renderDagPanel(view, insp, t, q, cx, { probeDags: probeWorkspaceDags, invalidateDag: invalidateWorkspaceDag })
         : renderConfigPanel(view, insp, t, q, cx);
 
+  const isWorkSubView = !isDori && activeTab !== 'overview' && workSubTabs.has(activeTab);
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).border_l(1).border_color(t.border).overflow_hidden().on_size_change(measureWidth)
     .child(tabBar)
+    .when(isWorkSubView, (e) => e.child(
+      h_flex().id('rs-back-work').h(28).px(10).gap(5).flex_shrink(0).items_center().cursor_pointer()
+        .bg(t.surface).border_b(1).border_color(alpha(t.border, 0.7)).hover((st) => st.bg(t.hover))
+        .on_click((_ev, nextCx) => { setShared(SIDEBAR_PANEL_KEY, 'overview'); nextCx.notify(); })
+        .child(uiIcon('chevron-right', 10, t.accent))
+        .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('작업 요약으로 돌아가기'))
+    ))
     .when(Boolean(searchBar), (e) => e.child(searchBar))
     .child(v_flex().id(scrollId).track_scroll(view.sideScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().bg(t.background)
       .child(body));

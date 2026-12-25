@@ -241,7 +241,7 @@ export const buildProjectRoomChildren = (ctx) => {
         .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
             .child(div().cursor_pointer().px(3).rounded(4).text_size(12.5).font_bold().text_color(accent).hover((st) => st.bg(alpha(accent, 0.14))).on_click(openEditor).child(persona.displayName))
-            .when(Boolean(persona.role), (e) => e.child(personaRolePill(persona.role, accent, t)))
+            .when(Boolean(persona.role && persona.role !== persona.displayName), (e) => e.child(personaRolePill(persona.role, accent, t)))
             .when(Boolean(persona.runtime && persona.runtime !== persona.role), (e) => e.child(badge(persona.runtime, t, false)))
             .child(div().min_w(0).truncate().text_size(10).text_color(t.dim).child(`@${persona.handle} · ${persona.shortAddr || bareAddr(item.address)}`))
             .when(Boolean(item.model), (e) => e.child(badge(item.model, t, false)))

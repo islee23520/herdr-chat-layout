@@ -10,7 +10,6 @@ import { probeWorkspaceDags } from '../providers/tui-probes.js';
 import { ensureAgentConfigLoaded } from './config-panel.js';
 import { ensureWorkspaceDagsLoaded, renderOverviewDagCard } from './dag-panel.js';
 import { ensureWorkspaceGitLoaded, renderOverviewGitCard } from './git-panel.js';
-import { renderOverviewConfig } from './overview-config-card.js';
 import { badge, dot, miniBtn, uiIcon } from './primitives.js';
 import { ensureWorkerLoaded } from './swarm-worker-view.js';
 import { openImageModal } from './viewers.js';
@@ -197,9 +196,9 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
     : null;
 
   const sections = [
-    { active: todosActive, el: todosCard },
     { active: subsActive, el: subsCard },
     { active: dagActive, el: dagCard },
+    { active: todosActive, el: todosCard },
     { active: gitActive, el: gitCard },
     { active: artsActive, el: artsCard },
   ].filter((s) => Boolean(s.el));
@@ -208,8 +207,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
   return v_flex().w_full().min_w(0).p(10).gap(8)
     .when(!summary.hasAnyMatch, (e) => e.child(
       div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(sem.subtleText)
-        .child('검색 결과가 없습니다. (Diff는 Git 탭의 변경 하위 탭에서 확인하세요)')
+        .child('검색 결과가 없습니다. (Diff는 Git 탭, 모델·권한은 설정 탭에서 확인하세요)')
     ))
-    .when(summary.config.visible, (e) => e.child(renderOverviewConfig(view, insp, summary, t)))
     .children(ordered);
 };

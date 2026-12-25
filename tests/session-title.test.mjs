@@ -7,14 +7,14 @@ import {
 } from '../mods/chat-layout/lib/session-title.js';
 import { findFeedAreaRootId, splitFeedLayoutTree } from '../mods/chat-layout/lib/split-layout.js';
 
-test('formatSessionDisplayLabel uses real agent + tab label and honors explicit custom persona names', () => {
+test('formatSessionDisplayLabel uses resolved role-based persona displayName consistently and falls back cleanly', () => {
   const agy = { address: 't84', name: 'agy', tabLabel: 'marines-vs-bugs', program: { key: 'agy', name: 'antigravity' } };
-  assert.equal(formatSessionDisplayLabel(agy, { runtime: 'AGY', displayName: 'Bora', isCustom: false }), 'AGY · marines-vs-bugs');
-  assert.equal(formatSessionMonogram(agy, { runtime: 'AGY', monogram: 'BO', isCustom: false }), 'AG');
+  assert.equal(formatSessionDisplayLabel(agy, { runtime: 'AGY', displayName: 'UI Design', isCustom: false }), 'UI Design');
+  assert.equal(formatSessionMonogram(agy, { runtime: 'AGY', monogram: 'UD', isCustom: false }), 'UD');
 
   const autoTab = { address: 't85', name: 'claude', tabLabel: 'tab #2', folder: 'herdr-chat-layout', program: { key: 'claude', name: 'claude' } };
-  assert.equal(formatSessionDisplayLabel(autoTab, { runtime: 'Claude', displayName: 'Nova', isCustom: false }), 'Claude · herdr-chat-layout');
-  assert.equal(formatSessionMonogram(autoTab, { runtime: 'Claude', monogram: 'NO', isCustom: false }), 'CL');
+  assert.equal(formatSessionDisplayLabel(autoTab, null), 'Claude');
+  assert.equal(formatSessionMonogram(autoTab, null), 'CL');
 
   assert.equal(formatSessionDisplayLabel(agy, { runtime: 'AGY', displayName: 'Lead Architect', isCustom: true }), 'Lead Architect');
   assert.equal(formatSessionMonogram(agy, { runtime: 'AGY', monogram: 'LA', isCustom: true }), 'LA');

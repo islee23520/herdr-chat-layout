@@ -104,32 +104,27 @@ const pickUniqueHandle = (baseHandle, usedHandles) => {
 const AUTO_TAB_RE = /^tab\s*#\d+$/i, SUB_TAB_RE = /^sub\s+of\b/i;
 const RT_MONO = { AGY: 'AG', Claude: 'CL', Codex: 'CX', OmO: 'OM', Shell: 'SH', Worker: 'WK' };
 
-const extractProjectBase = (session, runtime, shortAddr) => {
-  const clean = (v) => String(v || '').trim().replace(/^#+/, '').trim();
-  const cwdBase = clean(String(session?.cwd || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '');
-  const pick = (v) => {
-    const s = clean(v);
-    if (!s || s === '~' || s === '/' || AUTO_TAB_RE.test(s) || SUB_TAB_RE.test(s) || isGenericLabel(s, shortAddr)) return '';
-    return s;
-  };
-  return (pick(session?.spaceName) || pick(session?.workspace) || pick(session?.folder) || pick(cwdBase)
-    || pick(session?.tabLabel) || pick(session?.name) || String(runtime || 'Session').trim()).slice(0, 32);
+const isSameAsWorkspace = (val, session) => {
+  const s = String(val || '').trim().replace(/^#+\s*/, '').toLowerCase();
+  if (!s) return false;
+  const cwdBase = String(session?.cwd || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
+  return [session?.spaceName, session?.workspace, session?.folder, cwdBase].some((w) => w && String(w).trim().replace(/^#+\s*/, '').toLowerCase() === s);
 };
 
-const pickUniqueProjectName = (session, runtime, shortAddr, offset, usedNames) => {
-  const rt = String(runtime || 'Session').trim();
-  const base = extractProjectBase(session, rt, shortAddr);
-  const cands = [base];
-  if (rt && rt.toLowerCase() !== base.toLowerCase()) cands.push(`${base} · ${rt}`.slice(0, 36));
-  if (shortAddr && shortAddr.toLowerCase() !== base.toLowerCase()) cands.push(`${base} (${shortAddr})`.slice(0, 36));
+const extractRoleBase = (session, jobTitle, runtime, shortAddr) => {
+  const clean = (v) => String(v || '').trim().replace(/^#+\s*/, '').trim();
+  const pick = (v) => { const s = clean(v); return (!s || s === '~' || s === '/' || AUTO_TAB_RE.test(s) || SUB_TAB_RE.test(s) || isGenericLabel(s, shortAddr) || isSameAsWorkspace(s, session)) ? '' : s; };
+  const roleCand = jobTitle && jobTitle.toLowerCase() !== String(runtime || '').toLowerCase() && !isGenericLabel(jobTitle, shortAddr) ? clean(jobTitle) : '';
+  return (roleCand || pick(session?.hcLaneTitle) || pick(session?.tabLabel) || pick(session?.name) || String(runtime || 'Session').trim()).slice(0, 24);
+};
+
+const pickUniqueRoleName = (session, jobTitle, runtime, shortAddr, offset, usedNames) => {
+  const rt = String(runtime || 'Session').trim(), base = extractRoleBase(session, jobTitle, rt, shortAddr), cands = [base];
+  if (rt && rt.toLowerCase() !== base.toLowerCase()) cands.push(`${base} · ${rt}`.slice(0, 30));
+  if (shortAddr && shortAddr.toLowerCase() !== base.toLowerCase()) cands.push(`${base} · ${shortAddr}`.slice(0, 30));
   const start = offset > 0 ? offset : 0;
-  for (let i = start; i < cands.length; i += 1) {
-    if (!(usedNames instanceof Set) || !usedNames.has(cands[i].toLowerCase())) return cands[i];
-  }
-  for (let k = Math.max(2, start - cands.length + 2); ; k += 1) {
-    const cand = `${base} #${k}`.slice(0, 36);
-    if (!(usedNames instanceof Set) || !usedNames.has(cand.toLowerCase())) return cand;
-  }
+  for (let i = start; i < cands.length; i += 1) if (!(usedNames instanceof Set) || !usedNames.has(cands[i].toLowerCase())) return cands[i];
+  for (let k = Math.max(2, start - cands.length + 2); ; k += 1) { const cand = `${base} #${k}`.slice(0, 30); if (!(usedNames instanceof Set) || !usedNames.has(cand.toLowerCase())) return cand; }
 };
 
 export const resolveSessionPersona = (session, store = null, usedNames = null, usedHandles = null, dutyMap = null) => {
@@ -142,13 +137,6 @@ export const resolveSessionPersona = (session, store = null, usedNames = null, u
   const seed = hashString(address || rawName);
   const runtime = inferSessionRole(session);
   const provider = inferProviderKey(session, runtime);
-  const displayName = ov?.displayName || pickUniqueProjectName(session, runtime, shortAddr, seedOffset, usedNames);
-  if (usedNames instanceof Set) usedNames.add(displayName.toLowerCase());
-  const handle = pickUniqueHandle(slugifyHandle(ov?.handle || displayName, 'agent'), usedHandles);
-  if (usedHandles instanceof Set) usedHandles.add(handle);
-  const colorIdx = ov?.colorIdx !== null && ov?.colorIdx !== undefined ? ov.colorIdx : (seed + seedOffset) % PERSONA_COLOR_COUNT;
-  const includeContext = Boolean(ov?.includeContext);
-  const isCustom = Boolean(ov && (ov.displayName || ov.handle || ov.role || ov.bio || ov.colorIdx !== null || ov.avatarIcon || includeContext || seedOffset > 0));
   const cachedDuty = address && dutyMap ? (typeof dutyMap.get === 'function' ? dutyMap.get(address) : dutyMap[address]) : null;
   const cachedClean = cachedDuty && (!isGenericLabel(cachedDuty.jobTitle || cachedDuty.role, address) || !isGenericLabel(cachedDuty.sessionTitle || cachedDuty.duty, address)) ? cachedDuty : null;
   const autoDuty = cachedClean || inferSessionDuty({ session });
@@ -156,6 +144,13 @@ export const resolveSessionPersona = (session, store = null, usedNames = null, u
   const rawTitle = (cachedClean && !isGenericLabel(cachedClean.sessionTitle || cachedClean.duty, address) ? (cachedClean.sessionTitle || cachedClean.duty) : '') || autoDuty?.sessionTitle || autoDuty?.duty || '';
   const jobTitle = isGenericLabel(rawJob, address) ? runtime : rawJob;
   const sessionTitle = isGenericLabel(rawTitle, address) ? '' : rawTitle;
+  const displayName = ov?.displayName || pickUniqueRoleName(session, jobTitle, runtime, shortAddr, seedOffset, usedNames);
+  if (usedNames instanceof Set) usedNames.add(displayName.toLowerCase());
+  const handle = pickUniqueHandle(slugifyHandle(ov?.handle || displayName, 'agent'), usedHandles);
+  if (usedHandles instanceof Set) usedHandles.add(handle);
+  const colorIdx = ov?.colorIdx !== null && ov?.colorIdx !== undefined ? ov.colorIdx : (seed + seedOffset) % PERSONA_COLOR_COUNT;
+  const includeContext = Boolean(ov?.includeContext);
+  const isCustom = Boolean(ov && (ov.displayName || ov.handle || ov.role || ov.bio || ov.colorIdx !== null || ov.avatarIcon || includeContext || seedOffset > 0));
   const monogram = displayName === runtime ? (RT_MONO[runtime] || makeMonogram(runtime)) : makeMonogram(displayName);
   return {
     address, shortAddr, displayName, handle, role: jobTitle, jobTitle, sessionTitle, duty: ov?.bio || sessionTitle,

@@ -69,35 +69,54 @@ export const renderFeedHeader = (ctx) => {
   const activePersona = !isRoom && target?.address
     ? (personaMap.get(target.address) || resolveSessionPersona(target, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)))
     : null;
-  const pAcc = activePersona ? personaAccentColor(activePersona.colorIdx, t) : t.foreground;
-  const roomHost = target?.machine || channel?.machine || '';
-  const roomTitle = target?.name || (channel?.name ? `# ${channel.name}` : '# 워크스페이스');
+  const mainSessions = roomSessions.filter((s) => !s?.isSubAgent);
+  const subCounts = new Map();
+  for (const s of roomSessions) {
+    if (s?.isSubAgent && s.parentAddress) subCounts.set(s.parentAddress, (subCounts.get(s.parentAddress) || 0) + 1);
+  }
+  const spaceLabel = String(channel?.name || target?.spaceName || target?.name || 'workspace').replace(/^#+\s*/, '');
+  const backToRoom = (_e, cx) => {
+    cx.stop_propagation();
+    if (channel) selectProjectRoom(view, channel, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: target?.cwd || target?.workspaceCwd || '' });
+  };
+  const agentChip = (s) => {
+    const p = personaMap.get(s.address) || resolveSessionPersona(s, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY));
+    const acc = personaAccentColor(p?.colorIdx, t);
+    const active = !isRoom && (target?.address === s.address || target?.parentAddress === s.address);
+    const label = formatSessionDisplayLabel(s, p);
+    const kids = subCounts.get(s.address) || s.subCount || 0;
+    const shortId = bareAddr(s.address);
+    return h_flex().id(`hdr-ag-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${shortId})`)
+      .h(24).pl(3).pr(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+      .bg(active ? alpha(acc, 0.2) : t.raised).border(1).border_color(active ? acc : alpha(t.border, 0.75))
+      .hover((st) => st.bg(active ? alpha(acc, 0.26) : t.hover).border_color(acc))
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        if (active && mainSessions.length === 1) { openPersonaEditor(s, p, { openOverlay }); return; }
+        view.selectItem(s, false, cx);
+      })
+      .child(personaAvatar(p, s.status, t, { size: 17, showPresence: true, bgCutout: t.chrome }))
+      .child(div().max_w(110).truncate().text_size(11).font_semibold().text_color(active ? acc : t.foreground).child(label))
+      .when(Boolean(shortId), (x) => x.child(div().text_size(9.5).text_color(t.dim).child(shortId)))
+      .when(kids > 0, (x) => x.child(div().px(4).rounded(4).bg(alpha(acc, 0.16)).text_size(8.5).font_semibold().text_color(acc).child(`↳${kids}`)));
+  };
 
-  const leftArea = isRoom
-    ? h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
-        .child(dot(target?.status || 'idle', t))
-        .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(roomTitle))
-        .when(Boolean(roomHost), (e) => e.child(div().flex_shrink(0).text_size(10.5).text_color(t.dim).child(`· ${roomHost}`)))
-        .child(h_flex().id('feed-room-members').tooltip('이 워크스페이스 참여 멤버 목록 보기').h(22).px(6).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
-          .bg(t.raised).border(1).border_color(alpha(t.border, 0.8)).hover((s) => s.bg(t.hover).border_color(t.accent))
-          .on_click((_e, cx) => { cx.stop_propagation(); setShared(SIDEBAR_PANEL_KEY, 'members'); run('layout.show', { id: 'artifact-pane' }); cx.notify(); })
-          .child(uiIcon('bot', 10.5, t.accent))
-          .child(div().text_size(10).font_medium().text_color(t.muted).child(`멤버 ${roomCount}`)))
-    : h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
-        .when(Boolean(channel), (e) => e.child(
-          h_flex().id('feed-back-room').tooltip('워크스페이스 챗룸으로 돌아가기').h(24).px(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
-            .bg(t.raised).border(1).border_color(alpha(t.border, 0.8)).hover((s) => s.bg(t.hover).border_color(t.accent))
-            .on_click((_e, cx) => { cx.stop_propagation(); selectProjectRoom(view, channel, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: target?.cwd || '' }); })
-            .child(uiIcon('chevron-left', 10.5, t.muted))
-            .child(div().max_w(110).truncate().text_size(10.5).font_semibold().text_color(t.muted).child(`# ${channel.name}`))
-        ))
-        .when(Boolean(target), (e) => e
-          .child(activePersona ? personaAvatar(activePersona, target.status, t, { size: 20, showPresence: true, bgCutout: t.chrome }) : dot(target.status, t))
-          .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(pAcc).child(formatSessionDisplayLabel(target, activePersona)))
-          .when(Boolean(activePersona?.role && activePersona.role !== activePersona.runtime), (x) => x.child(div().max_w(90).truncate().text_size(10).text_color(t.muted).child(`· ${activePersona.role}`)))
-          .when(Boolean(bareAddr(target.address)), (x) => x.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(bareAddr(target.address))))
-          .child(div().flex_shrink(0).px(5).py(1).rounded(4).bg(t.raised).text_size(9.5).text_color(t.muted).child('1:1')))
-        .when(!target, (e) => e.child(div().text_size(11.5).text_color(t.muted).truncate().child('활성 세션 없음')));
+  const leftArea = h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
+    .child(h_flex().id('feed-space-title').tooltip(isRoom ? '현재 워크스페이스 챗룸' : '워크스페이스 챗룸으로 돌아가기')
+      .h(26).px(6).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+      .bg(isRoom ? t.selected : '#00000000').hover((s) => s.bg(isRoom ? t.selected : t.hover))
+      .on_click(backToRoom)
+      .child(dot(target?.status || 'idle', t))
+      .child(div().text_size(13).font_semibold().text_color(isRoom ? t.accent : t.dim).child('#'))
+      .child(div().max_w(180).truncate().text_size(13).font_semibold().text_color(t.foreground).child(spaceLabel)))
+    .when(mainSessions.length > 0, (e) => e.child(
+      h_flex().id('feed-hdr-agents').flex_1().min_w(0).h(26).gap(4).items_center().overflow_x_scroll()
+        .children(mainSessions.slice(0, 6).map(agentChip))
+    ))
+    .when(mainSessions.length === 0 && Boolean(target && !isRoom), (e) => e.child(
+      h_flex().min_w(0).gap(5).items_center()
+        .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(formatSessionDisplayLabel(target, activePersona)))
+    ));
 
   return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(12).gap(5).items_center()
     .bg(t.chrome).border_b(1).border_color(t.border)

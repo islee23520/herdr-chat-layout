@@ -26,7 +26,7 @@ const cleanLine = (raw, maxLen = 58) => {
 
 export const formatSessionDisplayLabel = (session, persona = null) => {
   if (!session) return 'Session';
-  if (persona?.isCustom && persona?.displayName) return persona.displayName;
+  if (persona?.displayName) return persona.displayName;
   const runtime = persona?.runtime || inferSessionRole(session);
   const rawTab = String(session.tabLabel || '').trim();
   const hasTab = Boolean(rawTab && !AUTO_TAB_RE.test(rawTab) && !SUB_TAB_RE.test(rawTab)
@@ -35,13 +35,13 @@ export const formatSessionDisplayLabel = (session, persona = null) => {
   const hasName = Boolean(rawName && !GENERIC_TITLE_RE.test(rawName)
     && rawName.toLowerCase() !== runtime.toLowerCase()
     && rawName.toLowerCase() !== rawTab.toLowerCase());
-  const detail = hasTab ? rawTab : (hasName ? rawName : String(session.folder || '').trim());
+  const detail = hasTab ? rawTab : (hasName ? rawName : '');
   if (detail && detail.toLowerCase() !== runtime.toLowerCase()) return `${runtime} · ${detail}`;
   return runtime || rawName || bareAddr(session.address) || 'Session';
 };
 
 export const formatSessionMonogram = (session, persona = null) => {
-  if (persona?.isCustom && persona?.monogram) return persona.monogram;
+  if (persona?.monogram) return persona.monogram;
   const runtime = persona?.runtime || inferSessionRole(session);
   const map = { AGY: 'AG', Claude: 'CL', Codex: 'CX', OmO: 'OM', Shell: 'SH', Worker: 'WK' };
   return map[runtime] || makeMonogram(runtime || session?.name || 'S');

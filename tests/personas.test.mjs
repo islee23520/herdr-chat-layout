@@ -54,7 +54,7 @@ test('inferSessionRole detects neutral runtime roles and fallbacks', () => {
   assert.equal(inferSessionRole(null), 'Session');
 });
 
-test('resolveSessionPersona uses plain project name by default and avoids collisions across >25 sessions', () => {
+test('resolveSessionPersona uses role-based short name (never workspace name) and avoids collisions across >25 sessions', () => {
   const s = { address: 'host-a/pane-1', name: 'agent-1', spaceName: 'marines-vs-bugs', program: { key: 'codex', name: 'codex' } };
   const p1 = resolveSessionPersona(s);
   const p2 = resolveSessionPersona(s);
@@ -63,20 +63,20 @@ test('resolveSessionPersona uses plain project name by default and avoids collis
   assert.equal(p1.runtime, 'Codex');
   assert.equal(p1.avatarIcon, 'monogram');
   assert.equal(p1.isCustom, false);
-  assert.equal(p1.displayName, 'marines-vs-bugs');
-  assert.equal(p1.monogram, 'MV');
+  assert.equal(p1.displayName, 'Codex');
+  assert.equal(p1.monogram, 'CX');
   assert.ok(p1.colorIdx >= 0 && p1.colorIdx < PERSONA_COLOR_COUNT);
-  const bare = resolveSessionPersona({ address: 'host-a/pane-2', name: 'agent-2', program: { key: 'codex', name: 'codex' } });
-  assert.equal(bare.role, 'Codex');
-  assert.equal(bare.displayName, 'Codex');
-  assert.equal(bare.monogram, 'CX');
+
+  const uiAgent = resolveSessionPersona({ address: 'host-a/pane-ui', name: 'antigravity', spaceName: 'herdr-chat-layout', title: 'Redesign sidebar layout UI', program: { key: 'agy', name: 'antigravity' } });
+  assert.equal(uiAgent.displayName, 'UI Design');
+  assert.equal(uiAgent.monogram, 'UD');
 
   const sameProj = resolveProjectPersonas([
-    { address: 'host-a/pane-a', name: 'antigravity', spaceName: 'herdr-chat-layout', program: { key: 'agy', name: 'antigravity' } },
-    { address: 'host-a/pane-b', name: 'codex', spaceName: 'herdr-chat-layout', program: { key: 'codex', name: 'codex' } },
+    { address: 'host-a/pane-a', name: 'antigravity', spaceName: 'herdr-chat-layout', title: 'Polish chat layout theme', program: { key: 'agy', name: 'antigravity' } },
+    { address: 'host-a/pane-b', name: 'codex', spaceName: 'herdr-chat-layout', title: 'Build mobile flutter APK', program: { key: 'codex', name: 'codex' } },
   ]);
-  assert.equal(sameProj.get('host-a/pane-a').displayName, 'herdr-chat-layout');
-  assert.equal(sameProj.get('host-a/pane-b').displayName, 'herdr-chat-layout · Codex');
+  assert.equal(sameProj.get('host-a/pane-a').displayName, 'UI Design');
+  assert.equal(sameProj.get('host-a/pane-b').displayName, 'Mobile UI');
 
   const sessions = Array.from({ length: 30 }, (_, i) => ({
     address: `host-a/pane-${String(i).padStart(2, '0')}`,

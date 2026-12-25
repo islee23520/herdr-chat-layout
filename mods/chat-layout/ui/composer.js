@@ -147,7 +147,7 @@ export const renderComposer = (ctx) => {
               .when(Boolean(!target.isDori && activePersona?.handle), (s) => s.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(`@${activePersona.handle}`)))
               .when(Boolean(target.isDori && view.doriHcTarget?.address), (s) => s.child(badge(view.doriHcTarget.address, t, true)).child(badge('HC 직접', t, true)))
               .when(!target.isDori && target.isSubAgent, (s) => s.child(badge(target.address, t, true)).child(badge(target.isDoriHc ? 'HC' : 'SUB', t, Boolean(target.isDoriHc))))
-              .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.muted).truncate().child(target.isDori ? (view.doriHcTarget?.address ? '직접 전송 (HC 세션)' : '다이렉트 채널') : (target.isDoriHc ? (target.folder || 'Dori HC 세션') : `#${target.spaceName} · ${target.tabLabel}`)))
+              .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.muted).truncate().child(target.isDori ? (view.doriHcTarget?.address ? '직접 전송 (HC 세션)' : '다이렉트 채널') : (target.isDoriHc ? (target.folder || 'Dori HC 세션') : (activePersona?.runtime ? `${activePersona.runtime} · ${activePersona.shortAddr || target.address}` : (target.address || '')))))
               .child(dot(target.status, t))
               .child(div().flex_shrink(0).text_size(10).text_color(statusColor(target.status, t)).child(target.status || 'shell')))
             .when(!target, (e) => e.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child('현재 채널에 활성 터미널 없음')))

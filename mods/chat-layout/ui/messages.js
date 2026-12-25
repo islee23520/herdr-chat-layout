@@ -149,7 +149,7 @@ export const buildFeedChildren = (ctx) => {
                   .hover((st) => st.text_color(accent)).on_click(openEdit)
                   .child(persona.displayName || target?.name || 'Agent')
               : div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
-            .when(Boolean(persona?.role), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(persona.role)))
+            .when(Boolean(persona?.role && persona.role !== persona.displayName), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(persona.role)))
             .when(Boolean(extMeta), (e) => e.child(extMeta))
             .when(Boolean(turn.model), (e) => e.child(div().text_size(10).text_color(t.dim).child(`· ${turn.model}`)))
             .when(Boolean(turnTime), (e) => e.child(div().text_size(10).text_color(t.dim).child(turnTime)))
