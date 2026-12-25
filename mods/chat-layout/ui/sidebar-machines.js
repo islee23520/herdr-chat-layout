@@ -118,6 +118,7 @@ export const buildMachineRows = ({
               .bg(isWsActive ? t.selected : '#00000000')
               .hover((st) => st.bg(isWsActive ? t.selected : t.hover))
               .on_click((_e, cx) => {
+                if (ws.tabItems?.length === 1) { view.selectItem(ws.tabItems[0], false, cx); return; }
                 selectProjectRoom(view, s, cx, { setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout, workspaceCwd: ws.cwd });
               })
               .when(wsSessions.length > 0, (e) => e.child(chevron(`ws-mem-tog-${ws.key}`, wsMemKey, !s.active)))
@@ -164,6 +165,7 @@ export const buildMachineRows = ({
             cx.stop_propagation();
             const res = finishDrag(view, 'space', s.id, cx);
             if (res?.moved) { const mv = computeSpaceMoveTarget(spaces(), res.fromId, s.id); if (mv) run('space.move', mv); return; }
+            if (tabItems.length === 1) { view.selectItem(tabItems[0], false, cx); return; }
             selectProjectRoom(view, s, cx, { setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout });
           })
           .when(spSessions.length > 0, (e) => e.child(chevron(`sp-mem-tog-${s.id}`, memKey, !s.active)))

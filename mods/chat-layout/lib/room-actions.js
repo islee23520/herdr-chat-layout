@@ -108,7 +108,7 @@ export const sendRoomMessage = (view, roomTarget, sessions = [], personaMap = ne
 
   const res = resolveRoomRecipients({ text, sessions, personaMap, replyTargetAddr: view.roomReplyTarget?.address || '', defaultTargetAddr: view.roomDefaultTargetAddr || '' });
   if (res.mode === 'none' || res.targets.length === 0) {
-    deps.notify?.({ title: '수신자 선택 필요', body: '메시지에 @이름 또는 @all을 입력하거나 아래 To 바에서 페르소나를 선택하세요.', level: 'warning' });
+    deps.notify?.({ title: '수신자 선택 필요', body: '상단에서 에이전트 탭을 선택하거나 메시지에 @이름 / @all을 입력하세요.', level: 'warning' });
     view.roomNeedRecipientHint = true;
     cx?.notify?.();
     return false;

@@ -75,8 +75,13 @@ export const renderFeedHeader = (ctx) => {
     if (s?.isSubAgent && s.parentAddress) subCounts.set(s.parentAddress, (subCounts.get(s.parentAddress) || 0) + 1);
   }
   const spaceLabel = String(channel?.name || target?.spaceName || target?.name || 'workspace').replace(/^#+\s*/, '');
-  const backToRoom = (_e, cx) => {
+  const multiAgent = mainSessions.length >= 2;
+  const onSpaceClick = (_e, cx) => {
     cx.stop_propagation();
+    if (!multiAgent) {
+      if (isRoom && mainSessions[0]) view.selectItem(mainSessions[0], false, cx);
+      return;
+    }
     if (channel) selectProjectRoom(view, channel, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: target?.cwd || target?.workspaceCwd || '' });
   };
   const agentChip = (s) => {
@@ -92,7 +97,7 @@ export const renderFeedHeader = (ctx) => {
       .hover((st) => st.bg(active ? alpha(acc, 0.26) : t.hover).border_color(acc))
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        if (active && mainSessions.length === 1) { openPersonaEditor(s, p, { openOverlay }); return; }
+        if (active) { view.focusComposer?.(cx, true); return; }
         view.selectItem(s, false, cx);
       })
       .child(personaAvatar(p, s.status, t, { size: 17, showPresence: true, bgCutout: t.chrome }))
@@ -102,13 +107,15 @@ export const renderFeedHeader = (ctx) => {
   };
 
   const leftArea = h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
-    .child(h_flex().id('feed-space-title').tooltip(isRoom ? '현재 워크스페이스 챗룸' : '워크스페이스 챗룸으로 돌아가기')
-      .h(26).px(6).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
-      .bg(isRoom ? t.selected : '#00000000').hover((s) => s.bg(isRoom ? t.selected : t.hover))
-      .on_click(backToRoom)
+    .child(h_flex().id('feed-space-title')
+      .when(multiAgent, (e) => e.tooltip(isRoom ? '워크스페이스 전체 타임라인' : '워크스페이스 전체 타임라인 보기').cursor_pointer().hover((s) => s.bg(isRoom ? t.selected : t.hover)))
+      .h(26).px(6).gap(5).flex_shrink(0).items_center().rounded(6)
+      .bg(multiAgent && isRoom ? t.selected : '#00000000')
+      .on_click(onSpaceClick)
       .child(dot(target?.status || 'idle', t))
-      .child(div().text_size(13).font_semibold().text_color(isRoom ? t.accent : t.dim).child('#'))
-      .child(div().max_w(180).truncate().text_size(13).font_semibold().text_color(t.foreground).child(spaceLabel)))
+      .child(div().text_size(13).font_semibold().text_color(multiAgent && isRoom ? t.accent : t.dim).child('#'))
+      .child(div().max_w(180).truncate().text_size(13).font_semibold().text_color(t.foreground).child(spaceLabel))
+      .when(multiAgent && isRoom, (e) => e.child(badge('전체', t, true))))
     .when(mainSessions.length > 0, (e) => e.child(
       h_flex().id('feed-hdr-agents').flex_1().min_w(0).h(26).gap(4).items_center().overflow_x_scroll()
         .children(mainSessions.slice(0, 6).map(agentChip))

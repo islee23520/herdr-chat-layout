@@ -38,7 +38,7 @@ export const renderComposer = (ctx) => {
   } = ctx;
   const sem = semanticTokens(t);
   const anyMenu = Boolean(slashOpen || mentionOpen || personaMentionOpen || fileOpen);
-  const showTargetBar = !target || (!target.isRoom && Boolean(target.isSubAgent || target.isDori || activePersona));
+  const showTargetBar = !target || Boolean(!target.isRoom && target.isSubAgent);
   const pCol = activePersona ? personaAccentColor(activePersona.colorIdx, t) : t.foreground;
   let lastUserText = '';
   const turnList = ctx.turns || [];

@@ -65,6 +65,12 @@ const quickLaunchIn = (project) => {
 
 const openItem = (view, item, cx) => {
   if ((item.kind === 'space' || item.kind === 'workspace') && item.space) {
+    const mainSessions = (item.sessions || []).filter((s) => s?.address && !s.isSubAgent);
+    if (mainSessions.length === 1) {
+      view.selectItem(mainSessions[0], false, cx);
+      emitFeedPulse(mainSessions[0].address, { focus: true });
+      return;
+    }
     selectProjectRoom(view, item.space, cx, {
       setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout,
       workspaceCwd: item.kind === 'workspace' ? item.folder : '',

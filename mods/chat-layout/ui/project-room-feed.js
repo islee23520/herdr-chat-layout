@@ -159,7 +159,7 @@ export const buildProjectRoomChildren = (ctx) => {
         .child(h_flex().w_full().min_w(0).gap(8).items_center().child(uiIcon('message', 15, t.accent))
           .child(div().flex_1().min_w(0).truncate().text_size(14).font_bold().text_color(t.foreground).child(`# ${target?.spaceName || 'project'} 채널`)))
         .child(div().w_full().min_w(0).text_size(11.5).text_color(t.muted)
-          .child(filtered ? '선택한 필터 조건에 맞는 메시지가 없습니다.' : '@이름 또는 아래 수신자 바에서 페르소나를 선택해 대화를 시작하세요.'))
+          .child(filtered ? '선택한 필터 조건에 맞는 메시지가 없습니다.' : '상단에서 에이전트 탭을 선택하거나 @이름으로 대화를 시작하세요.'))
         .when(roomSessions.length > 0, (e) => e.child(h_flex().w_full().min_w(0).gap(6).flex_wrap().children(roomSessions.map((s) => {
           const p = personaMap.get(s.address), acc = personaAccentColor(p?.colorIdx, t);
           return h_flex().min_w(0).px(6).py(3).gap(5).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border)
@@ -231,23 +231,25 @@ export const buildProjectRoomChildren = (ctx) => {
         .child(tinyAct(`room-art-rev-${idx}`, '리뷰', 'pencil', t.accent, t, onRoomArt('review')))
         .child(tinyAct(`room-art-no-${idx}`, '거절', 'x', sem.blocked, t, onRoomArt('reject'))))
       .child(tinyAct(`room-emb-rep-${idx}`, isSub ? `@${replyP.handle}에게 피드백` : `@${persona.handle} 답장`, 'corner-up-right', t.accent, t, replyTo))
-      .when(Boolean(item.session) && !isSub, (e) => e.child(tinyAct(`room-emb-11-${idx}`, '1:1 대화', 'message', t.muted, t, (_e, cx) => { cx.stop_propagation(); view.selectItem(item.session, false, cx); })))
       .when(Boolean(item.address), (e) => e.child(tinyAct(`room-emb-pk-${idx}`, 'Peek', 'terminal', t.muted, t, (_e, cx) => { cx.stop_propagation(); run('terminal.peek', { terminal: item.address }); })))
       .when(!isSub, (e) => e.child(tinyAct(`room-emb-ed-${idx}`, '프로필', 'pencil', t.muted, t, openEditor))) : null;
+
+    const selectAgentTab = item.session
+      ? (_e, cx) => { cx?.stop_propagation?.(); view.selectItem(item.session, false, cx); }
+      : openEditor;
 
     children.push(
       h_flex().w_full().min_w(0).gap(10).items_start()
         .child(personaAvatar(persona, item.session?.status, t, { size: 32, showPresence: true, id: `room-av-${idx}`, onClick: openEditor }))
         .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
-            .child(div().cursor_pointer().px(3).rounded(4).text_size(12.5).font_bold().text_color(accent).hover((st) => st.bg(alpha(accent, 0.14))).on_click(openEditor).child(persona.displayName))
+            .child(div().cursor_pointer().px(3).rounded(4).text_size(12.5).font_bold().text_color(accent).hover((st) => st.bg(alpha(accent, 0.14))).on_click(selectAgentTab).child(persona.displayName))
             .when(Boolean(persona.role && persona.role !== persona.displayName), (e) => e.child(personaRolePill(persona.role, accent, t)))
             .when(Boolean(persona.runtime && persona.runtime !== persona.role), (e) => e.child(badge(persona.runtime, t, false)))
             .child(div().min_w(0).truncate().text_size(10).text_color(t.dim).child(`@${persona.handle} · ${persona.shortAddr || bareAddr(item.address)}`))
             .when(Boolean(item.model), (e) => e.child(badge(item.model, t, false)))
             .when(Boolean(timeStr), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(timeStr)))
             .child(tinyAct(`room-rep-${idx}`, '답장', 'corner-up-right', t.accent, t, replyTo))
-            .when(Boolean(item.session), (e) => e.child(tinyAct(`room-11-${idx}`, '1:1', 'message', t.muted, t, (_e, cx) => { cx.stop_propagation(); view.selectItem(item.session, false, cx); })))
             .when(Boolean(item.text), (e) => e.child(copyBtn(msgKey, item.text, view, t))))
           .when(isEmbed, (e) => e.child(renderEmbedFrame({
             id: `room-embed-${idx}`, accentColor: embedColor, badgeLabel: item.badgeLabel, title: item.title,
