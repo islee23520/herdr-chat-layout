@@ -1,3 +1,4 @@
+import { openHistory } from './history.js';
 import { div } from 'gpui-kit';
 import { InputState, h_flex, v_flex } from 'gpui-base';
 import { machines, run, setAgentOrder, setShared, settings, shared, spaces } from 'herdr';
@@ -139,6 +140,9 @@ export const renderSidebar = (ctx) => {
     .child(h_flex().h(40).flex_shrink(0).px(10).items_center().gap(3).min_w(0).overflow_hidden().border_b(1).border_color(t.border)
       .child(div().flex_1().min_w(0).overflow_hidden().child(renderViewModeSwitch(sidebarState.viewMode, t,
         (mode, cx) => saveSidebarState(cx, (d) => setViewModeAndSave(mode, d)))))
+      .child(h_flex().id('sidebar-history').tooltip('세션 기록 (종료된 Claude · Codex 이어가기)').size(24).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+        .hover((st) => st.bg(t.hover)).on_click(() => openHistory())
+        .child(uiIcon('clock', 12, t.muted)))
       .child(h_flex().id('sidebar-search-btn').tooltip('프로젝트 · 워크트리 · 세션 검색').size(24).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
         .bg(searchOpen ? t.selected : '#00000000').hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => toggleSearch(view, cx))

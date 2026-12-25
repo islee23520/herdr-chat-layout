@@ -48,7 +48,7 @@ test('agy_probe reduces rewind, media[], update_steps, invoke_subagent, truncate
     fs.writeFileSync(path.join(logs, 'transcript_full.jsonl'), JSON.stringify({ step_index: 4, content: 'Full resolved answer markdown' }) + '\n');
 
     const out = JSON.parse(execFileSync('python3', [PROBE, cwd, 't9'], {
-      env: { ...process.env, HOME: home, OMO_SURFACE_BASE: surface },
+      env: { ...process.env, HOME: home, USERPROFILE: home, OMO_SURFACE_BASE: surface },
       encoding: 'utf8',
     }));
 
@@ -97,7 +97,7 @@ test('agy_probe isolates sessions by foreground PID and refuses stale/foreign cw
     mkSess('sessB', 'conv-b', 2222, 'Message B');
     fs.writeFileSync(path.join(agyDir, 'statusline-last.json'), JSON.stringify({ conversation_id: 'conv-a', cwd, ts: Date.now() / 1000 }));
 
-    const env = { ...process.env, HOME: home, OMO_SURFACE_BASE: surface };
+    const env = { ...process.env, HOME: home, USERPROFILE: home, OMO_SURFACE_BASE: surface };
     const outA = JSON.parse(execFileSync('python3', [PROBE, cwd, 't1', '1111', '0'], { env, encoding: 'utf8' }));
     const outB = JSON.parse(execFileSync('python3', [PROBE, cwd, 't2', '2222', '0'], { env, encoding: 'utf8' }));
     assert.equal(outA.convId, 'conv-a');
@@ -143,7 +143,7 @@ test('agy_probe splits separate PLANNER_RESPONSE text replies into distinct turn
       { step_index: 3, type: 'PLANNER_RESPONSE', content: 'Second reply' },
     ];
     fs.writeFileSync(path.join(logs, 'transcript.jsonl'), recs.map((r) => JSON.stringify(r)).join('\n') + '\n');
-    const out = JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env: { ...process.env, HOME: home, OMO_SURFACE_BASE: surface }, encoding: 'utf8' }));
+    const out = JSON.parse(execFileSync('python3', [PROBE, cwd, 't1'], { env: { ...process.env, HOME: home, USERPROFILE: home, OMO_SURFACE_BASE: surface }, encoding: 'utf8' }));
     assert.equal(out.turns.length, 3);
     assert.equal(out.turns[1].text, 'First reply');
     assert.equal(out.turns[1].work.length, 32);

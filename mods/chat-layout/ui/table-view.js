@@ -1,3 +1,4 @@
+import { canPreview, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
 import { Scrollbar, TextView, h_flex, v_flex } from 'gpui-base';
 import { alpha, baseName, semanticTokens } from '../lib/format.js';
@@ -15,6 +16,10 @@ const handleMdLink = (url, cx, selCtx) => {
   const cleaned = normalizeFilePath(raw.replace(/#.*$/, ''));
   if (!cleaned) return;
   const machine = selCtx?.machine || null;
+  if (!machine && canPreview() && /^[a-z]:[\\/].*\.(md|markdown|mp4|webm|m4v|mov|html?|gltf|glb|fbx)$/i.test(cleaned)) {
+    openPreview(view, cx, cleaned);
+    return;
+  }
   if (IMG_EXT_RE.test(cleaned)) {
     const kind = machine ? 'remote' : 'local';
     const key = `${kind}|${machine || ''}|${cleaned}`;

@@ -1,3 +1,6 @@
+import { addVideoRows } from './inline-video.js';
+import { previewLinks } from '../lib/preview.js';
+import { canPreview, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { openOverlay, setShared, shared } from 'herdr';
@@ -19,7 +22,14 @@ import { badge, botAvatar, icon, uiIcon } from './primitives.js';
 import { buildProjectRoomChildren } from './project-room-feed.js';
 import { renderSubordinateReportCard } from './subagent-feed-cards.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
-
+const renderPreviewCards = (previews, msgKey, view, t) => previews
+  .filter((a) => a.type !== 'Video')
+  .map(({ path, type }, i) =>
+    h_flex().id(`${msgKey}-preview-${i}`).max_w_full().min_w(0).gap(8).px(12).py(8)
+      .bg(t.raised).rounded(8).border(1).border_color(t.border).cursor_pointer().hover((s) => s.border_color(t.accent))
+      .on_mouse_down('left', (_ev, cx) => { cx.stop_propagation(); openPreview(view, cx, path); })
+      .child(div().text_size(11).text_color(t.accent).child(`▣ ${type}`))
+      .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(path)));
 export const buildFeedChildren = (ctx) => {
   if (ctx.target?.isRoom) return buildProjectRoomChildren(ctx);
   const { view, t, target, transcript, turns, targetMachine } = ctx;
@@ -38,7 +48,7 @@ export const buildFeedChildren = (ctx) => {
   const pendingSent = (target?.address ? (view.sent.get(target.address) || []) : [])
     .filter((m) => !isSentEntryReflected(m, turns, transcript?.raw || ''));
   const children = [];
-
+  if (view.inlineVideo) view.inlineVideo.present = false;
   if (transcript?.loading && turns.length === 0) {
     children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child('대화 내용을 불러오는 중…'));
   }
@@ -48,7 +58,6 @@ export const buildFeedChildren = (ctx) => {
   if (!transcript?.loading && turns.length === 0 && !transcript?.error) {
     children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${persona?.displayName || target.name}의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
-
   const subordinates = (!target?.isDori && !target?.isRoom)
     ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: shared(PERSONAS_KEY), dutyMap: shared(SESSION_DUTIES_KEY) })
     : null;
@@ -83,7 +92,6 @@ export const buildFeedChildren = (ctx) => {
         .child(div().text_size(11).font_medium().text_color(t.accent).child(`이전 대화 ${Math.min(TURN_WINDOW_STEP, hiddenCount)}개 더 보기 (${hiddenCount}개 숨김)`))
     );
   }
-
   visible.forEach((turn, localIdx) => {
     const idx = startIndex + localIdx;
     if (turn?.isSubReport || turn?.role === 'subagent') {
@@ -95,6 +103,8 @@ export const buildFeedChildren = (ctx) => {
     const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine });
     const { work, text, turnTime, rp, showText, disp, showFold } = model;
     const imgStrip = renderImageStrip(view, turn.images, msgKey, t);
+    const previews = canPreview() ? previewLinks(text, targetMachine, target?.cwd) : [];
+    const cards = renderPreviewCards(previews, msgKey, view, t);
     const extMeta = target?.isDori ? renderDoriTurnHeaderMeta(turn, idx, view, t) : null;
     if (turn.role === 'user') {
       const userSelCtx = { view, msgKey, machine: targetMachine, availW: userAvailW };
@@ -113,8 +123,10 @@ export const buildFeedChildren = (ctx) => {
                 .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, showText, view))
                 .child(renderSelectableText(msgKey, showText, t, userSelCtx))
             ))
+            .children(cards)
             .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
       );
+      addVideoRows(children, previews, msgKey, view);
       return;
     }
     const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
@@ -152,11 +164,12 @@ export const buildFeedChildren = (ctx) => {
             .when(Boolean(bodyEl), (x) => x.child(
               v_flex().w_full().min_w(0).overflow_hidden().py(2).child(bodyEl)
             ))
+            .children(cards)
             .when(Boolean(artStrip), (x) => x.child(artStrip))
             .when(Boolean(imgStrip), (x) => x.child(imgStrip))))
     );
+    addVideoRows(children, previews, msgKey, view);
   });
-
   for (const m of pendingSent) {
     const attImgs = (m.attachments || []).filter((a) => a.isImage && a.cacheKey)
       .map((a) => ({ key: a.cacheKey, src: a.path, label: a.name, kind: 'local', explicit: true }));
@@ -188,7 +201,6 @@ export const buildFeedChildren = (ctx) => {
           .when(Boolean(m.error), (e) => e.child(div().max_w_full().min_w(0).text_size(10.5).text_color(sem.blocked).child(m.error))))
     );
   }
-
   const liveCard = renderLiveStatusCard(ctx, addr, targetMachine, availW);
   if (liveCard) children.push(liveCard);
   children.push(div().id('feed-bottom').h(6).flex_shrink(0));

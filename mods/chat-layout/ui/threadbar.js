@@ -1,3 +1,4 @@
+import { canPreview, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { hc, notify, openOverlay, props, run, setShared, shared } from 'herdr';
@@ -108,6 +109,9 @@ export const renderThreadBar = (ctx) => {
           .hover((st) => st.bg(t.hover))
           .on_click((_e, cx) => { cx.stop_propagation(); removeSharedDraft(activeTarget.address, { shared, setShared }); cx.notify(); })
           .child(uiIcon('x', 10, t.muted)))
+    ))
+    .when(canPreview(), (e) => e.child(
+      miniBtn('terminal-preview', 'Preview', false, t, (_ev, cx) => openPreview(view, cx), 'Windows 미디어/문서 미리보기')
     ))
     .when(Boolean(activeTarget?.address && termProvider !== 'generic'), (e) => e.child(
       miniBtn('th-slash-btn', '/', true, t, () => openOverlay({

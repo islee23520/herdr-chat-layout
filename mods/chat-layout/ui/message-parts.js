@@ -11,6 +11,7 @@ import { memoExtractArtifactLinks } from '../lib/perf-memo.js';
 import { isVerboseOn } from '../lib/settings-store.js';
 import { shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
 import { badge, dot, uiIcon, uiSpinner } from './primitives.js';
+import { canPreview, openPreview } from './preview.js';
 import { renderMarkdownBlocks } from './table-view.js';
 
 const CAT_ICON = { read: 'eye', edit: 'pencil', command: 'terminal', other: 'wrench' };
@@ -65,6 +66,10 @@ export const renderImageStrip = (view, refs, keyPrefix, t) => {
           .border(1).border_color(t.border).bg(t.raised).hover((st) => st.border_color(t.accent))
           .on_click(() => view.openImageViewer(entry, ref))
           .child(image(entry.rel).w(240).h(150))
+          .when(canPreview() && ref.kind === 'local', (e) => e.child(
+            div().id(`${keyPrefix}-pen-${i}`).px(8).py(5).text_size(11).text_color(t.accent)
+              .on_click((_ev, cx) => { cx.stop_propagation(); openPreview(view, cx, ref.src); })
+              .child('✎ Mark up')))
           .child(div().px(8).py(4).border_t(1).border_color(t.border).text_size(10).text_color(t.muted).truncate().child(entry.label))
       );
     } else if (entry.status === 'loading') {
@@ -109,7 +114,8 @@ export const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTu
 };
 
 export const renderArtStrip = (view, text, idx, targetMachine, t) => {
-  const links = memoExtractArtifactLinks(text, targetMachine, extractArtifactLinks);
+  const links = memoExtractArtifactLinks(text, targetMachine, extractArtifactLinks)
+    .filter((a) => !canPreview() || targetMachine || !/^[a-z]:[\\/].*\.md$/i.test(a.path));
   if (!links.length) return null;
   const sem = semanticTokens(t);
   return h_flex().w_full().min_w(0).flex_wrap().gap(6).mt(4).children(links.map((a, ai) => {

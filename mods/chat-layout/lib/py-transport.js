@@ -111,9 +111,13 @@ export const execPythonProbe = async ({ exec, scriptPath = '', source = '', args
   const useLocalFile = !machine && Boolean(scriptPath);
   const tailArgs = useLocalFile ? [scriptPath, ...args] : ['-c', encodeRemotePyBootstrap(source), ...args];
   if (!useLocalFile && !source) return null;
-  const opts = machine ? { on: machine, timeout } : { timeout };
+  // The caller's timeout covers the whole probe, including interpreter fallback.
+  const deadline = Date.now() + timeout;
   const candidates = buildPythonCandidates(machine, appHomePath, binCache.get(mk) || '');
   for (const [cmd, pre] of candidates) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const opts = machine ? { on: machine, timeout: remaining } : { timeout: remaining };
     const res = await exec(cmd, [...pre, '-B', '-X', 'utf8', ...tailArgs], opts).catch(() => null);
     if (res?.code === 0) {
       binCache.set(mk, `${cmd}|${pre.join(',')}`);

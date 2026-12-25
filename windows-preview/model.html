@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; img-src 'self' blob: data:">
+<title>Model</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#121722;color:#e2e7f1;font:13px system-ui;display:flex;flex-direction:column;height:100vh}
+header,footer{display:flex;gap:5px;align-items:center;flex-wrap:wrap;padding:7px;background:#1e232e}
+button,select{background:#2c3443;border:1px solid #47546d;color:inherit;border-radius:5px;padding:5px;max-width:160px}
+button:hover,button[aria-pressed=true]{background:#2455a3;cursor:pointer}
+main{position:relative;flex:1;min-height:0;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+#stats{position:absolute;bottom:8px;left:9px;pointer-events:none;background:#101420d9;padding:5px;border-radius:5px}
+#timeline{flex:1;min-width:80px}
+[hidden]{display:none}
+</style>
+<header>
+  <select id="mode" aria-label="Surface">
+    <option>Material</option><option>Albedo</option><option>Normals</option>
+    <option>UV checker</option><option>Wireframe</option><option>Solid</option>
+  </select>
+  <button id="fit">Fit</button><button id="front">Front</button><button id="side">Side</button>
+  <button id="grid">Grid</button><button id="spin">Orbit</button>
+  <button id="light">Light / dark</button>
+  <span hidden id="warning">Missing UV coordinates</span>
+</header>
+<main><canvas></canvas><div id="stats">Loading model…</div></main>
+<footer hidden>
+  <select id="clips" aria-label="Animation"></select><button id="play">Play</button>
+  <input type="range" id="timeline" aria-label="Time" min="0" step=".001">
+  <span id="time"></span>
+  <select id="rate" aria-label="Speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select>
+</footer>
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","addons/":"./three/examples/jsm/"}}</script>
+<script type="module" src="./model.js"></script>

@@ -1,3 +1,4 @@
+import { canPreview, openPreview } from './preview.js';
 import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { Textarea, h_flex, v_flex } from 'gpui-base';
@@ -53,7 +54,6 @@ export const renderComposer = (ctx) => {
       view._termDraftMemo = { raw: rawScr, lastUserText, val: termDraft };
     }
   }
-
   const attachmentChips = view.attachments.length > 0
     ? h_flex().px(12).pt(8).pb(6).gap(8).flex_wrap().items_end().border_b(1).border_color(alpha(t.border, 0.45))
         .children(view.attachments.map((att) => {
@@ -191,7 +191,7 @@ export const renderComposer = (ctx) => {
             .on_action('chat_layout_space_prev', (_e, cx) => view.stepSpace(cx, -1))
             .on_action('chat_layout_space_next', (_e, cx) => view.stepSpace(cx, 1))
             .on_action('chat_layout_toggle_thread', (_e, cx) => view.toggleChatTerminal(cx))
-            .child(Textarea.new(view.ta).w_full().min_w(0).px(12).pt(8).pb(6).text_size(13).text_color(t.foreground).bg('#00000000'))
+            .child(Textarea.new(view.ta).w_full().min_w(0).px(15).pt(13).pb(10).text_size(13.5).text_color(t.foreground).bg('#00000000'))
         )
         .child(
           h_flex().w_full().min_w(0).overflow_hidden().px(10).py(6).items_center().gap(4)
@@ -220,6 +220,11 @@ export const renderComposer = (ctx) => {
                 }
                 cx.notify();
               }).child(target?.isRoom ? '@ 멘션' : '@ 파일'))
+            .when(canPreview(), (e) => e.child(
+              h_flex().id('open-preview').tooltip('Windows 미디어/문서 미리보기').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+                .text_size(11).font_medium().text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
+                .on_click((_e, cx) => openPreview(view, cx)).child(uiIcon('eye', 12, t.muted)).child('Preview')
+            ))
             .when(provider !== 'generic', (e) => e.child(
               h_flex().id('slash-btn').tooltip('슬래시 커맨드 (/) 열기').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
                 .bg(slashOpen ? t.selected : '#00000000')

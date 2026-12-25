@@ -4,7 +4,7 @@ import { execPythonProbe } from './py-transport.js';
 export const IMG_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg)(?:\?[^\s"'<>()]*)?$/i;
 export const isImgArt = (art) => art?.kind === 'image' || IMG_EXT_RE.test(String(art?.path || art?.name || ''));
 const WIN_DRIVE_RE = /^[A-Za-z]:[\\/]/;
-const MD_IMG_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+const MD_IMG_RE = /!\[([^\]]*)\]\(<?([^)\r\n]+?)>?\)/g;
 const MD_ART_LINK_RE = /(?<!!)\[([^\]]+)\]\((file:\/\/[^\s)]+?\.(?:md|txt|json)(?:#[^)]*)?|(?:\/|[A-Za-z]:[\\/])[^\s)]+?\.(?:md|txt|json)(?:#[^)]*)?)\)/gi;
 const FILE_URI_IMG_RE = /file:\/\/[^\s"'<>()]+\.(?:png|jpe?g|gif|webp|bmp|svg)/gi;
 const URL_IMG_RE = /https?:\/\/[^\s"'<>()]+\.(?:png|jpe?g|gif|webp|bmp|svg)(?:\?[^\s"'<>()]*)?/gi;
