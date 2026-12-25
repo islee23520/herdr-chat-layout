@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, home, readTextFile, closeOverlay, exec, hc, openOverlay, pickFolder, props, run, setShared, shared, terminals } from 'herdr';
-import { resumeArgs, updateHistory, validId } from '../lib/session-history.js';
+import { resumeArgs, updateHistory, validId, waitForTerminal } from '../lib/session-history.js';
 import { execPythonProbe } from '../lib/py-transport.js';
 
 const key = 'chat-layout.session-history.v1';
@@ -95,13 +95,13 @@ export function renderHistory(view, t) {
       view.historyError = '';
       cx.notify();
       cx.spawn(async cx => {
-        try { await fn(); }
+        try { await fn(cx); }
         catch (err) { view.historyError = String(err.message || err); }
         finally { view.historyBusy = false; cx.notify(); }
       });
     }).child(text);
 
-  async function resume(row, id) {
+  async function resume(row, id, cx) {
     const cwd = view.folders?.[row.key] || row.cwd;
     const { binary } = await probe('resolve', row.provider, cwd);
     const fresh = syncHistory();
@@ -112,6 +112,7 @@ export function renderHistory(view, t) {
     if (result.code !== 0) throw Error(result.stderr || result.stdout || '실행 실패');
     const { address } = JSON.parse(result.stdout);
     if (!address) throw Error('HC 터미널 주소를 확인할 수 없습니다.');
+    await waitForTerminal(address, terminals, ms => new Promise(resolve => cx.timer.after(ms, () => resolve())));
     run('terminal.keep', { terminal: address });
     close();
   }
@@ -131,15 +132,15 @@ export function renderHistory(view, t) {
             const picked = await pickFolder({ prompt: '복구할 작업 폴더' });
             if (picked) view.folders = { ...view.folders, [row.key]: picked };
           }))
-          .child(button(row.key, row.id ? '이어가기' : '대화 찾기', async () => {
-            if (row.id) return resume(row, row.id);
+          .child(button(row.key, row.id ? '이어가기' : '대화 찾기', async cx => {
+            if (row.id) return resume(row, row.id, cx);
             const items = await probe(row.provider, row.cwd);
             if (!items.length) throw Error('원래 폴더와 일치하는 로컬 대화가 없습니다.');
             view.choices = { key: row.key, items };
           })))
       )
       .child(div().text_size(11).text_color(t.muted).truncate().child((row.id ? row.id.slice(0,8) + '   ' : '') + folder))
-      .when(!!choices, el => el.children(choices.map(c => button(row.key + c.id, time(c.time) + '   ' + c.id + '   이어가기', () => resume(row, c.id)))));
+      .when(!!choices, el => el.children(choices.map(c => button(row.key + c.id, time(c.time) + '   ' + c.id + '   이어가기', cx => resume(row, c.id, cx)))));
   }
 
   return v_flex().size_full().bg(t.background).text_color(t.foreground)

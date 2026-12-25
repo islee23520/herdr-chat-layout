@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateHistory, resumeArgs } from '../mods/chat-layout/lib/session-history.js';
+import { updateHistory, resumeArgs, waitForTerminal } from '../mods/chat-layout/lib/session-history.js';
 
 const id = '12345678-1234-1234-1234-123456789abc';
 const binary = 'F:\\tools\\claude.exe';
@@ -49,4 +49,13 @@ test('resume uses native executables and preserves folder as one argument', () =
 test('limit stored history to the last 100 entries', () => {
   const list = Array.from({ length: 120 }, (_, i) => ({ ...tm, address: 't' + i, created_ms: i+1 }));
   assert.equal(updateHistory([], list).length, 100);
+});
+
+test('wait for Herdr to observe the new HC terminal before attaching it', async () => {
+  let ticks = 0;
+  const delay = async () => { ticks++; };
+  await waitForTerminal('tb', () => ticks < 3 ? [tm] : [{ ...tm, address: 'tb' }], delay);
+  assert.equal(ticks, 3);
+  await assert.rejects(waitForTerminal('ta', () => [{ ...tm, state: 'finished' }], delay));
+  await assert.rejects(waitForTerminal('tb', () => [tm], delay));
 });

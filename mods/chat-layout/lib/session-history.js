@@ -55,3 +55,15 @@ export function resumeArgs(row, cwd, history, binary) {
   const args = row.provider === 'codex' ? [binary, 'resume', '--all', row.id, '-C', cwd] : [binary, '--resume', row.id];
   return ['run', '--json', '--bg', '--keep', '--no-parent', '--name', 'resume-' + row.id.slice(0, 18), '--cwd', cwd, '--', ...args];
 }
+
+// The HC run response can arrive before Herdr receives the terminal event.
+// Keep the dialog alive until Herdr can attach the new terminal.
+export async function waitForTerminal(address, list, delay) {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const tm = list().find(item => item.address === address);
+    if (tm?.state === 'live') return;
+    if (tm?.state === 'finished') throw Error(address + ' 실행이 종료되었습니다. 세션 기록을 확인하세요.');
+    await delay(100);
+  }
+  throw Error(address + ' 연결 대기 시간이 지났습니다. 세션 기록에서 실행 상태를 확인하세요.');
+}
