@@ -81,7 +81,7 @@ export const headerDivider = (t) =>
 export const viewModeToggle = (idPrefix, modeOrIsTerminal, onSetMode, t) => {
   const cur = typeof modeOrIsTerminal === 'string' ? modeOrIsTerminal : (modeOrIsTerminal ? 'terminal' : 'chat');
   const seg = (id, label, iconName, mode, tip) => {
-    const active = cur === mode;
+    const active = cur === mode || (mode === 'chat' && cur === 'split');
     return h_flex().id(`${idPrefix}-${id}`).tooltip(tip).flex_1().h_full().gap(3).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(active ? t.selected : '#00000000')
       .text_size(10.5).font_medium()
@@ -95,10 +95,9 @@ export const viewModeToggle = (idPrefix, modeOrIsTerminal, onSetMode, t) => {
       .child(label);
   };
 
-  return h_flex().id(`${idPrefix}-mode-seg`).w(174).h(26).flex_shrink(0).p(2).gap(2).items_center()
+  return h_flex().id(`${idPrefix}-mode-seg`).w(122).h(26).flex_shrink(0).p(2).gap(2).items_center()
     .rounded(7).bg(t.raised).border(1).border_color(t.border)
     .child(seg('chat', 'Chat', 'message', 'chat', '채팅 모드로 보기'))
-    .child(seg('split', 'Split', 'panel-right', 'split', '채팅 + 터미널 나란히 보기'))
     .child(seg('term', 'Term', 'terminal', 'terminal', '터미널 모드로 보기'));
 };
 

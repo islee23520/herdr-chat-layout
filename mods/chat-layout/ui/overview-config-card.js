@@ -3,6 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { setShared } from 'herdr';
 import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
+import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { applyAgentConfigPatch, ensureAgentConfigLoaded, openRawConfigPicker } from './config-panel.js';
 import { badge, miniBtn, reloadBtn, uiIcon } from './primitives.js';
 
@@ -17,18 +18,22 @@ export const renderOverviewConfig = (view, insp, summary, t) => {
   const moreCfgOpen = Boolean(view.overviewCfgOpen || summary.searching);
   const summaryBadges = otherFields.filter((f) => f.value !== undefined && f.value !== null && f.value !== '').slice(0, 4)
     .map((f) => `${f.key === 'plannerModel' ? 'Plan' : (f.key === 'executorModel' ? 'Exec' : f.label)}: ${typeof f.value === 'boolean' ? (f.value ? 'ON' : 'OFF') : f.value}`);
+  const collapsed = isSectionCollapsed(view, 'config', summary.searching);
   return v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
-    .child(h_flex().w_full().min_w(0).gap(5).items_center()
+    .child(h_flex().id('ov-sec-config').w_full().min_w(0).gap(5).items_center().cursor_pointer()
+      .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'config'); nextCx.notify(); })
+      .child(uiIcon(collapsed ? 'chevron-right' : 'chevron-down', 11, t.muted))
       .child(uiIcon('wrench', 12, t.accent))
       .child(div().text_size(10).font_semibold().text_color(t.muted).child('모델 & TUI 설정'))
       .child(badge(provider.toUpperCase(), t, true))
       .child(badge(insp?.machine || 'local', t, false))
       .child(div().flex_1())
       .when(Boolean(insp?.address), (e) => e.child(
-        miniBtn('ov-cfg-tui', h_flex().gap(3).items_center().child(uiIcon('terminal', 10, t.muted)).child('TUI'), false, t, (_e, nextCx) => openRawConfigPicker(insp, nextCx))
+        miniBtn('ov-cfg-tui', h_flex().gap(3).items_center().child(uiIcon('terminal', 10, t.muted)).child('TUI'), false, t, (_e, nextCx) => { nextCx.stop_propagation?.(); openRawConfigPicker(insp, nextCx); })
       ))
-      .child(reloadBtn('ov-cfg-reload', st.loading, t, (_e, nextCx) => ensureAgentConfigLoaded(view, insp, nextCx, true)))
-      .child(miniBtn('ov-jump-cfg', h_flex().gap(3).items_center().child('설정').child(uiIcon('chevron-right', 10, t.accent)), true, t, (_e, nextCx) => { setShared(SIDEBAR_PANEL_KEY, 'config'); nextCx.notify(); })))
+      .child(reloadBtn('ov-cfg-reload', st.loading, t, (_e, nextCx) => { nextCx.stop_propagation?.(); ensureAgentConfigLoaded(view, insp, nextCx, true); }))
+      .child(miniBtn('ov-jump-cfg', h_flex().gap(3).items_center().child('설정').child(uiIcon('chevron-right', 10, t.accent)), true, t, (_e, nextCx) => { nextCx.stop_propagation?.(); setShared(SIDEBAR_PANEL_KEY, 'config'); nextCx.notify(); })))
+    .when(!collapsed, (body) => body
     .when(Boolean(insp?.ctxPct != null || (insp?.quotas?.length || 0) > 0 || insp?.mem || insp?.approvalPolicy), (e) => e.child(
       h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
         .when(insp?.ctxPct != null, (x) => x.child(
@@ -94,5 +99,5 @@ export const renderOverviewConfig = (view, insp, summary, t) => {
             .child(h_flex().gap(4).flex_wrap().children((f.options || []).map((opt, oi) => {
               const sel = String(f.value) === String(opt);
               return miniBtn(`ov-opt-${f.key}-${oi}`, String(opt), sel, t, (_ev, nextCx) => { if (!sel) applyAgentConfigPatch(view, insp, f.key, opt, nextCx); });
-            })))))));
+            }))))))));
 };

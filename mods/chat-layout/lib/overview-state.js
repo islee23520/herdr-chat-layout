@@ -4,6 +4,17 @@ import {
 import { summarizeDagOverview } from './dag-layout.js';
 import { summarizeGitOverview } from './git-state.js';
 
+export const isSectionCollapsed = (view, key, searching = false) =>
+  !searching && Boolean(view?.rsCollapsed?.has?.(key));
+
+export const toggleSectionCollapsed = (view, key) => {
+  if (!view || !key) return false;
+  const set = view.rsCollapsed || (view.rsCollapsed = new Set());
+  if (set.has(key)) { set.delete(key); return false; }
+  set.add(key);
+  return true;
+};
+
 export const filterConfigFields = (fields = [], query = '') => {
   const list = Array.isArray(fields) ? fields : [];
   const q = String(query || '').trim().toLowerCase();

@@ -4,6 +4,7 @@ import { hc, notify, setShared } from 'herdr';
 import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { filterDagBoardTail, filterDagLibrary, mergeSupersetRuns } from '../lib/dag-layout.js';
 import { alpha, fmtElapsedSec, semanticTokens } from '../lib/format.js';
+import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { DAG_STATUS_META, renderDagGraphView } from './dag-graph-view.js';
 import { badge, chipBtn, dot, miniBtn, phaseDot, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 import { renderSwarmDrawer } from './swarm-drawer.js';
@@ -56,18 +57,22 @@ const startSwarmCmd = (insp, cx) => {
   });
 };
 
-export const renderOverviewDagCard = (view, dagSum, swarmSum, insp, t, onOpenWorker = null) => {
+export const renderOverviewDagCard = (view, dagSum, swarmSum, insp, t, onOpenWorker = null, searching = false) => {
   const sem = semanticTokens(t);
   const sw = swarmSum?.state || null;
   const swLive = sw?.counts?.live || 0;
+  const collapsed = isSectionCollapsed(view, 'dag', searching);
   const jump = (sub) => (_e, nextCx) => {
+    nextCx.stop_propagation?.();
     const st = view.dagState || (view.dagState = { key: '', loading: false, data: null, error: null, lastAt: 0, selectedRun: '', selectedNode: '', subTab: sub });
     st.subTab = sub;
     setShared(SIDEBAR_PANEL_KEY, 'dag');
     nextCx.notify();
   };
   return v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(dagSum.activeCount > 0 || swLive > 0 ? t.accent : t.border)
-    .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
+    .child(h_flex().id('ov-sec-dag').w_full().min_w(0).gap(5).items_center().flex_wrap().cursor_pointer()
+      .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'dag'); nextCx.notify(); })
+      .child(uiIcon(collapsed ? 'chevron-right' : 'chevron-down', 11, t.muted))
       .child(uiIcon('sparkles', 12, t.accent))
       .child(div().text_size(10).font_semibold().text_color(t.muted).child('SWARM × DAG'))
       .when(dagSum.activeCount > 0, (e) => e.child(badge(`${dagSum.activeCount} RUNNING`, t, true)))
@@ -75,39 +80,40 @@ export const renderOverviewDagCard = (view, dagSum, swarmSum, insp, t, onOpenWor
       .when(dagSum.runTotal > 0 && dagSum.activeCount === 0, (e) => e.child(badge(`${dagSum.runTotal} runs`, t, false)))
       .child(div().flex_1())
       .when(!sw && Boolean(insp?.address && insp?.provider === 'agy'), (e) => e.child(
-        miniBtn('ov-sw-start', h_flex().gap(3).items_center().child(uiIcon('sparkles', 10, sem.working)).child('/swarm'), false, t, (_ev, ncx) => startSwarmCmd(insp, ncx))
+        miniBtn('ov-sw-start', h_flex().gap(3).items_center().child(uiIcon('sparkles', 10, sem.working)).child('/swarm'), false, t, (_ev, ncx) => { ncx.stop_propagation?.(); startSwarmCmd(insp, ncx); })
       ))
       .child(miniBtn('ov-jump-dag', h_flex().gap(3).items_center().child('DAG').child(uiIcon('chevron-right', 10, t.accent)), true, t, jump('runs'))))
-    .child(div().text_size(10.5).text_color(dagSum.activeCount > 0 || sw ? t.foreground : sem.subtleText).child(dagSum.headline))
-    .when(swarmSum?.members?.length > 0, (e) => e.child(
-      h_flex().gap(4).flex_wrap().children(swarmSum.members.map((m) =>
-        h_flex().id(`ov-sw-m-${m.name}`).px(6).py(2).gap(4).items_center().rounded(5).bg(t.raised)
-          .when(Boolean(m.conversationId && onOpenWorker), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_ev, ncx) => onOpenWorker(m, ncx)))
-          .child(dot(phaseDot(m.phase), t))
-          .child(div().text_size(9.5).font_medium().text_color(t.foreground).child(m.name))
+    .when(!collapsed, (body) => body
+      .child(div().text_size(10.5).text_color(dagSum.activeCount > 0 || sw ? t.foreground : sem.subtleText).child(dagSum.headline))
+      .when(swarmSum?.members?.length > 0, (e) => e.child(
+        h_flex().gap(4).flex_wrap().children(swarmSum.members.map((m) =>
+          h_flex().id(`ov-sw-m-${m.name}`).px(6).py(2).gap(4).items_center().rounded(5).bg(t.raised)
+            .when(Boolean(m.conversationId && onOpenWorker), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_ev, ncx) => onOpenWorker(m, ncx)))
+            .child(dot(phaseDot(m.phase), t))
+            .child(div().text_size(9.5).font_medium().text_color(t.foreground).child(m.name))
+        ))
       ))
-    ))
-    .when(dagSum.primaryNodes?.length > 0, (e) => e.children(dagSum.primaryNodes.map((n, idx) => {
-      const meta = DAG_STATUS_META[n.status] || DAG_STATUS_META.pending;
-      const dur = n.elapsedSec != null ? fmtElapsedSec(n.elapsedSec) : '';
-      return h_flex().id(`ov-dag-n-${idx}`).px(7).py(4).gap(6).items_center().rounded(5).bg(t.raised).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).on_click(jump('runs'))
-        .child(uiIcon(meta.icon, 11, meta.tone(t)))
-        .child(div().flex_1().min_w(0).truncate().text_size(10).font_medium().text_color(t.foreground).child(n.id))
-        .when(Boolean(n.route), (x) => x.child(badge(n.route, t, false)))
-        .when(Boolean(dur), (x) => x.child(div().text_size(9).text_color(sem.subtleText).child(dur)));
-    })))
-    .when(swarmSum?.board?.length > 0, (e) => e.children(swarmSum.board.slice(0, 2).map((b) =>
-      h_flex().id(`ov-sw-b-${b.seq}`).px(7).py(4).gap(5).items_center().rounded(5).bg(alpha(t.raised, 0.8)).cursor_pointer()
-        .hover((s) => s.bg(t.hover))
-        .on_click((_ev, ncx) => {
-          (view.swarmExpandedBoard || (view.swarmExpandedBoard = new Set())).add(b.seq);
-          jump('board')(_ev, ncx);
-        })
-        .child(div().text_size(9).font_semibold().text_color(sem.subtleText).child(`#${b.seq}`))
-        .child(badge(b.agent || 'worker', t, false))
-        .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(b.preview || b.text || ''))
-    )));
+      .when(dagSum.primaryNodes?.length > 0, (e) => e.children(dagSum.primaryNodes.map((n, idx) => {
+        const meta = DAG_STATUS_META[n.status] || DAG_STATUS_META.pending;
+        const dur = n.elapsedSec != null ? fmtElapsedSec(n.elapsedSec) : '';
+        return h_flex().id(`ov-dag-n-${idx}`).px(7).py(4).gap(6).items_center().rounded(5).bg(t.raised).cursor_pointer()
+          .hover((s) => s.bg(t.hover)).on_click(jump('runs'))
+          .child(uiIcon(meta.icon, 11, meta.tone(t)))
+          .child(div().flex_1().min_w(0).truncate().text_size(10).font_medium().text_color(t.foreground).child(n.id))
+          .when(Boolean(n.route), (x) => x.child(badge(n.route, t, false)))
+          .when(Boolean(dur), (x) => x.child(div().text_size(9).text_color(sem.subtleText).child(dur)));
+      })))
+      .when(swarmSum?.board?.length > 0, (e) => e.children(swarmSum.board.slice(0, 2).map((b) =>
+        h_flex().id(`ov-sw-b-${b.seq}`).px(7).py(4).gap(5).items_center().rounded(5).bg(alpha(t.raised, 0.8)).cursor_pointer()
+          .hover((s) => s.bg(t.hover))
+          .on_click((_ev, ncx) => {
+            (view.swarmExpandedBoard || (view.swarmExpandedBoard = new Set())).add(b.seq);
+            jump('board')(_ev, ncx);
+          })
+          .child(div().text_size(9).font_semibold().text_color(sem.subtleText).child(`#${b.seq}`))
+          .child(badge(b.agent || 'worker', t, false))
+          .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(b.preview || b.text || ''))
+      ))));
 };
 
 export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidateDag }) => {

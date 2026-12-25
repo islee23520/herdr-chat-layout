@@ -9,9 +9,11 @@ import {
 } from '../lib/git-state.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { claimSync, findWorktreeLive, isWorktreeArchived, toggleWorktreeArchive } from '../lib/workspace-sync.js';
+import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { persistSidebarState } from '../lib/sidebar-archive.js';
 import { saveSidebarState } from './sidebar-projects.js';
 import { probeWorkspaceGit } from '../providers/tui-probes.js';
+import { renderDiffPanel } from './diff-panel.js';
 import { ensureGitGraphPrefs, renderVectorGitGraphView } from './git-graph-table.js';
 import { badge, chipBtn, miniBtn, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 
@@ -97,38 +99,32 @@ const gitStatPill = (id, label, count, t, onClick) =>
       div().px(4).rounded(4).bg(alpha(t.accent, 0.14)).text_size(9.5).font_semibold().text_color(t.accent).child(`${count}`)
     ));
 
-export const renderOverviewGitCard = (view, git, t) => {
-  const sem = semanticTokens(t);
-  const ab = formatAheadBehind(git.ahead, git.behind);
-  const jump = (sub) => (_ev, nextCx) => {
-    view.gitSubTab = sub;
-    setShared(SIDEBAR_PANEL_KEY, 'git');
-    nextCx.notify();
-  };
+export const renderOverviewGitCard = (view, git, t, searching = false) => {
+  const sem = semanticTokens(t), ab = formatAheadBehind(git.ahead, git.behind), collapsed = isSectionCollapsed(view, 'git', searching);
+  const jump = (sub) => (_ev, nextCx) => { nextCx.stop_propagation?.(); view.gitSubTab = sub; setShared(SIDEBAR_PANEL_KEY, 'git'); nextCx.notify(); };
   return v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
-    .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
+    .child(h_flex().id('ov-sec-git').w_full().min_w(0).gap(5).items_center().flex_wrap().cursor_pointer()
+      .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'git'); nextCx.notify(); })
+      .child(uiIcon(collapsed ? 'chevron-right' : 'chevron-down', 11, t.muted))
       .child(uiIcon('git-branch', 12, t.accent))
-      .child(div().text_size(10).font_semibold().text_color(t.muted).child('GIT · 워크트리 · PR · 이슈'))
+      .child(div().text_size(10).font_semibold().text_color(t.muted).child('GIT · 변경 · 워크트리 · PR'))
       .when(Boolean(git.branch), (e) => e.child(badge(git.branch, t, true)))
       .when(Boolean(ab), (e) => e.child(badge(ab, t, false)))
       .child(div().flex_1())
-      .child(miniBtn('ov-jump-git', h_flex().gap(3).items_center().child('Git').child(uiIcon('chevron-right', 10, t.accent)), true, t, jump('graph'))))
-    .when(!git.isRepo, (e) => e.child(
+      .child(miniBtn('ov-jump-git', h_flex().gap(3).items_center().child('Git').child(uiIcon('chevron-right', 10, t.accent)), true, t, jump('diff'))))
+    .when(!collapsed && !git.isRepo, (e) => e.child(
       div().text_size(10.5).text_color(sem.subtleText).child(view.gitState?.loading ? 'Git 저장소 정보를 불러오는 중…' : 'Git 저장소가 아닙니다.')
     ))
-    .when(git.isRepo, (e) => e
+    .when(!collapsed && git.isRepo, (e) => e
       .child(h_flex().gap(4).flex_wrap().items_center()
+        .child(gitStatPill('ov-git-df', '변경(Diff)', view.diffState?.data?.files?.length || 0, t, jump('diff')))
         .child(gitStatPill('ov-git-gr', '그래프', git.commitTotal, t, jump('graph')))
         .child(gitStatPill('ov-git-wt', '워크트리', git.worktreeTotal, t, jump('worktrees')))
-        .child(gitStatPill('ov-git-pr', '열린 PR', git.openPrCount, t, jump('prs')))
-        .child(gitStatPill('ov-git-is', '열린 이슈', git.openIssueCount, t, jump('issues'))))
+        .child(gitStatPill('ov-git-pr', 'PR', git.openPrCount, t, jump('prs')))
+        .child(gitStatPill('ov-git-is', '이슈', git.openIssueCount, t, jump('issues'))))
       .children(git.recentCommits.map((c, idx) =>
-        h_flex().id(`ov-git-c-${idx}`).px(7).py(4).gap(5).items_center().rounded(5).bg(t.raised).cursor_pointer()
-          .hover((s) => s.bg(t.hover))
-          .on_click(jump('graph'))
-          .child(uiIcon('git-commit', 11, t.accent))
-          .child(div().flex_shrink(0).text_size(9.5).font_semibold().text_color(t.muted).child(c.hash))
-          .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.foreground).child(c.subject))
+        h_flex().id(`ov-git-c-${idx}`).px(7).py(4).gap(5).items_center().rounded(5).bg(t.raised).cursor_pointer().hover((s) => s.bg(t.hover)).on_click(jump('graph'))
+          .child(uiIcon('git-commit', 11, t.accent)).child(div().flex_shrink(0).text_size(9.5).font_semibold().text_color(t.muted).child(c.hash)).child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.foreground).child(c.subject))
       )));
 };
 
@@ -140,7 +136,8 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
   if (cx) ensureWorkspaceGitLoaded(view, insp, cx, false);
   const st = view.gitState || { loading: false, data: null, error: null, openedSubRepo: '', commitSha: '', commitDetail: null, commitLoading: false };
   const data = st.data;
-  const subTab = view.gitSubTab || 'graph';
+  const subTab = view.gitSubTab || 'diff';
+  const diffCount = Array.isArray(view.diffState?.data?.files) ? view.diffState.data.files.length : 0;
   const stateFlt = view.gitStateFilter || 'open';
   const commits = filterGitCommits(data?.commits || [], query);
   const commitCount = commits.filter((c) => !c.graphOnly).length;
@@ -165,13 +162,17 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
       .child(div().flex_1())
       .child(reloadBtn('git-reload', st.loading, t, (_e, nextCx) => ensureWorkspaceGitLoaded(view, insp, nextCx, true))))
     .child(h_flex().w_full().min_w(0).flex_shrink(0).gap(4).items_center().flex_wrap()
+      .child(chipBtn('git-st-diff', cnt('변경', diffCount), subTab === 'diff', t, (_e, nextCx) => { view.gitSubTab = 'diff'; nextCx.notify(); }))
       .child(chipBtn('git-st-graph', cnt('그래프', commitCount), subTab === 'graph', t, (_e, nextCx) => { view.gitSubTab = 'graph'; nextCx.notify(); }))
       .child(chipBtn('git-st-wt', cnt('워크트리', worktrees.length), subTab === 'worktrees', t, (_e, nextCx) => { view.gitSubTab = 'worktrees'; nextCx.notify(); }))
       .child(chipBtn('git-st-pr', cnt('PR', (data?.prs || []).length), subTab === 'prs', t, (_e, nextCx) => { view.gitSubTab = 'prs'; nextCx.notify(); }))
       .child(chipBtn('git-st-iss', cnt('이슈', (data?.issues || []).length), subTab === 'issues', t, (_e, nextCx) => { view.gitSubTab = 'issues'; nextCx.notify(); })))
-    .when(st.loading && !data, (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).child('Git 히스토리 · 워크트리 · PR · 이슈를 불러오는 중…')))
-    .when(Boolean(st.error), (e) => e.child(div().p(10).rounded(7).bg(alpha(sem.blocked, 0.12)).border(1).border_color(sem.blocked).text_size(11).text_color(sem.blocked).child(st.error)))
-    .when(Boolean(data && !data.isRepo && !(hasManygit && subTab === 'graph')), (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(sem.subtleText).child('이 세션의 작업 폴더는 Git 저장소가 아닙니다.')))
+    .when(subTab === 'diff', (e) => e.child(
+      v_flex().id('git-diff-scroll').flex_1().min_w(0).min_h(0).overflow_y_scrollbar().child(renderDiffPanel(view, effInsp, t, query, cx))
+    ))
+    .when(subTab !== 'diff' && st.loading && !data, (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).child('Git 히스토리 · 워크트리 · PR · 이슈를 불러오는 중…')))
+    .when(subTab !== 'diff' && Boolean(st.error), (e) => e.child(div().p(10).rounded(7).bg(alpha(sem.blocked, 0.12)).border(1).border_color(sem.blocked).text_size(11).text_color(sem.blocked).child(st.error)))
+    .when(subTab !== 'diff' && Boolean(data && !data.isRepo && !(hasManygit && subTab === 'graph')), (e) => e.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(sem.subtleText).child('이 세션의 작업 폴더는 Git 저장소가 아닙니다.')))
     .when(Boolean(data?.isRepo && (subTab === 'prs' || subTab === 'issues')), (e) => e.child(
       h_flex().flex_shrink(0).gap(4).items_center()
         .child(chipBtn('git-flt-open', '열림', stateFlt === 'open', t, (_ev, nextCx) => { view.gitStateFilter = 'open'; nextCx.notify(); }))

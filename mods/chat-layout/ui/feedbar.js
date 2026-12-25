@@ -12,7 +12,6 @@ import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { deriveSessionTitle, formatSessionDisplayLabel } from '../lib/session-title.js';
 import { getGlobalViewMode, isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
 import { renderDoriHcFeedHeader } from './dori-hc-header.js';
-import { renderSplitPaneControls } from './feed-split-overlay.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
@@ -104,27 +103,22 @@ export const renderFeedHeader = (ctx) => {
     .bg(t.chrome).border_b(1).border_color(t.border)
     .child(leftArea)
     .when(Boolean(livePill), (e) => e.child(livePill))
-    .when(Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length), (e) => e.child(
-      h_flex().id('feed-quick-agent').tooltip('기본 에이전트 빠르게 실행').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
-        .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => quickLaunchDefault(channel))
-        .child(uiIcon('sparkles', 12, t.muted))
-    ))
+    .when(Boolean(view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))
     .child(h_flex().id('feed-new-tab').tooltip('새 에이전트 / 터미널 열기').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel))
       .child(uiIcon('plus', 12, t.muted)))
-    .child(scrollBottomBtn)
-    .when(Boolean(!isRoom && target?.address), (e) => e.child(
-      h_flex().id('feed-persona-edit').tooltip('세션 이름 · 역할 편집').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
-        .hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { cx.stop_propagation(); openPersonaEditor(target, activePersona, { openOverlay }); })
-        .child(uiIcon('pencil', 11, t.muted))
-    ))
-    .child(h_flex().id('hdr-more-btn').tooltip('추가 작업 (새로고침 · 고정 · 이동 · 종료)').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
+    .child(h_flex().id('hdr-more-btn').tooltip('추가 작업 (분할 · 새로고침 · 설정 · 종료)').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
       .bg(view.hdrActionsOpen ? t.selected : '#00000000').hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { view.hdrActionsOpen = !view.hdrActionsOpen; cx.notify(); })
       .child(uiIcon(view.hdrActionsOpen ? 'x' : 'more', 12, view.hdrActionsOpen ? t.foreground : t.muted)))
+    .when(Boolean((ctx.splitCount || 1) > 1 && ctx.onClosePane), (e) => e.child(
+      h_flex().id(`split-x-${ctx.paneId || 'feed'}`).tooltip('현재 분할 창 닫기').size(24).rounded(5).flex_shrink(0)
+        .items_center().justify_center().cursor_pointer().text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_ev, cx) => { cx.stop_propagation(); ctx.onClosePane(cx); })
+        .child(uiIcon('x', 11, t.muted))
+    ))
     .child(headerDivider(t))
-    .when(Boolean(ctx.onSplitRight), (e) => e.child(renderSplitPaneControls({ paneId: ctx.paneId || 'feed', splitCount: ctx.splitCount || 1, isActivePane: ctx.isActivePane !== false, t, onSplitRight: ctx.onSplitRight, onSplitDown: ctx.onSplitDown, onClosePane: ctx.onClosePane })))
     .child(viewModeToggle('feed', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
 };
 
@@ -143,8 +137,7 @@ export const renderFeedTitleBar = (ctx) => {
     .child(dot(target.status, t)).child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.foreground).child(title))
     .when(Boolean(label && label !== title), (e) => e.child(badge(label, t, false).max_w(130).truncate()))
     .when(Boolean(meta), (e) => e.child(div().flex_shrink(0).max_w(150).truncate().text_size(10).text_color(t.muted).child(meta)))
-    .child(qBtn('diff', 'code', 'Diff', '변경된 파일 Diff 바로 보기', 'diff'))
-    .child(qBtn('git', 'git-branch', 'Git', 'Git 브랜치 · 워크트리 · PR 보기', 'git'))
+    .child(qBtn('git', 'git-branch', 'Git', 'Git 변경(Diff) · 브랜치 · 워크트리 · PR 보기', 'git'))
     .child(qBtn('todo', 'list-checks', todoTotal > 0 ? `Todo ${todoDone}/${todoTotal}` : 'Todo', '진행 중인 체크리스트 보기', 'todos'));
 };
 
@@ -153,12 +146,18 @@ export const renderFeedTabStrip = (ctx) => {
   if (!view.hdrActionsOpen) return null;
   const isRoom = Boolean(target?.isRoom), killKey = `hdr-kill-${target?.address || ''}`, tabKey = `hdr-tab-${target?.tabId || ''}`;
   const killOn = view.isConfirming(killKey), tabOn = view.isConfirming(tabKey), verboseOn = isVerboseOn();
+  const splitModeOn = getGlobalViewMode() === 'split', pid = ctx.paneId || 'feed';
   const meta = target ? [channel?.name ? `#${channel.name}` : '', target.folder, target.branch, target.title].filter(Boolean).join(' · ') : '';
 
   return h_flex().w_full().min_w(0).flex_shrink(0).px(12).py(4).gap(5).items_center().flex_wrap()
     .border_b(1).border_color(t.border).bg(t.surface)
     .when(Boolean(meta), (x) => x.child(div().flex_1().min_w(80).truncate().text_size(10).text_color(t.muted).child(meta)))
     .when(!meta, (x) => x.child(div().flex_1()))
+    .when(Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length), (x) => x.child(miniBtn('feed-quick-agent', '빠른 실행', false, t, () => quickLaunchDefault(channel), '기본 에이전트 빠르게 실행')))
+    .when(Boolean(ctx.onSplitRight), (x) => x.child(miniBtn(`split-r-${pid}`, '좌우 분할', false, t, (_ev, cx) => { cx.stop_propagation(); ctx.onSplitRight(cx); }, '오른쪽으로 화면 분할')))
+    .when(Boolean(ctx.onSplitDown), (x) => x.child(miniBtn(`split-d-${pid}`, '상하 분할', false, t, (_ev, cx) => { cx.stop_propagation(); ctx.onSplitDown(cx); }, '아래쪽으로 화면 분할')))
+    .child(miniBtn(`feed-split-${pid}`, 'Chat+Term', splitModeOn, t, (_ev, cx) => { cx.stop_propagation(); view.setViewMode(splitModeOn ? 'chat' : 'split', cx); }, '채팅 + 터미널 나란히 보기 전환'))
+    .when(Boolean(!isRoom && target?.address), (x) => x.child(miniBtn('feed-persona-edit', '이름·역할', false, t, (_ev, cx) => { cx.stop_propagation(); openPersonaEditor(target, ctx.activePersona, { openOverlay }); }, '세션 이름 · 역할 편집')))
     .child(miniBtn('toggle-verbose-btn', 'Verbose', verboseOn, t, (_ev, cx) => toggleVerboseMode(cx), '도구 호출 상세 표시 전환'))
     .when(Boolean(target?.address), (x) => x.child(
       h_flex().id('refresh-chat').tooltip('대화 및 상태 새로고침').h(26).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()

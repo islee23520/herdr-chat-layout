@@ -6,6 +6,7 @@ import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
+import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { renderDoriOverviewHcCard } from './dori-hc-panel.js';
 import {
   ensureDoriSidebarFeed, miniAct, renderSlackMsgCard, renderThreadRow, sendDoriFeedAction,
@@ -32,6 +33,10 @@ export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx 
   const hubTitle = insp?.label ? `${insp.label} 허브` : '메신저 허브';
   const totalTurns = (feed.turns || []).length;
 
+  const thCol = isSectionCollapsed(view, 'dori-threads', state.searching);
+  const msgCol = isSectionCollapsed(view, 'dori-msgs', state.searching);
+  const medCol = isSectionCollapsed(view, 'dori-media', state.searching);
+
   return v_flex().w_full().min_w(0).p(10).gap(9)
     .child(v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
       .child(h_flex().w_full().min_w(0).gap(5).items_center()
@@ -53,40 +58,46 @@ export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx 
         ))))
     .when(Boolean(hcState), (e) => e.child(renderDoriOverviewHcCard(view, insp, hcState, t)))
     .child(v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
-      .child(h_flex().w_full().min_w(0).gap(6).items_center()
+      .child(h_flex().id('ov-sec-dori-threads').w_full().min_w(0).gap(6).items_center().cursor_pointer()
+        .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'dori-threads'); nextCx.notify(); })
+        .child(uiIcon(thCol ? 'chevron-right' : 'chevron-down', 11, t.muted))
         .child(uiIcon('message', 12, t.accent))
         .child(div().text_size(10).font_semibold().text_color(t.muted).child('외부 메신저 스레드'))
         .when(state.threads.length > 0, (e) => e.child(statusBadge(`${state.threads.length}`, sem.info)))
         .child(div().flex_1())
         .child(miniAct('dori-ov-go-slack', 'Slack 탭', true, t, (_ev, nextCx) => {
-          view.doriSbThreadKey = ''; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify();
+          nextCx.stop_propagation?.(); view.doriSbThreadKey = ''; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify();
         }, 'chevron-right')))
-      .when(state.threads.length === 0, (e) => e.child(
+      .when(!thCol && state.threads.length === 0, (e) => e.child(
         div().text_size(10.5).text_color(sem.subtleText).child(state.searching ? '일치하는 Slack 스레드가 없습니다.' : '수신된 Slack / 외부 메신저 스레드가 없습니다.')
       ))
-      .children(state.threads.slice(0, 5).map((th, idx) => renderThreadRow(view, th, idx, t))))
+      .when(!thCol, (e) => e.children(state.threads.slice(0, 5).map((th, idx) => renderThreadRow(view, th, idx, t)))))
     .child(v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
-      .child(h_flex().w_full().min_w(0).gap(6).items_center()
+      .child(h_flex().id('ov-sec-dori-msgs').w_full().min_w(0).gap(6).items_center().cursor_pointer()
+        .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'dori-msgs'); nextCx.notify(); })
+        .child(uiIcon(msgCol ? 'chevron-right' : 'chevron-down', 11, t.muted))
         .child(uiIcon('message', 12, t.muted))
         .child(div().text_size(10).font_semibold().text_color(t.muted).child('최근 외부 메시지'))
         .when(state.messages.length > 0, (e) => e.child(badge(`${state.messages.length}`, t, false)))
         .child(div().flex_1())
         .when(state.messages.length > 0, (e) => e.child(miniAct('dori-ov-all-msgs', '전체 메시지', false, t, (_ev, nextCx) => {
-          view.doriSbMode = 'messages'; view.doriSbThreadKey = ''; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify();
+          nextCx.stop_propagation?.(); view.doriSbMode = 'messages'; view.doriSbThreadKey = ''; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify();
         }, 'chevron-right'))))
-      .when(state.recentMessages.length === 0, (e) => e.child(
+      .when(!msgCol && state.recentMessages.length === 0, (e) => e.child(
         div().text_size(10.5).text_color(sem.subtleText).child(state.searching ? '일치하는 Slack 메시지가 없습니다.' : '표시할 최근 Slack 메시지가 없습니다.')
       ))
-      .children(state.recentMessages.slice(0, 6).map((tn, idx) => renderSlackMsgCard(view, tn, idx, t, false))))
+      .when(!msgCol, (e) => e.children(state.recentMessages.slice(0, 6).map((tn, idx) => renderSlackMsgCard(view, tn, idx, t, false)))))
     .when(mediaList.length > 0, (e) => e.child(
       v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
-        .child(h_flex().gap(6).items_center()
+        .child(h_flex().id('ov-sec-dori-media').gap(6).items_center().cursor_pointer()
+          .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'dori-media'); nextCx.notify(); })
+          .child(uiIcon(medCol ? 'chevron-right' : 'chevron-down', 11, t.muted))
           .child(uiIcon('image', 12, t.accent))
           .child(div().text_size(10).font_semibold().text_color(t.muted).child('공유 미디어'))
           .child(badge(`${mediaList.length}`, t, false))
           .child(div().flex_1())
-          .child(miniAct('dori-ov-art', 'Art 탭', false, t, (_ev, nextCx) => { setShared(SIDEBAR_PANEL_KEY, 'artifacts'); nextCx.notify(); }, 'chevron-right')))
-        .children(mediaList.slice(0, 6).map((item, idx) => {
+          .child(miniAct('dori-ov-art', 'Art 탭', false, t, (_ev, nextCx) => { nextCx.stop_propagation?.(); setShared(SIDEBAR_PANEL_KEY, 'artifacts'); nextCx.notify(); }, 'chevron-right')))
+        .when(!medCol, (x) => x.children(mediaList.slice(0, 6).map((item, idx) => {
           const cpId = `dori-ov-med-cp-${idx}`;
           const copied = view.copiedId === cpId;
           return h_flex().id(`dori-ov-med-${idx}`).px(7).py(4).gap(6).items_center().rounded(6).cursor_pointer()
@@ -105,7 +116,7 @@ export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx 
               .hover((s) => s.bg(t.selected))
               .on_click((_ev, nextCx) => { nextCx.stop_propagation(); copyArtifactAddress(view, cpId, item.path, nextCx, notify); })
               .child(uiIcon(copied ? 'check' : 'copy', 10.5, copied ? sem.done : sem.subtleText)));
-        }))
+        })))
     ));
 };
 

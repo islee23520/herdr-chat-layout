@@ -14,7 +14,6 @@ import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-pro
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
 import { renderConfigPanel } from './config-panel.js';
 import { renderDagPanel } from './dag-panel.js';
-import { renderDiffPanel } from './diff-panel.js';
 import { renderDoriHcPanel } from './dori-hc-panel.js';
 import { renderDoriOverviewPanel, renderDoriSlackPanel } from './dori-sidebar-panel.js';
 import { renderGitPanel } from './git-panel.js';
@@ -29,7 +28,7 @@ const SEARCH_PLACEHOLDERS = {
   overview: '홈 검색… (설정 · Todo · 워커 · Git · 아티팩트)', members: '멤버 검색… (이름 · @핸들 · 역할 · 주소)',
   artifacts: '아티팩트 검색… (파일명 · 문서 · 이미지)', todos: 'Todo 검색… (제목 · 상태)',
   subagents: '서브에이전트 검색… (이름 · 모델 · 주소)', dag: 'DAG · 보드 · 라이브러리 검색…',
-  diff: 'Diff 검색… (경로 · staged · unstaged)', git: 'Git 검색… (커밋 · 브랜치 · PR · 이슈)',
+  git: 'Git · Diff 검색… (파일 · 커밋 · 브랜치 · PR · 이슈)',
   config: '설정 항목 검색…', slack: 'Slack 스레드 · 메시지 검색…',
   hc: 'HC 세션 검색… (레인 · 주소 · 모델 · 상태)', rooms: '룸 · 에이전트 검색…',
 };
@@ -85,7 +84,8 @@ export const renderRightSidebar = (ctx) => {
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
   const activeTab = isDori
     ? (rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms' || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
-    : (rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : rawTab));
+    : (rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab)));
+  if (!isDori && rawTab === 'diff' && view.gitSubTab !== 'diff') view.gitSubTab = 'diff';
   if (view.rsLastAddr !== insp.address) {
     view.rsLastAddr = insp.address || ''; view.swarmSelectedWorker = null; view.subSelectedWorker = null;
     view.diffState = null; view.gitState = null; view.dagState = null; view.configState = null;
@@ -116,7 +116,7 @@ export const renderRightSidebar = (ctx) => {
       : (swLive > 0 ? `DAG·Sw ${swLive}` : (dagRunTotal > 0 ? `DAG ${dagRunTotal}` : 'DAG')));
 
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
-  const TAB_TIPS = { overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트 (Todo)', subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', diff: '변경 파일 Diff 보기 및 인용', git: 'Git 브랜치 · 워크트리 · PR', config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록' };
+  const TAB_TIPS = { overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트 (Todo)', subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git 변경(Diff) · 그래프 · 워크트리 · PR · 이슈', config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록' };
   const tabBtn = (id, label, iconName = '') => {
     const on = activeTab === id;
     return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(26).px(6).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
@@ -161,7 +161,6 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('rooms', '룸', 'bot'))
       .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
-      .child(tabBtn('diff', 'Diff', 'code'))
       .child(tabBtn('git', 'Git', 'git-branch'))
       .child(tabBtn('todos', searching ? cntTab('Todo', todoFiltered) : (todoTotal > 0 ? `Todo ${todoDone}/${todoTotal}` : 'Todo'), 'list-checks'))
       .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
@@ -250,7 +249,6 @@ export const renderRightSidebar = (ctx) => {
           ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
           : renderSubagentsPanel(view, insp, t, q))
         : activeTab === 'dag' ? renderDagPanel(view, insp, t, q, cx, { probeDags: probeWorkspaceDags, invalidateDag: invalidateWorkspaceDag })
-        : activeTab === 'diff' ? renderDiffPanel(view, insp, t, q, cx)
         : renderConfigPanel(view, insp, t, q, cx);
 
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).border_l(1).border_color(t.border).overflow_hidden().on_size_change(measureWidth)

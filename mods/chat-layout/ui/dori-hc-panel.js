@@ -5,6 +5,7 @@ import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { ensureDoriHcScreenLoaded, openHcSessionInChat } from '../lib/dori-hc-actions.js';
 import { formatDoriHcStatusMeta } from '../lib/dori-hc-sessions.js';
 import { alpha, semanticTokens, shortTimeHHMM } from '../lib/format.js';
+import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { renderDoriHcDetail } from './dori-hc-detail.js';
 import { ensureDoriSidebarFeed, miniAct, sendDoriFeedAction } from './dori-slack-cards.js';
 import { badge, dot, reloadBtn, uiIcon } from './primitives.js';
@@ -99,10 +100,13 @@ export const renderDoriOverviewHcCard = (view, insp, hcState, t) => {
   const c = hcState?.counts || { activeCount: 0, workingCount: 0, blockedCount: 0, roleCount: 0 };
   const topActive = (hcState?.active || []).slice(0, 5);
   const roles = hcState?.roles || [];
+  const collapsed = isSectionCollapsed(view, 'dori-hc', Boolean(hcState?.searching));
 
   return v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1)
     .border_color(c.blockedCount > 0 ? alpha(sem.blocked, 0.55) : (c.workingCount > 0 ? alpha(sem.working, 0.45) : t.border))
-    .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
+    .child(h_flex().id('ov-sec-dori-hc').w_full().min_w(0).gap(5).items_center().flex_wrap().cursor_pointer()
+      .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'dori-hc'); nextCx.notify(); })
+      .child(uiIcon(collapsed ? 'chevron-right' : 'chevron-down', 11, t.muted))
       .child(uiIcon('terminal', 12, t.accent))
       .child(div().text_size(10).font_semibold().text_color(t.muted).child('열린 HC 세션'))
       .when(c.blockedCount > 0, (e) => e.child(semPill(`대기 ${c.blockedCount}`, sem.blocked)))
@@ -110,10 +114,12 @@ export const renderDoriOverviewHcCard = (view, insp, hcState, t) => {
       .when(c.activeCount > 0, (e) => e.child(badge(`${c.activeCount}`, t, false)))
       .child(div().flex_1())
       .child(miniAct('dori-ov-go-hc', 'HC 탭', true, t, (_ev, nextCx) => {
+        nextCx.stop_propagation?.();
         view.doriHcSelectedAddr = '';
         setShared(SIDEBAR_PANEL_KEY, 'hc');
         nextCx.notify();
       }, 'chevron-right')))
+    .when(!collapsed, (body) => body
     .when(topActive.length === 0, (e) => e.child(
       div().text_size(10.5).text_color(sem.subtleText)
         .child(hcState?.searching ? '일치하는 HC 세션이 없습니다.' : '활성화된 도리 HC 세션이 없습니다.')
@@ -165,7 +171,7 @@ export const renderDoriOverviewHcCard = (view, insp, hcState, t) => {
             .child(dot(rm.dot, t))
             .child(div().text_size(9.5).text_color(t.muted).child(`${r.role}${roleDesc}${extra}`));
         }))
-    ));
+    )));
 };
 
 export const renderDoriHcPanel = (view, insp, hcState, t, _query = '', cx = null) => {

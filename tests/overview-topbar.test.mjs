@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildInspectorBundle } from '../mods/chat-layout/lib/artifact-state.js';
-import { buildOverviewSummary } from '../mods/chat-layout/lib/overview-state.js';
+import { buildOverviewSummary, isSectionCollapsed, toggleSectionCollapsed } from '../mods/chat-layout/lib/overview-state.js';
 
 test('buildOverviewSummary includes DAG activity and search matches while keeping diff as sole excluded tab', () => {
   const insp = buildInspectorBundle({
@@ -50,4 +50,15 @@ test('buildOverviewSummary includes DAG activity and search matches while keepin
   const unmatched = buildOverviewSummary({ insp: { provider: 'generic' }, dagData, query: 'nonexistent-token-xyz' });
   assert.equal(unmatched.dag.visible, false);
   assert.equal(unmatched.hasAnyMatch, false);
+});
+
+test('overview section collapse toggles cleanly and auto-expands during search', () => {
+  const view = {};
+  assert.equal(isSectionCollapsed(view, 'dag', false), false);
+  assert.equal(toggleSectionCollapsed(view, 'dag'), true);
+  assert.equal(isSectionCollapsed(view, 'dag', false), true);
+  assert.equal(isSectionCollapsed(view, 'dag', true), false);
+  assert.equal(isSectionCollapsed(view, 'git', false), false);
+  assert.equal(toggleSectionCollapsed(view, 'dag'), false);
+  assert.equal(isSectionCollapsed(view, 'dag', false), false);
 });
