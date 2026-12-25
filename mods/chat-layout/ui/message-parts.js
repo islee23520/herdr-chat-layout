@@ -12,7 +12,8 @@ import { copyArtifactAddress, copyTextToClipboard, resolveRightClickCopyText } f
 import { memoExtractArtifactLinks } from '../lib/perf-memo.js';
 import { isVerboseOn } from '../lib/settings-store.js';
 import { shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
-import { badge, dot, uiIcon, uiSpinner } from './primitives.js';
+import { personaAvatar } from './persona-avatar.js';
+import { botAvatar, dot, icon, uiIcon, uiSpinner } from './primitives.js';
 import { canPreview, openPreview } from './preview.js';
 import { renderMarkdownBlocks } from './table-view.js';
 
@@ -164,61 +165,47 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
   const isWorking = Boolean(!isWaitingAnswer && (view.sending || target?.status === 'working' || (target?.isDori && transcript?.waiting)));
   if (isWorking) {
     const verbose = isVerboseOn();
-    const label = target?.isDori ? `${dispName || '어시스턴트'} 응답을 기다리는 중…` : `${dispName || '에이전트'} 작업 진행 중…`;
+    const who = dispName || (target?.isDori ? '어시스턴트' : '에이전트');
     const todoLine = cleanLiveLine(nativeState?.activeTodoPreview);
     const thoughtLine = cleanLiveLine(liveAct.thought);
     const runningLine = cleanLiveLine(liveAct.running);
-    const cleanActions = (liveAct.actions || []).map(cleanLiveLine).filter(Boolean).slice(-8);
+    const cleanActions = (liveAct.actions || []).map(cleanLiveLine).filter(Boolean).slice(-6);
     const streamText = cleanLiveStream(liveAct.streamingText);
-    const compactLine = runningLine || thoughtLine;
-    return v_flex().w_full().min_w(0).overflow_hidden().gap(6).px(12).py(9).rounded(8)
-      .bg(alpha(sem.working, 0.09)).border(1).border_color(alpha(sem.working, 0.45))
-      .child(h_flex().w_full().min_w(0).gap(8).items_center()
-        .child(dot('working', t))
-        .child(div().flex_1().min_w(0).text_size(11.5).font_semibold().text_color(t.foreground).truncate().child(label))
-        .when(verbose, (e) => e.child(badge('VERBOSE', t, true)))
-        .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
-          h_flex().id('live-esc-btn').h(24).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-            .bg(alpha(sem.blocked, 0.14)).border(1).border_color(alpha(sem.blocked, 0.55))
-            .text_size(10).font_semibold().text_color(sem.blocked)
-            .hover((st) => st.bg(alpha(sem.blocked, 0.24)).border_color(sem.blocked))
-            .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, notify }); })
-            .child(uiIcon('square', 10, sem.blocked))
-            .child('중단')
-        )))
-      .when(Boolean(todoLine), (e) => e.child(
-        h_flex().w_full().min_w(0).gap(5).items_center()
-          .child(uiIcon('chevron-right', 11, t.muted))
-          .child(div().flex_1().min_w(0).text_size(10.5).text_color(t.muted).truncate().child(todoLine))
-      ))
-      .when(verbose && Boolean(thoughtLine), (e) => e.child(
-        h_flex().w_full().min_w(0).overflow_hidden().px(8).py(5).gap(6).items_start().rounded(6).bg(t.raised).border(1).border_color(t.border)
-          .child(uiIcon('sparkles', 11, t.muted))
-          .child(div().flex_1().min_w(0).text_size(10.5).italic().text_color(t.muted).child(thoughtLine))
-      ))
-      .when(verbose && Boolean(runningLine), (e) => e.child(
-        h_flex().w_full().min_w(0).overflow_hidden().px(8).py(5).gap(6).items_center().rounded(6)
-          .bg(alpha(sem.working, 0.14)).border(1).border_color(alpha(sem.working, 0.35))
-          .child(uiIcon('wrench', 11, sem.working))
-          .child(div().flex_1().min_w(0).text_size(10.5).font_medium().text_color(t.foreground).child(runningLine))
-      ))
-      .when(verbose && cleanActions.length > 0, (e) => e.child(
-        v_flex().w_full().min_w(0).overflow_hidden().px(8).py(5).gap(3).rounded(6).bg(t.raised).border(1).border_color(t.border)
-          .children(cleanActions.map((ln) =>
-            h_flex().w_full().min_w(0).gap(5).items_center()
-              .child(uiIcon('circle', 7, t.dim))
-              .child(div().flex_1().min_w(0).text_size(10).text_color(sem.subtleText).truncate().child(ln))
-          ))
-      ))
-      .when(verbose && Boolean(streamText), (e) => e.child(
-        div().w_full().min_w(0).overflow_hidden().px(10).py(7).rounded(6).bg(t.surface).border(1).border_color(t.border)
-          .text_size(12).text_color(t.foreground)
-          .on_mouse_down('right', onRightCopy(`live-${addr}`, streamText, view))
-          .child(renderMarkdownBlocks(`live-stream-${addr}`, streamText, t, { view, msgKey: `live-${addr}`, machine: targetMachine, availW }))
-      ))
-      .when(!verbose && Boolean(compactLine), (e) => e.child(
-        div().w_full().min_w(0).text_size(10.5).text_color(t.muted).truncate().child(compactLine)
-      ));
+    const label = streamText ? `${who} 답변 작성 중…` : `${who} 응답하는 중…`;
+    const avatarEl = target?.avatarRel
+      ? botAvatar(target.avatarRel, 28, null, t)
+      : (ctx.activePersona ? personaAvatar(ctx.activePersona, 'working', t, { size: 28, showPresence: false }) : icon(target?.program, t, 28));
+    const typingDot = (period) => div().size(5).rounded(99).bg(t.muted).loop('opacity', { from: 0.25, to: 0.95, period });
+    return h_flex().w_full().min_w(0).gap(10).items_start()
+      .child(avatarEl)
+      .child(v_flex().flex_1().min_w(0).gap(5)
+        .child(h_flex().w_full().min_w(0).gap(8).items_center()
+          .child(h_flex().px(10).py(6).gap(6).items_center().rounded(12).bg(t.surface).border(1).border_color(alpha(t.border, 0.75))
+            .child(h_flex().gap(3).items_center().child(typingDot(900)).child(typingDot(1150)).child(typingDot(1400)))
+            .child(div().text_size(11.5).font_medium().text_color(t.muted).truncate().child(label)))
+          .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
+            h_flex().id('live-esc-btn').h(22).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+              .text_size(10).font_medium().text_color(t.dim)
+              .hover((st) => st.bg(alpha(sem.blocked, 0.14)).text_color(sem.blocked))
+              .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, notify }); })
+              .child(uiIcon('square', 9, t.dim))
+              .child('중단')
+          )))
+        .when(Boolean(streamText), (e) => e.child(
+          div().w_full().min_w(0).overflow_hidden().px(12).py(9).rounded(8).bg(t.surface).border(1).border_color(t.border)
+            .text_size(12.5).text_color(t.foreground)
+            .on_mouse_down('right', onRightCopy(`live-${addr}`, streamText, view))
+            .child(renderMarkdownBlocks(`live-stream-${addr}`, streamText, t, { view, msgKey: `live-${addr}`, machine: targetMachine, availW }))
+        ))
+        .when(verbose && Boolean(thoughtLine || runningLine || todoLine || cleanActions.length > 0), (e) => e.child(
+          v_flex().w_full().min_w(0).overflow_hidden().px(10).py(6).gap(4).rounded(8).bg(t.surface).border(1).border_color(alpha(t.border, 0.65))
+            .when(Boolean(todoLine), (x) => x.child(div().text_size(10.5).text_color(t.muted).truncate().child(todoLine)))
+            .when(Boolean(thoughtLine), (x) => x.child(div().text_size(10.5).italic().text_color(t.dim).child(thoughtLine)))
+            .when(Boolean(runningLine), (x) => x.child(div().text_size(10.5).text_color(t.muted).truncate().child(runningLine)))
+            .when(cleanActions.length > 0, (x) => x.children(cleanActions.map((ln) =>
+              div().w_full().min_w(0).text_size(10).text_color(sem.subtleText).truncate().child(`· ${ln}`)
+            )))
+        )));
   }
   if (isWaitingAnswer) {
     const label = ctx.pendingPrompt?.kind === 'artifact-approval'

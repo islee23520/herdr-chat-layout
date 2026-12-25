@@ -2,7 +2,8 @@ import { stripAnsi } from './format.js';
 import { stripTuiFooter } from './transcript.js';
 
 const SPINNER_RE = /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣷⣯⣟⡿⢿⣻⣽⣾●○◉▸•]\s*/;
-const NOISE_RE = /^(?:└\s*Tip:|Press\s+.*|\[hc\]|esc to (?:cancel|interrupt)|accept-edits|ctrl\+o|shift\+tab|\d+%\s+context\s+left)/i;
+const NOISE_RE = /^(?:└\s*Tip:|Press\s+.*|\[hc\]|esc to (?:cancel|interrupt)|accept-edits|ctrl\+o|shift\+tab|\d+%\s+context\s+left|[●○◉▸•]\s*(?:Swarm|Agent)\(|[↓↑]\s*\d+\s+more\b)/i;
+const SWARM_TRAY_RE = /\balt\+s\s+board\b|\balt\+x\s+dismiss\b/i;
 const RULE_RE = /^[─━═┄┈\-_]{8,}$/;
 
 const normalizeActionLine = (line) =>
@@ -33,7 +34,7 @@ export const extractLiveActivity = (rawScreen, lastCommittedAgentText = '') => {
 
   for (const raw of tail) {
     const s = raw.trim();
-    if (!s || RULE_RE.test(s) || NOISE_RE.test(s)) continue;
+    if (!s || RULE_RE.test(s) || NOISE_RE.test(s) || SWARM_TRAY_RE.test(s)) continue;
     if (/^[○●◉•]\s*Thought\b/i.test(s) || /^Thought for\b/i.test(s) || /^[•●]\s*Thinking\b/i.test(s)) {
       thought = normalizeActionLine(s);
       continue;

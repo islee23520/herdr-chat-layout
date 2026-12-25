@@ -37,7 +37,12 @@ const pickContrast = (candidate, dark, fallback) => {
   return lum <= 0.34 ? candidate : fallback;
 };
 
+const SEM_CACHE = new Map();
+
 export const semanticTokens = (t = {}) => {
+  const key = `${t?.background || ''}|${t?.accent || ''}|${t?.working || ''}|${t?.blocked || ''}|${t?.done || ''}|${t?.idle || ''}|${t?.muted || ''}|${t?.dim || ''}|${t?.ansi1 || ''}|${t?.ansi2 || ''}|${t?.ansi3 || ''}|${t?.ansi4 || ''}`;
+  const cached = SEM_CACHE.get(key);
+  if (cached) return cached;
   const dark = isDarkColor(t?.background || '#1a1b26');
   const working = pickContrast(t?.working || t?.ansi3, dark, dark ? '#e0af68' : '#b45309');
   const blocked = pickContrast(t?.blocked || t?.ansi1, dark, dark ? '#f7768e' : '#be123c');
@@ -47,7 +52,10 @@ export const semanticTokens = (t = {}) => {
   const subtleText = pickContrast(t?.muted || t?.dim, dark, dark ? '#94a3b8' : '#4b5563');
   const dangerBg = dark ? '#dc2626' : '#be123c';
   const laneColors = dark ? [...DARK_LANES] : [...LIGHT_LANES];
-  return { dark, working, blocked, done, info, idle, subtleText, dangerBg, laneColors, contrastFg };
+  const val = { dark, working, blocked, done, info, idle, subtleText, dangerBg, laneColors, contrastFg };
+  if (SEM_CACHE.size >= 16) SEM_CACHE.clear();
+  SEM_CACHE.set(key, val);
+  return val;
 };
 
 export const middleEllipsis = (text, maxChars = 18) => {

@@ -50,3 +50,10 @@ test('alpha multiplies existing 8-digit hex alpha instead of turning translucent
   assert.equal(alpha('#00000020', 0.75), '#00000018');
   assert.equal(alpha('#7aa2f7', 0.5), '#7aa2f780');
 });
+
+test('semanticTokens memoizes identical theme palettes for QuickJS render budgets', () => {
+  const palette = { background: '#1a1b26', foreground: '#c0caf5', accent: '#7aa2f7', muted: '#8990b3' };
+  const first = semanticTokens(palette);
+  const second = semanticTokens({ ...palette });
+  assert.equal(first, second);
+});

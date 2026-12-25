@@ -37,3 +37,17 @@ test('extractLiveActivity skips committed prose matching lastAnswerText', () => 
   assert.equal(act.streamingText, '');
   assert.equal(act.hasActivity, false);
 });
+
+test('extractLiveActivity filters Swarm/Agent active tray chrome out of streaming prose', () => {
+  const screen = [
+    '> Check status',
+    '',
+    '● Swarm(Demo Swarm…)  coordinator: @user · 12 posts · alt+s board · alt+x dismiss',
+    '● Agent(Explore Worker)  running',
+    '↓ 2 more',
+    'Working through the final summary now.',
+  ].join('\n');
+
+  const act = extractLiveActivity(screen, '');
+  assert.equal(act.streamingText, 'Working through the final summary now.');
+});
