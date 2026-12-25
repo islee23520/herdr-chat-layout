@@ -235,3 +235,18 @@ For PowerShell-based hooks, use the full path to the installed Git Bash executab
 in the affected plugin command, preserving the script path and arguments. Review
 only those changes in Codex's hook manager. Plugin updates can replace local fixes.
 The chat layout does not edit plugins, change PATH or grant hook trust.
+
+### Recovering from an interruption
+
+After restarting the app, use **열기** for an agent still running in HC. Herdr
+focuses its existing pane or attaches the running terminal to a tab. If HC lost
+the terminal, use **이어가기** to resume the saved provider conversation.
+
+While the chat layout is running it records explicit resume IDs and Claude's
+per-process session ID. For new sessions it can also infer an ID from a unique
+interactive transcript created in the same folder within 15 seconds of the HC
+launch. This is a heuristic. It rejects conflicting IDs and simultaneous launches
+observed in the same folder. **대화 찾기** remains available for uncertain matches.
+The provider needs to have saved the conversation. A crash before the first
+save can lose messages, and restarting a conversation cannot restore a live process,
+pending tool calls or unsaved edits.

@@ -1,5 +1,6 @@
 """Read only the metadata needed to offer local session choices for a folder."""
 import json
+from datetime import datetime, timedelta
 import os
 import sys
 from pathlib import Path
@@ -9,7 +10,32 @@ def same(a, b):
     return bool(a and b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
 
-def candidates(provider, cwd):
+def started_sessions(provider, cwd, created):
+    """Return only local interactive sessions in this terminal's launch window."""
+    if not cwd or provider not in ('claude', 'codex'):
+        return []
+    start = int(created)
+    results = []
+    for entry in candidates(provider, cwd, start):
+        results.append(entry)
+        if len(results) == 2:  # ambiguity is sufficient, never rank by recency
+            break
+    return results
+
+
+def launch_time(provider, obj):
+    if provider == 'codex':
+        if obj.get('originator') not in ('codex-tui', 'codex_cli_rs') or obj.get('thread_source') not in (None, 'user'):
+            return None
+    elif obj.get('isSidechain') or obj.get('type') not in ('user', 'assistant'):
+        return None
+    stamp = obj.get('timestamp')
+    if not isinstance(stamp, str):
+        return None
+    return int(datetime.fromisoformat(stamp.replace('Z', '+00:00')).timestamp() * 1000)
+
+
+def candidates(provider, cwd, created=None):
     if provider == "claude":
         root = Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
         paths = root.glob("*/*.jsonl")
@@ -18,8 +44,15 @@ def candidates(provider, cwd):
         paths = root.glob("*/*/*/rollout-*.jsonl")
     else:
         return
+    if created is not None and provider == 'codex':
+        # Session directories use local dates on some installations and UTC on others.
+        day = datetime.fromtimestamp(created / 1000)
+        paths = (f for n in (-1, 0, 1) for f in
+                 (root / (day + timedelta(days=n)).strftime('%Y/%m/%d')).glob('rollout-*.jsonl'))
     for path in paths:
         try:
+            if created is not None and path.stat().st_mtime * 1000 < created:
+                continue
             with path.open("rb") as f:
                 for _ in range(64):
                     line = f.readline(512 * 1024)
@@ -35,6 +68,12 @@ def candidates(provider, cwd):
                         sid = obj.get("sessionId")
                     if not sid or not obj.get("cwd"):
                         continue
+                    if created is not None:
+                        ts = launch_time(provider, obj)
+                        if ts is None:
+                            continue
+                        if not created <= ts <= created + 15000:
+                            break
                     if same(obj["cwd"], cwd) and path.stem.endswith(sid):
                         yield {"id": sid, "time": int(path.stat().st_mtime * 1000)}
                     break
@@ -62,6 +101,9 @@ def resolve(provider, folder):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "started":
+        print(json.dumps(started_sessions(*sys.argv[2:5])))
+        sys.exit(0)
     if sys.argv[1] == "resolve":
         print(json.dumps(resolve(*sys.argv[2:4])))
         sys.exit(0)

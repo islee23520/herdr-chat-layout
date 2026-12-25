@@ -96,3 +96,16 @@ export async function lookupCodexId(row, hc, candidates) {
   const entries = await candidates('codex', row.cwd);
   return entries.some(entry => entry.id === id) ? id : '';
 }
+
+// A shared Codex app server can own several thread locks. Match the individual
+// CLI launch, never the server PID or the most recently updated transcript.
+export function uniqueLaunchId(row, matches, history) {
+  if (row.id || !row.cwd || !Array.isArray(matches) || matches.length !== 1) return '';
+  const id = matches[0].id;
+  if (!validId(id)) return '';
+  const normalize = path => /^[a-z]:/i.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path;
+  const conflict = history.some(other => other.key !== row.key && other.provider === row.provider &&
+    (other.id === id || (normalize(other.cwd) === normalize(row.cwd) &&
+      Math.abs(other.created - row.created) <= 15000)));
+  return conflict ? '' : id.toLowerCase();
+}

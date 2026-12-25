@@ -1,6 +1,11 @@
 import test from 'node:test';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { updateHistory, resumeArgs, waitForTerminal, codexReconnectId, lookupCodexId } from '../mods/chat-layout/lib/session-history.js';
+import { updateHistory, resumeArgs, waitForTerminal, codexReconnectId, lookupCodexId, uniqueLaunchId } from '../mods/chat-layout/lib/session-history.js';
 
 const id = '12345678-1234-1234-1234-123456789abc';
 const binary = 'F:\\tools\\claude.exe';
@@ -81,4 +86,67 @@ test('recognize the normal exit summary with or without the session title', () =
   assert.equal(codexReconnectId(text), id);
   assert.equal(codexReconnectId(text + '\nOr run codex resume --all and select Reply OK.'), id);
   assert.equal(codexReconnectId(text + '\ncodex resume ' + id), '');
+});
+
+test('preserve known IDs across app disconnect, reconnection and forced termination', () => {
+  for (const provider of ['claude', 'codex']) {
+    const active = { ...tm, argv: [provider] };
+    const [first] = updateHistory([], [active], 5);
+    const bound = { ...first, id: uniqueLaunchId(first, [{id}], [first]) };
+    const missing = updateHistory([bound], [], 10);
+    assert.equal(missing[0].state, 'missing');
+    assert.equal(missing[0].id, id);
+    const back = updateHistory(missing, [active], 12);
+    assert.equal(back[0].id, id);
+    assert.throws(() => resumeArgs(back[0], '/a', back, '/bin/' + provider));
+    const [killed] = updateHistory(back, [{ ...active, state: 'finished', reason: 'killed', exit_code: 1 }], 15);
+    assert.equal(killed.id, id);
+    assert.equal(killed.reason, 'killed (1)');
+    assert.ok(resumeArgs(killed, '/a', [killed], '/bin/' + provider).includes(id));
+  }
+});
+
+test('avoid automatic binding for ambiguous launches and conflicting IDs', () => {
+  const item = { ...row, id: '', cwd: 'F:/Project' };
+  const other = { ...item, key: 'other', cwd: 'f:/project' };
+  assert.equal(uniqueLaunchId(item, [], [item]), '');
+  assert.equal(uniqueLaunchId(item, [{id}, { id: 'other' }], [item]), '');
+  assert.equal(uniqueLaunchId(item, [{id}], [item, other]), '');
+  assert.equal(uniqueLaunchId(item, [{id}], [item, { ...other, cwd: '/elsewhere', id }]), '');
+  assert.equal(uniqueLaunchId(item, [{id: '--last'}], [item]), '');
+  assert.equal(uniqueLaunchId(item, [{id}], [item]), id);
+});
+
+const probe = fileURLToPath(new URL('../mods/chat-layout/providers/history_probe.py', import.meta.url));
+
+test('the startup probe excludes stale sessions, noninteractive runs and other folders', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hc-start-'));
+  const cwd = join(tmp, 'folder');
+  const created = Date.now();
+  const when = new Date(created);
+  const dir = join(tmp, 'sessions', when.toISOString().slice(0, 10).replaceAll('-', '/'));
+  const add = (n, ms, options = {}) => {
+    const sid = id.slice(0, -1) + n;
+    const payload = { id: sid, cwd, timestamp: new Date(created + ms).toISOString(), originator: 'codex-tui', ...options };
+    writeFileSync(join(dir, 'rollout-' + sid + '.jsonl'), JSON.stringify({ type: 'session_meta', payload }) + '\n');
+    return sid;
+  };
+  const lookup = () => JSON.parse(execFileSync('python3', ['-B', probe, 'started', 'codex', cwd, String(created)], {
+    env: { ...process.env, CODEX_HOME: tmp }, encoding: 'utf8',
+  }));
+  try {
+    mkdirSync(dir, { recursive: true });
+    add(1, -90000);
+    add(2, 30000);
+    add(3, 300, { cwd: tmp });
+    add(4, 400, { originator: 'exec' });
+    add(5, 500, { thread_source: 'subagent' });
+    assert.deepEqual(lookup(), []);
+    const chosen = add(6, 2000);
+    assert.deepEqual(lookup().map(item => item.id), [chosen]);
+    add(7, 5000);
+    assert.equal(lookup().length, 2);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

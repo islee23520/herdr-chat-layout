@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { appHome, home, readTextFile, closeOverlay, exec, hc, openOverlay, pickFolder, props, run, setShared, shared, terminals } from 'herdr';
-import { resumeArgs, updateHistory, validId, lookupCodexId, waitForTerminal } from '../lib/session-history.js';
+import { appHome, home, readTextFile, closeOverlay, exec, hc, openOverlay, panes, pickFolder, props, run, setShared, shared, terminals } from 'herdr';
+import { resumeArgs, updateHistory, validId, lookupCodexId, uniqueLaunchId, waitForTerminal } from '../lib/session-history.js';
 import { execPythonProbe } from '../lib/py-transport.js';
 
 const key = 'chat-layout.session-history.v1';
@@ -21,14 +21,21 @@ export function syncHistory() {
 export function watchHistory(cx) {
   const attempted = new Map();
   const checked = new Set();
+  const missing = new Map();
   cx.timer.every(2000, cx => {
     const rows = syncHistory();
     if (checked.size > 200) checked.clear();
+    if (attempted.size > 300) attempted.clear();
+    for (const key of missing.keys()) {
+      if (!rows.some(row => row.key === key && row.state === 'missing')) missing.delete(key);
+    }
     const byAddress = new Map(terminals().map(tm => [tm.address, tm]));
     for (const row of rows) {
       // Herdr can omit finished terminals while HC still knows their exit status.
-      if (row.state === 'missing' && !checked.has(row.key)) {
-        checked.add(row.key);
+      const previous = missing.get(row.key) || { count: 0, next: 0 };
+      if (row.state === 'missing' && previous.count < 4 && Date.now() >= previous.next) {
+        // The pane can disappear before the core records a final exit reason.
+        missing.set(row.key, { count: previous.count + 1, next: Date.now() + 3000 * (previous.count + 1) });
         cx.spawn(async () => {
           try {
             const result = await hc(['get', row.address, '--json']);
@@ -57,22 +64,31 @@ export function watchHistory(cx) {
           } catch { /* No reliable binding: leave manual conversation lookup available. */ }
         });
       }
-      if (row.state !== 'live' || row.id || row.provider !== 'claude') continue;
+      if (row.id || !row.cwd) continue;
       const tm = byAddress.get(row.address);
       const pid = tm?.foreground?.pid || tm?.pid;
-      if (!Number.isSafeInteger(pid) || Date.now() < (attempted.get(pid) || 0)) continue;
-      if (attempted.size > 200) attempted.clear();
-      attempted.set(pid, Date.now() + 15000);
+      const now = Date.now();
+      const attemptKey = row.key + ':' + row.state;
+      if (now < (attempted.get(attemptKey) || 0)) continue;
+      // Retry while the CLI writes its first turn, then once after it disappears.
+      const retry = row.state === 'live' && now - row.created < 45000;
+      attempted.set(attemptKey, retry ? now + 5000 : Infinity);
       cx.spawn(async () => {
         try {
-          const meta = JSON.parse(await readTextFile(home() + '/.claude/sessions/' + pid + '.json'));
-          if (meta?.pid !== pid || !validId(meta.sessionId) || meta.cwd !== row.cwd) return;
+          let id = '';
+          if (row.provider === 'claude' && row.state === 'live' && Number.isSafeInteger(pid)) {
+            const meta = JSON.parse(await readTextFile(home() + '/.claude/sessions/' + pid + '.json').catch(() => null));
+            if (meta?.pid === pid && validId(meta.sessionId) && meta.cwd === row.cwd) id = meta.sessionId;
+          }
+          const matches = id ? [] : await probe('started', row.provider, row.cwd, String(row.created));
           const current = history();
-          const index = current.findIndex(x => x.key === row.key && !x.id);
+          const index = current.findIndex(x => x.key === row.key && x.provider === row.provider && !x.id);
           if (index < 0) return;
-          current[index] = { ...current[index], id: meta.sessionId.toLowerCase() };
+          id = id || uniqueLaunchId(row, matches, current);
+          if (!id) return;
+          current[index] = { ...current[index], id: id.toLowerCase() };
           setShared(key, current);
-        } catch { /* Older CLI or alternate config directory: use the folder picker. */ }
+        } catch { /* Missing metadata: leave manual lookup available. */ }
       });
     }
   });
@@ -140,7 +156,13 @@ export function renderHistory(view, t) {
       .child(h_flex().gap(6).items_center()
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(13).child((row.name.startsWith('resume-') ? row.cwd.split(/[\\/]/).pop() : row.name) + '  ·  ' + row.provider))
         .child(div().text_size(11).text_color(live ? t.accent : t.muted).child(state + '  ·  ' + time(row.changed)))
-        .when(live, el => el.child(button(row.key, '열기', () => { run('agent.focus', { terminal: row.address }); close(); })))
+        .when(live, el => el.child(button(row.key, '열기', () => {
+          const running = terminals().find(tm => tm.address === row.address && tm.created_ms === row.created && tm.state === 'live');
+          if (!running) throw Error('실행 상태가 변경되었습니다. 잠시 후 다시 시도하세요.');
+          const attached = panes().some(p => p.terminal === row.address);
+          run(attached ? 'agent.focus' : 'terminal.keep', { terminal: row.address });
+          close();
+        })))
         .when(!live, el => el
           .child(button('pick-' + row.key, '폴더 변경', async () => {
             const picked = await pickFolder({ prompt: '복구할 작업 폴더' });
