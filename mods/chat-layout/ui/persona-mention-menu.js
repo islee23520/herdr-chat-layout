@@ -64,11 +64,15 @@ export const renderRoomComposerBar = (ctx) => {
   const rtHandle = rt?.handle || rtPersona?.handle || 'agent';
   const rtName = rt?.displayName || rtPersona?.displayName || rtHandle;
   const rtColor = personaAccentColor(rt?.colorIdx ?? rtPersona?.colorIdx ?? 0, t);
+  const directAgents = directSessions.filter((s) => s?.isAgent);
+  const autoSingle = directAgents.length === 1 ? directAgents[0] : (directSessions.length === 1 ? directSessions[0] : null);
   const needHint = Boolean(view.roomNeedRecipientHint);
-  const defAddr = String(view.roomDefaultTargetAddr || '');
+  const rawDef = String(view.roomDefaultTargetAddr || '');
+  const defAddr = rawDef || (autoSingle ? autoSingle.address : '');
   const allOn = defAddr === '__all__';
   const defPersona = defAddr && !allOn ? mapGet(personaMap, defAddr) : null;
-  const rightHint = allOn ? '@all 전체 전송' : (defPersona ? `@${defPersona.handle}에게 전송` : '@이름으로 지정');
+  const defLabel = defPersona ? `@${defPersona.handle}` : (autoSingle ? (autoSingle.name || autoSingle.address) : '');
+  const rightHint = allOn ? '@all 전체 전송' : (defLabel ? `${defLabel}에게 전송` : '@이름으로 지정');
 
   const chip = (id, label, active, dotColor, onClick) =>
     h_flex().id(id).h(22).px(7).gap(4).items_center().rounded(99).cursor_pointer().flex_shrink(0)

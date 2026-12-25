@@ -261,6 +261,7 @@ export const resolveRoomRecipients = ({ text, sessions = [], personaMap = new Ma
   if (replyTargetAddr) { const hit = list.find((s) => s?.address === replyTargetAddr); if (hit) return { mode: 'reply', targets: [hit], matchedHandles: [handleOf(hit)].filter(Boolean), cleanText: raw }; }
   if (defaultTargetAddr === '__all__') return { mode: 'broadcast', targets: bcast(), matchedHandles: ['all'], cleanText: raw };
   if (defaultTargetAddr) { const hit = list.find((s) => s?.address === defaultTargetAddr); if (hit) return { mode: 'default', targets: [hit], matchedHandles: [handleOf(hit)].filter(Boolean), cleanText: raw }; }
-  if (live.length === 1) return { mode: 'single', targets: [live[0]], matchedHandles: [handleOf(live[0])].filter(Boolean), cleanText: raw };
+  const liveAgents = live.filter((s) => s?.isAgent), solo = liveAgents.length === 1 ? liveAgents[0] : (live.length === 1 ? live[0] : null);
+  if (solo) return { mode: 'single', targets: [solo], matchedHandles: [handleOf(solo)].filter(Boolean), cleanText: raw };
   return { mode: 'none', targets: [], matchedHandles: [], cleanText: raw };
 };
