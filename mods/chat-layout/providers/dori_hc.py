@@ -62,26 +62,29 @@ def _clip(text, max_len=240):
 def _load_roles(base):
     rp = os.path.join(base, "roles.json")
     if not os.path.isfile(rp):
-        return []
+        return [], 0
     try:
+        mtime_ms = int(round(os.path.getmtime(rp) * 1000))
         with open(rp, "r", encoding="utf-8", errors="replace") as fh:
             data = json.load(fh)
     except (OSError, ValueError):
-        return []
+        return [], 0
     if not isinstance(data, dict):
-        return []
+        return [], mtime_ms
     roles = []
     for role_name, raw_val in data.items():
+        if isinstance(raw_val, dict):
+            ref = str(raw_val.get("ref") or raw_val.get("id") or raw_val.get("address") or "").strip()
+            rt, raw_id = _parse_ref(ref, str(raw_val.get("runtime") or "herdr"))
+            if not raw_id:
+                continue
+            roles.append({"role": str(role_name).strip(), "runtime": rt, "rawId": raw_id, "ref": ref, "createdMs": raw_val.get("createdMs") or raw_val.get("created_ms") or 0})
+            continue
         rt, raw_id = _parse_ref(raw_val, "herdr")
         if not raw_id:
             continue
-        roles.append({
-            "role": str(role_name).strip(),
-            "runtime": rt,
-            "rawId": raw_id,
-            "ref": str(raw_val).strip(),
-        })
-    return roles
+        roles.append({"role": str(role_name).strip(), "runtime": rt, "rawId": raw_id, "ref": str(raw_val).strip()})
+    return roles, mtime_ms
 
 
 def _extract_lane_activity(lanes_dir, key, raw_log):
@@ -166,6 +169,11 @@ def _parse_lane_file(path, lanes_dir, mtime):
         "updatedAt": updated_at,
         "claimEvidence": claim_ev,
         "claimAt": claim_at,
+        "managed": bool(data.get("managed")),
+        "internal": bool(data.get("internal")),
+        "managedBy": str(data.get("managedBy") or data.get("managed_by") or "").strip(),
+        "ownership": str(data.get("ownership") or "").strip(),
+        "createdMs": data.get("createdMs") or data.get("created_ms") or 0,
         "_mtime": mtime,
         "_rawLog": data.get("log"),
         "_lanesDir": lanes_dir,
@@ -174,7 +182,7 @@ def _parse_lane_file(path, lanes_dir, mtime):
 
 def load_dori_hc_state(dori_home="~/.dori"):
     base = os.path.expanduser(dori_home)
-    roles = _load_roles(base)
+    roles, roles_mtime_ms = _load_roles(base)
     lanes_dir = os.path.join(base, "state", "lanes")
     paths = sorted(
         glob.glob(os.path.join(lanes_dir, "*.json")),
@@ -223,6 +231,11 @@ def load_dori_hc_state(dori_home="~/.dori"):
             "updatedAt": latest_at or rec["updatedAt"],
             "claimEvidence": rec["claimEvidence"],
             "claimAt": rec["claimAt"],
+            "managed": rec["managed"],
+            "internal": rec["internal"],
+            "managedBy": rec["managedBy"],
+            "ownership": rec["ownership"],
+            "createdMs": rec["createdMs"],
             "checkpointCount": cp_count,
             "lastCheckpoint": last_cp,
             "checkpoints": checkpoints,
@@ -232,6 +245,7 @@ def load_dori_hc_state(dori_home="~/.dori"):
 
     return {
         "roles": roles,
+        "rolesMtimeMs": roles_mtime_ms,
         "lanes": kept,
         "counts": {
             "totalLanes": total_open + total_closed,

@@ -378,3 +378,46 @@ test('pulse revs wait longer than real changes for costly panels', () => {
   assert.equal(claimSync(st(), { rev: 1, cwd: '/w', reason: 'change' }, insp, 15000, 180000), true);
   assert.ok(claimSync(st(), { rev: 1, cwd: '/w', reason: 'pulse' }, insp, 15000, 180000) > 100000);
 });
+
+test('closeCurrentFeedSplit transfers survivor target to primary feed when closing feed pane', async () => {
+  reset();
+  const { closeCurrentFeedSplit } = await import('../mods/chat-layout/lib/feed-split-actions.js');
+  const { PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, getPaneTarget, setPaneTarget, splitFeedLayoutTree } = await import('../mods/chat-layout/lib/split-layout.js');
+  const base = JSON.parse(fs.readFileSync(new URL('../layouts/chat.json', import.meta.url), 'utf8'));
+  const two = splitFeedLayoutTree(base, PRIMARY_FEED_ID, 'right', 'feed-s1');
+  setPaneTarget(PRIMARY_FEED_ID, 't1', { shared, setShared });
+  setPaneTarget('feed-s1', 't2', { shared, setShared });
+  setShared('chat-layout.target', 't1');
+  const cx = fakeCx();
+  const ok = closeCurrentFeedSplit(PRIMARY_FEED_ID, cx, { layout: () => two, run: (...a) => host.runs.push(a), shared, setShared });
+  assert.equal(ok, true);
+  assert.equal(getPaneTarget(PRIMARY_FEED_ID, { shared }), 't2');
+  assert.equal(shared('chat-layout.target'), 't2');
+  assert.equal(shared(SPLIT_ACTIVE_PANE_KEY), PRIMARY_FEED_ID);
+});
+
+test('worktree archive keys isolate machines and sync with sidebar space keys', async () => {
+  reset();
+  const { groupSessionsByProject } = await import('../mods/chat-layout/lib/sidebar-archive.js');
+  const wt = { path: '/srv/app', branch: 'main' };
+  toggleWorktreeArchive(wt, { shared, setShared, machine: 'box-a' });
+  assert.equal(isWorktreeArchived(shared(SIDEBAR_STATE_KEY), wt, 'box-a'), true);
+  assert.equal(isWorktreeArchived(shared(SIDEBAR_STATE_KEY), wt, 'box-b'), false);
+  assert.equal(isWorktreeArchived(shared(SIDEBAR_STATE_KEY), wt, null), false);
+
+  const archivedSet = new Set(shared(SIDEBAR_STATE_KEY).archived.map((e) => e.key));
+  const mg = [
+    { name: 'box-a', spaces: [{ space: { id: 'spA', name: 'app', folder: '/srv/app', machine: 'box-a', status: 'done' }, tabItems: [], subItems: [], summary: { aggStatus: 'done' } }], orphanAgents: [] },
+    { name: 'box-b', spaces: [{ space: { id: 'spB', name: 'app', folder: '/srv/app', machine: 'box-b', status: 'done' }, tabItems: [], subItems: [], summary: { aggStatus: 'done' } }], orphanAgents: [] },
+  ];
+  const res = groupSessionsByProject({ machineGroups: mg, archivedSet });
+  assert.equal(res.archivedItems.length, 1);
+  assert.equal(res.archivedItems[0].machine, 'box-a');
+  assert.equal(res.projects.length, 1);
+  assert.equal(res.projects[0].machine, 'box-b');
+
+  setShared(SIDEBAR_STATE_KEY, { viewMode: 'projects', archived: [{ kind: 'space', id: 'spA', key: 'space:box-a/spA', label: 'app' }] });
+  assert.equal(isWorktreeArchived(shared(SIDEBAR_STATE_KEY), wt, 'box-a', { spaceId: 'spA' }), true);
+  toggleWorktreeArchive(wt, { shared, setShared, machine: 'box-a', live: { spaceId: 'spA' } });
+  assert.equal(shared(SIDEBAR_STATE_KEY).archived.length, 0);
+});

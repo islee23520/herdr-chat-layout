@@ -64,8 +64,8 @@ const quickLaunchIn = (project) => {
 };
 
 const openItem = (view, item, cx) => {
-  if (item.kind === 'space' && item.sessions.length > 1) {
-    selectProjectRoom(view, item.space, cx, { setShared, run, TARGET_KEY, emitFeedPulse });
+  if ((item.kind === 'space' || item.kind === 'workspace') && item.space && item.sessions.length > 1) {
+    selectProjectRoom(view, item.space, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: item.kind === 'workspace' ? item.folder : '' });
     return;
   }
   if (item.primaryItem) {
@@ -130,14 +130,15 @@ export const buildProjectRows = ({
 
     for (const item of project.items) {
       const sessions = item.sessions;
+      const roomAddr = item.space?.id ? makeRoomAddress(item.space.id, item.kind === 'workspace' ? item.folder : '') : '';
       const active = Boolean(!doriSelected && activeTarget && (sessions.some((s) => s.address === activeTarget.address)
-        || (activeTarget.isRoom && item.kind === 'space' && item.space?.active)));
+        || (activeTarget.isRoom && roomAddr && activeTarget.address === roomAddr)));
       const memKey = `pj-mem:${item.key}`;
       const memOpen = sessions.length > 1 && !isCollapsed(col, memKey, !active);
       const pin = itemPin(item);
       const name = item.isWorktree ? (item.branch || item.label) : item.label;
-      const dragAddr = (item.kind === 'space' && item.sessions.length > 1 && item.space?.id)
-        ? makeRoomAddress(item.space.id)
+      const dragAddr = ((item.kind === 'space' || item.kind === 'workspace') && item.sessions.length > 1 && roomAddr)
+        ? roomAddr
         : (item.primaryItem?.address || '');
       const dragPayload = dragAddr ? { kind: item.kind, address: dragAddr, spaceId: item.space?.id || '', label: name } : null;
       rows.push(

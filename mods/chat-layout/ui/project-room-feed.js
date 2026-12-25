@@ -1,7 +1,8 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { openOverlay, run, setShared } from 'herdr';
-import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { hc, notify, openOverlay, run, setShared } from 'herdr';
+import { submitArtifactReview } from '../lib/answer-dispatch.js';
+import { COMPOSER_INSERT_KEY, SIDEBAR_PANEL_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { MEGA_MSG_CHARS, expandTurnLimit, isMsgExpanded, prepareMessageDisplay, resolveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
 import { alpha, bareAddr, semanticTokens, shortTimeHHMM } from '../lib/format.js';
 import { ROOM_WINDOW_INIT, ROOM_WINDOW_STEP, buildProjectRoomFeed } from '../lib/project-room.js';
@@ -178,7 +179,8 @@ export const buildProjectRoomChildren = (ctx) => {
     const persona = item.persona || personaMap.get(item.address) || { displayName: bareAddr(item.address) || 'Agent', handle: bareAddr(item.address) || 'agent', role: '', colorIdx: 0, avatarIcon: 'monogram', monogram: '?' };
     const accent = personaAccentColor(persona.colorIdx, t), isLastTurn = idx === feed.items.length - 1, isLastLive = isLastTurn && item.session?.status === 'working';
     const workEl = renderWorkBlock(view, `room-${roomAddr}-${idx}`, item.work || [], isLastLive, Boolean(item.text), isLastTurn, t);
-    const artEl = renderArtStrip(view, item.text, idx, targetMachine, t), imgEl = renderImageStrip(view, item.images || [], msgKey, t);
+    const itemMach = resolveTargetMachine(item.session) ?? targetMachine;
+    const artEl = renderArtStrip(view, item.text, idx, itemMach, t, item.artifacts, item.address), imgEl = renderImageStrip(view, item.images || [], msgKey, t);
     const isEmbed = item.kind === 'report' || item.kind === 'approval' || item.kind === 'progress';
     const expanded = isMsgExpanded(view, msgKey), disp = prepareRoomDisplay(item.text, isEmbed, expanded);
     const showFold = Boolean(item.text && (disp.truncated || disp.canCollapse || (item.text.length > MEGA_MSG_CHARS && expanded)));
@@ -208,7 +210,23 @@ export const buildProjectRoomChildren = (ctx) => {
     }
 
     const embedColor = item.kind === 'approval' ? sem.blocked : (item.kind === 'progress' ? sem.working : (item.tone === 'done' ? sem.done : accent));
+    const appArt = item.artifact || item.artifacts?.[0] || null;
+    const isArtApp = item.kind === 'approval' && Boolean(item.address);
+    const onRoomArt = (mode) => (_e, cx) => {
+      cx.stop_propagation();
+      if (mode === 'view' || mode === 'review') {
+        if (appArt?.path) view.openArtifactViewer({ path: appArt.path, name: appArt.name, session: item.address, machine: itemMach, openReview: mode === 'review' });
+        else replyTo(_e, cx);
+        return;
+      }
+      submitArtifactReview(item.address, appArt?.name || item.title || 'artifact', mode, view, cx, { hc, notify, setShared, insertKey: COMPOSER_INSERT_KEY, artPath: appArt?.path || '', checkScreenMenu: true });
+    };
     const embedFooter = isEmbed ? h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
+      .when(isArtApp && Boolean(appArt?.path), (e) => e.child(tinyAct(`room-art-view-${idx}`, '검토', 'panel-right', t.accent, t, onRoomArt('view'))))
+      .when(isArtApp, (e) => e
+        .child(tinyAct(`room-art-ok-${idx}`, '승인', 'check', sem.done, t, onRoomArt('approve')))
+        .child(tinyAct(`room-art-rev-${idx}`, '리뷰', 'pencil', t.accent, t, onRoomArt('review')))
+        .child(tinyAct(`room-art-no-${idx}`, '거절', 'x', sem.blocked, t, onRoomArt('reject'))))
       .child(tinyAct(`room-emb-rep-${idx}`, isSub ? `@${replyP.handle}에게 피드백` : `@${persona.handle} 답장`, 'corner-up-right', t.accent, t, replyTo))
       .when(Boolean(item.session) && !isSub, (e) => e.child(tinyAct(`room-emb-11-${idx}`, '1:1 대화', 'message', t.muted, t, (_e, cx) => { cx.stop_propagation(); view.selectItem(item.session, false, cx); })))
       .when(Boolean(item.address), (e) => e.child(tinyAct(`room-emb-pk-${idx}`, 'Peek', 'terminal', t.muted, t, (_e, cx) => { cx.stop_propagation(); run('terminal.peek', { terminal: item.address }); })))

@@ -1,6 +1,7 @@
 import {
   buildChannelItems, collectLiveChildren, describeAgent, describeSubTerminal, hasLiveAnchoredParent, isRealAgent,
 } from './channels.js';
+import { classifySpaceVisibility, collectDoriManagedAddresses } from './dori-visibility.js';
 import { shortPath } from './format.js';
 import { buildMachineOptions, machineKey, normalizeMachine } from './launcher.js';
 
@@ -99,7 +100,9 @@ export const splitSpaceWorkspaces = (space, tabItems = [], subItems = []) => {
 
 export const groupSessionsByMachine = ({
   machineList = [], spaceList = [], allPanes = [], allAgents = [], liveTerminals = [],
+  doriInfo = null, doriHcData = null, hiddenAddrs = null,
 } = {}) => {
+  const hidden = hiddenAddrs || collectDoriManagedAddresses({ doriInfo, hcData: doriHcData, liveTerminals });
   const baseMachines = buildMachineOptions(machineList);
   const byId = new Map();
   for (const m of baseMachines) {
@@ -141,14 +144,16 @@ export const groupSessionsByMachine = ({
   const spaces = Array.isArray(spaceList) ? spaceList : [];
   for (const sp of spaces) {
     const mg = ensureGroup(sp?.machine);
-    const { tabItems, subItems } = buildChannelItems(sp, allPanes, allAgents, liveTerminals);
+    const rawItems = buildChannelItems(sp, allPanes, allAgents, liveTerminals);
+    for (const it of [...rawItems.tabItems, ...rawItems.subItems]) coveredAddrs.add(it.address);
+    const vis = classifySpaceVisibility({ tabItems: rawItems.tabItems, subItems: rawItems.subItems, hiddenAddrs: hidden });
+    if (vis.hidden) continue;
+    const { tabItems, subItems } = vis;
     for (const it of tabItems) {
-      coveredAddrs.add(it.address);
       if (it.isAgent) mg.sessionCount += 1;
       if (it.status === 'blocked') mg.blockedCount += 1;
     }
     for (const sub of subItems) {
-      coveredAddrs.add(sub.address);
       if (sub.status === 'blocked') mg.blockedCount += 1;
     }
     const summary = summarizeSpaceStatus(sp, tabItems, subItems);
@@ -164,11 +169,12 @@ export const groupSessionsByMachine = ({
   const paneTermSet = new Set((allPanes || []).map((p) => p?.terminal).filter(Boolean)), agentAddrSet = new Set((allAgents || []).filter(isRealAgent).map((a) => a?.address).filter(Boolean));
   const seenOrphanSub = new Set();
   for (const a of (allAgents || []).filter(isRealAgent)) {
-    if (!a?.address || coveredAddrs.has(a.address) || hasLiveAnchoredParent(a.address, termByAddr, paneTermSet, agentAddrSet)) continue;
+    if (!a?.address || coveredAddrs.has(a.address) || hidden.has(a.address) || hasLiveAnchoredParent(a.address, termByAddr, paneTermSet, agentAddrSet)) continue;
     coveredAddrs.add(a.address);
     const mg = ensureGroup(agentMachine(a.address));
     const info = describeAgent(a, paneMap);
     const children = collectLiveChildren(a.address, liveTerminals || [], seenOrphanSub)
+      .filter((tm) => !hidden.has(tm.address))
       .map((tm) => describeSubTerminal(tm, info));
     mg.orphanAgents.push({ info, children });
     mg.sessionCount += 1;

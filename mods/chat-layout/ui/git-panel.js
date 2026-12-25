@@ -187,8 +187,8 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
         .children(worktrees.map((wt, idx) => {
           const cpKey = `git-wt-${idx}`;
           const copied = view.copiedId === cpKey;
-          const archived = isWorktreeArchived(shared(SIDEBAR_STATE_KEY), wt);
           const live = findWorktreeLive(wt, data.worktrees, machine, { spaces: spaces(), panes: panes(), agents: agents() });
+          const archived = isWorktreeArchived(shared(SIDEBAR_STATE_KEY), wt, machine, live);
           return v_flex().id(`git-wt-row-${idx}`).w_full().min_w(0).p(8).gap(5).rounded(7)
             .bg(wt.isCurrent ? alpha(t.accent, 0.1) : t.surface).border(1).border_color(wt.isCurrent ? t.accent : t.border).when(archived, (x) => x.opacity(0.6))
             .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
@@ -199,7 +199,7 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
               .child(div().flex_1())
               .when(Boolean(live) && !wt.isCurrent, (x) => x.child(miniBtn(`git-wt-focus-${idx}`, iconLabel('corner-up-right', '열기', t.accent), true, t, (_ev, nextCx) => openWorktreeLive(live, nextCx))))
               .when(!wt.bare, (x) => x.child(miniBtn(`git-wt-open-${idx}`, iconLabel('corner-up-right', '탭 열기', t.accent), true, t, () => run(machine ? 'space.new' : 'tab.new', machine ? { folder: wt.path, machine } : { folder: wt.path }))))
-              .when(!wt.bare, (x) => x.child(miniBtn(`git-wt-arch-${idx}`, iconLabel(archived ? 'eye' : 'eye-off', archived ? '복원' : '아카이브', t.muted), false, t, (_ev, nextCx) => { const next = toggleWorktreeArchive(wt, { shared, setShared }); saveSidebarState(nextCx, (d) => persistSidebarState(next, d)); })))
+              .when(!wt.bare, (x) => x.child(miniBtn(`git-wt-arch-${idx}`, iconLabel(archived ? 'eye' : 'eye-off', archived ? '복원' : '아카이브', t.muted), false, t, (_ev, nextCx) => { const next = toggleWorktreeArchive(wt, { shared, setShared, machine, live }); saveSidebarState(nextCx, (d) => persistSidebarState(next, d)); })))
               .child(miniBtn(`git-wt-cp-${idx}`, iconLabel(copied ? 'check' : 'copy', copied ? '복사됨' : '경로 복사', copied ? sem.done : t.muted), false, t, (_ev, nextCx) => copyTextToClipboard(view, cpKey, wt.path, nextCx))))
             .child(div().w_full().min_w(0).truncate().text_size(10).text_color(t.muted).child(wt.path));
         }))

@@ -1,4 +1,5 @@
 import { buildChannelItems } from './channels.js';
+import { classifySpaceVisibility, collectDoriManagedAddresses } from './dori-visibility.js';
 import { summarizeSpaceStatus } from './sidebar-groups.js';
 
 const MENTION_RE = /#([^\s#]*)$/;
@@ -23,13 +24,17 @@ export const detectSpaceMention = (draft, manualOpen = false, cursor = null) => 
 
 export const buildSpaceMentionCandidates = ({
   spaceList = [], allPanes = [], allAgents = [], liveTerminals = [],
+  doriInfo = null, doriHcData = null, hiddenAddrs = null,
 } = {}) => {
+  const hidden = hiddenAddrs || collectDoriManagedAddresses({ doriInfo, hcData: doriHcData, liveTerminals });
   const out = [];
   for (const sp of Array.isArray(spaceList) ? spaceList : []) {
     if (!sp?.name) continue;
     const machineRaw = sp.machine ? String(sp.machine).trim() : '';
-    const { tabItems, subItems } = buildChannelItems(sp, allPanes, allAgents, liveTerminals);
-    const summary = summarizeSpaceStatus(sp, tabItems, subItems);
+    const rawItems = buildChannelItems(sp, allPanes, allAgents, liveTerminals);
+    const vis = classifySpaceVisibility({ tabItems: rawItems.tabItems, subItems: rawItems.subItems, hiddenAddrs: hidden });
+    if (vis.hidden) continue;
+    const summary = summarizeSpaceStatus(sp, vis.tabItems, vis.subItems);
     out.push({
       id: sp.id || `${machineRaw}/${sp.name}`,
       name: String(sp.name),
@@ -46,6 +51,13 @@ export const buildSpaceMentionCandidates = ({
     if (!b.machineRaw && a.machineRaw) return 1;
     return a.tag.localeCompare(b.tag);
   });
+};
+
+export const resolveSpaceMentionTag = (rawTag, opts = {}) => {
+  const norm = String(rawTag || '').trim().replace(/^#+/, '').toLowerCase();
+  if (!norm) return null;
+  const cands = buildSpaceMentionCandidates(opts);
+  return cands.find((c) => c.tag.slice(1).toLowerCase() === norm || c.name.toLowerCase() === norm) || null;
 };
 
 export const filterMentionCandidates = (candidates = [], query = '') => {

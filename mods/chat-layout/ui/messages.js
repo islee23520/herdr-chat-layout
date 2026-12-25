@@ -131,7 +131,7 @@ export const buildFeedChildren = (ctx) => {
     }
     const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
     const workEl = renderWorkBlock(view, `${addr}-${idx}`, work, isLastLive, Boolean(text), isLastTurn, t);
-    const artStrip = renderArtStrip(view, text, idx, targetMachine, t);
+    const artStrip = renderArtStrip(view, text, idx, targetMachine, t, turn.artifacts, target?.address || '');
     const agentSelCtx = { view, msgKey, machine: targetMachine, availW };
     const cls = !target?.isDori && text ? classifyRoomMessage({ turn, session: target }) : null;
     const isReport = cls?.kind === 'report';

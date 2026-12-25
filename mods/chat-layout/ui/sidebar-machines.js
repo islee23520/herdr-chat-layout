@@ -7,6 +7,7 @@ import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
+import { makeRoomAddress } from '../lib/project-room.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { formatSessionDisplayLabel } from '../lib/session-title.js';
@@ -101,8 +102,9 @@ export const buildMachineRows = ({
           if (isHiddenRow(ws.summary?.blockedCount, wsKey, archiveKeyForSpace(s))) continue;
           const wsSessions = [...(ws.tabItems || []), ...(ws.subItems || [])];
           const wsPMap = resolveProjectPersonas(wsSessions, personaStore, dutyMap);
-          const wsRoomOn = Boolean(s.active && !doriSelected && activeTarget?.isRoom);
-          const wsChildOn = Boolean(s.active && !doriSelected && activeTarget && wsSessions.some((it) => it.address === activeTarget.address));
+          const wsRoomAddr = makeRoomAddress(s.id, ws.cwd);
+          const wsRoomOn = Boolean(!doriSelected && activeTarget?.isRoom && activeTarget.address === wsRoomAddr);
+          const wsChildOn = Boolean(s.active && !doriSelected && activeTarget && !activeTarget.isRoom && wsSessions.some((it) => it.address === activeTarget.address));
           const isWsActive = wsRoomOn || wsChildOn;
           const wsPinItem = ws.summary?.primaryItem;
           const wsPin = wsPinItem ? { ...makeItemPin(wsPinItem), label: ws.label } : null;
@@ -115,7 +117,7 @@ export const buildMachineRows = ({
               .bg(isWsActive ? t.selected : '#00000000')
               .hover((st) => st.bg(isWsActive ? t.selected : t.hover))
               .on_click((_e, cx) => {
-                if (wsSessions.length >= 1) { selectProjectRoom(view, s, cx, { setShared, run, TARGET_KEY, emitFeedPulse }); return; }
+                if (wsSessions.length >= 1) { selectProjectRoom(view, s, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: ws.cwd }); return; }
                 if (wsPinItem) { view.selectItem(wsPinItem, false, cx); return; }
                 setShared(TARGET_KEY, null); run('space.select', { id: s.id }); run('chat-layout.refresh');
               })
@@ -139,7 +141,7 @@ export const buildMachineRows = ({
       const spSessions = [...tabItems, ...subItems];
       const pMap = resolveProjectPersonas(spSessions, personaStore, dutyMap);
       const isSpActive = Boolean(s.active && !doriSelected);
-      const spRoomActive = Boolean(isSpActive && activeTarget?.isRoom);
+      const spRoomActive = Boolean(!doriSelected && activeTarget?.isRoom && activeTarget.spaceId === s.id && !activeTarget.workspaceCwd);
       const spChildActive = Boolean(isSpActive && activeTarget && spSessions.some((it) => it.address === activeTarget.address));
       const spRowOn = spRoomActive || spChildActive || (isSpActive && !activeTarget);
       const dir = spDrag ? dragDirection(spIds, spDrag.fromId, s.id) : null;

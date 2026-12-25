@@ -1,4 +1,6 @@
+import { formatArtifactReviewMessage, isRealReviewSession } from './artifact-review.js';
 import { stripAnsi } from './format.js';
+import { detectPendingPrompt } from './prompt-detect.js';
 
 export const WRITE_IN_RE = /^(?:write[- ]?in|other|custom|type\b|직접\s*입력|기타)/i;
 
@@ -93,25 +95,61 @@ export const buildArtifactApprovalPlan = (prompt, decision = 'approve') => {
   return { mode: 'text', text: `[Approved] ${name}` };
 };
 
-export const submitArtifactReview = (sessionAddr, artName, decision, view, cx, { hc, notify, setShared, insertKey }) => {
+export const submitArtifactReview = (
+  sessionAddr, artName, decision, view, cx,
+  { hc, notify, setShared, insertKey, comment = '', artPath = '', checkScreenMenu = false, onDone = null } = {},
+) => {
   const name = String(artName || 'artifact').trim() || 'artifact';
-  if (!sessionAddr) return false;
-  if (decision === 'feedback') {
+  if (!isRealReviewSession(sessionAddr)) {
+    notify?.({ title: '아티팩트 세션 확인 불가', body: '대상 에이전트 세션을 찾을 수 없습니다.', level: 'warning' });
+    return false;
+  }
+  if (decision === 'feedback' && !String(comment || '').trim()) {
     setShared?.(insertKey, { seq: Date.now() + Math.random(), addr: sessionAddr, text: `[Feedback] ${name}\n` });
     cx?.notify?.();
     return true;
   }
-  const text = decision === 'reject' ? `[Rejected] ${name}` : `[Approved] ${name}`;
+  const text = formatArtifactReviewMessage(name, decision, { comment, artPath });
   if (view) view.forceRefreshUntil = Date.now() + 8000;
   cx.spawn(async (ncx) => {
-    const res = await sendWithForceRetry(hc, sessionAddr, text, { force: true }).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
-    if (res?.code !== 0) {
-      notify?.({ title: '아티팩트 승인 전송 실패', body: (res?.stderr || res?.stdout || '').trim(), level: 'error' });
+    let res = null;
+    if (checkScreenMenu) {
+      const scr = await hc(['read', '--lines', '20', sessionAddr]).catch(() => null);
+      const menu = scr?.code === 0 ? detectPendingPrompt({ status: 'blocked', rawScreen: scr.stdout || '' }) : null;
+      const isMenu = menu && (menu.kind === 'choice' || menu.kind === 'confirm' || menu.kind === 'questions');
+      if (isMenu && decision === 'approve') {
+        const keys = menu.kind === 'confirm' ? ['y', 'enter'] : ['enter'];
+        res = await hc(['keys', sessionAddr, ...keys]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+      } else if (isMenu && decision === 'reject') {
+        const keys = menu.kind === 'confirm' ? ['n', 'enter'] : ['esc'];
+        res = await hc(['keys', sessionAddr, ...keys]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+        if (res?.code === 0 && String(comment || '').trim()) {
+          await ncx?.sleep?.(220);
+          res = await sendWithForceRetry(hc, sessionAddr, text, { force: true }).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+        }
+      } else if (isMenu && (decision === 'review' || decision === 'feedback')) {
+        await hc(['keys', sessionAddr, 'esc']).catch(() => null);
+        await ncx?.sleep?.(220);
+      }
+    }
+    if (!res) {
+      res = await sendWithForceRetry(hc, sessionAddr, text, { force: true }).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+    }
+    const ok = res?.code === 0;
+    if (!ok) {
+      notify?.({ title: '아티팩트 리뷰 전송 실패', body: (res?.stderr || res?.stdout || '').trim(), level: 'error' });
+      onDone?.(false);
       return;
     }
     view?.answerDrafts?.delete?.(sessionAddr);
-    notify?.({ title: decision === 'reject' ? '아티팩트 거절 전송됨' : '아티팩트 승인 전송됨', body: text, level: 'info' });
-    ncx.notify();
+    const title = decision === 'reject' ? '아티팩트 거절 전송됨' : (decision === 'review' || decision === 'feedback' ? '아티팩트 리뷰 전송됨' : '아티팩트 승인 전송됨');
+    notify?.({ title, body: text.slice(0, 120), level: 'info' });
+    onDone?.(true);
+    ncx?.timer?.after?.(350, (rcx) => {
+      view?.refreshTranscript?.(rcx, sessionAddr, true);
+      view?.refreshRoom?.(rcx, true);
+    });
+    ncx?.notify?.();
   });
   return true;
 };

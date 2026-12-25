@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { agents, focused, machines, panes, run, setShared, shared, spaces, terminals } from 'herdr';
-import { TARGET_KEY, buildChannelItems, resolveTargetItem } from '../lib/channels.js';
+import { DORI_FEED_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem } from '../lib/channels.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
 import { PINNED_KEY, buildTopQuickEntries, resolvePinnedRows } from '../lib/pins.js';
@@ -26,6 +26,8 @@ export const renderTopQuickStrip = ({ view, t, stopDrag }) => {
     allPanes,
     allAgents,
     liveTerminals,
+    doriInfo: dori,
+    doriHcData: shared(DORI_FEED_KEY)?.hc || null,
   });
   const pinnedRows = resolvePinnedRows(shared(PINNED_KEY) || [], { machineGroups, doriTarget });
   const entries = buildTopQuickEntries({ doriTarget, pinnedRows, machineGroups, activeTarget, doriSelected });

@@ -2,7 +2,7 @@ import { TARGET_KEY } from './channels.js';
 import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSessionDraft, updateActiveDraft } from './draft-sync.js';
 import { nowHHMM } from './format.js';
 import { formatPersonaOutboundText } from './personas.js';
-import { makeRoomAddress, resolveRoomRecipients, splicePersonaMention } from './project-room.js';
+import { makeRoomAddress, resolveRoomRecipients, roomSentKey, splicePersonaMention } from './project-room.js';
 import { publishSessionDuty } from './session-duty.js';
 import { parseScreenTranscript } from './transcript.js';
 
@@ -85,6 +85,7 @@ export const refreshRoomSessions = (view, cx, sessions = [], deps = {}, force = 
               if (Array.isArray(next.turns) && next.turns.length) recordTurnFirstSeen(firstSeen, addr, next.turns);
               nativeData.set(addr, next);
               if (deps.shared && deps.setShared) publishSessionDuty(s, next, transcripts.get(addr) || null, deps);
+              deps.onRoomNativeUpdated?.(s, next);
             }
           } finally { probing.delete(addr); }
         } else if (readOk && prov !== 'generic' && nativeData.has(addr) && typeof deps.mergeProviderState === 'function') {
@@ -130,7 +131,8 @@ export const sendRoomMessage = (view, roomTarget, sessions = [], personaMap = ne
     matchedHandles: res.matchedHandles, at: new Date().toISOString(), time: (deps.nowHHMM || nowHHMM)(),
     tsMs: Date.now(), deliveryStatus: 'sending', error: '', results: [],
   };
-  sentMap.set(roomTarget.spaceId, [...(sentMap.get(roomTarget.spaceId) || []).slice(-29), entry]);
+  const sentKey = roomSentKey(roomTarget);
+  sentMap.set(sentKey, [...(sentMap.get(sentKey) || []).slice(-29), entry]);
   cx?.notify?.();
   view.scrollToBottom?.(cx, true);
 
@@ -198,9 +200,9 @@ export const warmWorkspaceSessionDuties = (view, cx, sessions = [], deps = {}) =
   }
 };
 
-export const selectProjectRoom = (view, space, cx, { setShared, run, TARGET_KEY: targetKey = TARGET_KEY, emitFeedPulse } = {}) => {
+export const selectProjectRoom = (view, space, cx, { setShared, run, TARGET_KEY: targetKey = TARGET_KEY, emitFeedPulse, workspaceCwd = '' } = {}) => {
   if (!space?.id) return;
-  const addr = makeRoomAddress(space.id);
+  const addr = makeRoomAddress(space.id, workspaceCwd);
   setShared?.(targetKey, addr);
   if (!space.active) run?.('space.select', { id: space.id });
   run?.('layout.hide', { id: 'thread' });

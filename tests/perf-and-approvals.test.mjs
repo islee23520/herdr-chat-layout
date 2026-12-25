@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildArtifactApprovalPlan, submitArtifactReview } from '../mods/chat-layout/lib/answer-dispatch.js';
+import { collectRoomArtifacts, formatArtifactReviewMessage, mergeTurnArtifacts, resolveReviewSessionAddr } from '../mods/chat-layout/lib/artifact-review.js';
 import { isGuiConfigCommand, resolveTargetMachine } from '../mods/chat-layout/lib/channels.js';
 import { mergeDoriMessages } from '../mods/chat-layout/lib/dori-state.js';
 import { resolveDoriFeedTurns, resolveLiveActivityMemo, toggleBoundedMap } from '../mods/chat-layout/lib/feed-window.js';
@@ -98,6 +99,63 @@ test('buildArtifactApprovalPlan, submitArtifactReview, and detectPendingPrompt s
     insertKey: 'ins',
   });
   assert.equal(sharedInsert?.text, '[Feedback] plan.md\n');
+
+  // Review with inline comment + TUI screen menu awareness
+  const menuCalls = [];
+  const menuTasks = [];
+  const menuCx = { notify: () => {}, sleep: async () => {}, spawn: (fn) => { menuTasks.push(fn(menuCx)); } };
+  submitArtifactReview('host-a/t1', 'plan.md', 'approve', view, menuCx, {
+    hc: async (args) => {
+      menuCalls.push(args);
+      if (args[0] === 'read') return { code: 0, stdout: 'Proceed with plan?\n❯ 1. Yes\n  2. Revise\nPress Enter' };
+      return { code: 0, stdout: 'ok' };
+    },
+    notify: () => {},
+    checkScreenMenu: true,
+  });
+  await Promise.all(menuTasks);
+  assert.deepEqual(menuCalls[1], ['keys', 'host-a/t1', 'enter']);
+
+  const revCalls = [];
+  const revTasks = [];
+  const revCx = { notify: () => {}, sleep: async () => {}, spawn: (fn) => { revTasks.push(fn(revCx)); } };
+  let revOk = false;
+  submitArtifactReview('host-a/t1', 'plan.md', 'review', view, revCx, {
+    hc: async (args) => { revCalls.push(args); return { code: 0, stdout: '> ' }; },
+    notify: () => {},
+    comment: 'Please split step 2 into two phases',
+    artPath: '/tmp/plan.md',
+    checkScreenMenu: true,
+    onDone: (ok) => { revOk = ok; },
+  });
+  await Promise.all(revTasks);
+  assert.equal(revOk, true);
+  assert.deepEqual(revCalls[1], ['send', '--force', 'host-a/t1', '[Artifact Review: plan.md] (/tmp/plan.md)\nPlease split step 2 into two phases']);
+
+  assert.equal(resolveReviewSessionAddr({ session: 'room://sp-1' }, { address: 'room://sp-1' }, 'host-a/t1'), 'host-a/t1');
+  assert.equal(resolveReviewSessionAddr({ session: 'host-a/t2' }, { address: 'room://sp-1' }, 'room://sp-1'), 'host-a/t2');
+  assert.equal(resolveReviewSessionAddr({ session: 'room://sp-1' }, { address: 'dori://local' }, 'room://sp-1'), '');
+  assert.equal(formatArtifactReviewMessage('plan.md', 'review', { comment: 'Fix typo', artPath: '/a/plan.md' }), '[Artifact Review: plan.md] (/a/plan.md)\nFix typo');
+
+  const mergedArts = mergeTurnArtifacts(
+    [{ path: '/a/plan.md', name: 'plan.md', requestFeedback: true }],
+    [{ path: '/a/plan.md', name: 'plan.md' }, { path: '/a/notes.md', name: 'notes.md' }],
+    'host-a/t1',
+    'host-a',
+  );
+  assert.equal(mergedArts.length, 2);
+  assert.equal(mergedArts[0].requestFeedback, true);
+  assert.equal(mergedArts[0].session, 'host-a/t1');
+
+  const roomArts = collectRoomArtifacts({
+    roomSessions: [{ address: 'host-a/t1', name: 'AGY' }, { address: 'host-a/t2', name: 'Codex' }],
+    nativeDataMap: new Map([
+      ['host-a/t1', { artifacts: [{ path: '/a/plan.md', name: 'plan.md', mtime: 200 }] }],
+      ['host-a/t2', { artifacts: [{ path: '/a/spec.md', name: 'spec.md', mtime: 300 }] }],
+    ]),
+    personaMap: new Map([['host-a/t1', { displayName: 'Nova' }], ['host-a/t2', { displayName: 'Sora' }]]),
+  });
+  assert.deepEqual(roomArts.map((a) => `${a.ownerName}:${a.name}:${a.session}`), ['Sora:spec.md:host-a/t2', 'Nova:plan.md:host-a/t1']);
 });
 
 test('agy_probe surfaces RequestFeedback artifact-approval and clears on [Approved] user reply', () => {

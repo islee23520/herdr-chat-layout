@@ -2,10 +2,11 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { agents, openOverlay, panes, run, setShared, shared, spaces, terminals } from 'herdr';
 import { DORI_FEED_KEY, TARGET_KEY } from '../lib/channels.js';
+import { DORI_INFO_KEY } from '../lib/dori-state.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
-import { collectProjectSessions, isRoomAddress } from '../lib/project-room.js';
+import { collectProjectSessions, isRoomAddress, makeRoomAddress } from '../lib/project-room.js';
 import { openPersonaEditor, selectProjectRoom } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { personaAccentColor, personaAvatar, personaRolePill } from './persona-avatar.js';
@@ -56,7 +57,7 @@ const renderMemberCard = (s, persona, { view, insp, space, roomActive, activeTar
 
   const openMention = (_e, nextCx) => {
     if (!roomActive && space) {
-      selectProjectRoom(view, space, nextCx, { setShared, run, TARGET_KEY, emitFeedPulse });
+      selectProjectRoom(view, space, nextCx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: insp?.workspaceCwd || '' });
     }
     const roomAddr = shared(TARGET_KEY);
     quoteToChat(isRoomAddress(roomAddr) ? { address: roomAddr } : insp, `@${persona.handle} `);
@@ -101,19 +102,24 @@ export const renderMembersPanel = (view, insp, t, query = '', _cx = null) => {
   const allSpaces = spaces();
   const space = (insp?.spaceId && allSpaces.find((sp) => sp.id === insp.spaceId))
     || allSpaces.find((sp) => sp.active) || allSpaces[0] || null;
+  const wsCwd = insp?.workspaceCwd || '';
   const sessions = collectProjectSessions({
     space,
+    workspaceCwd: wsCwd,
+    allSpaces,
     allPanes: panes(),
     allAgents: agents(),
     liveTerminals: terminals().filter((tm) => tm.state === 'live'),
     doriHcData: shared(DORI_FEED_KEY)?.hc || null,
+    doriInfo: shared(DORI_INFO_KEY),
   });
   const personaMap = resolveProjectPersonas(sessions, shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));
   const q = String(query || '').trim().toLowerCase();
   const filtered = sessions.filter((s) => matchesQuery(s, personaMap.get(s.address), q));
 
   const activeTarget = shared(TARGET_KEY);
-  const roomActive = isRoomAddress(activeTarget);
+  const targetRoomAddr = space ? makeRoomAddress(space.id, wsCwd) : '';
+  const roomActive = Boolean(isRoomAddress(activeTarget) && (!targetRoomAddr || activeTarget === targetRoomAddr));
   const workingCount = sessions.filter((s) => s.status === 'working').length;
   const blockedCount = sessions.filter((s) => s.status === 'blocked').length;
 
@@ -149,7 +155,7 @@ export const renderMembersPanel = (view, insp, t, query = '', _cx = null) => {
       .hover((st) => st.bg(t.hover).border_color(t.accent))
       .on_click((_e, nextCx) => {
         if (!space) return;
-        selectProjectRoom(view, space, nextCx, { setShared, run, TARGET_KEY, emitFeedPulse });
+        selectProjectRoom(view, space, nextCx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: wsCwd });
       })
       .child(uiIcon(roomActive ? 'check' : 'message', 12, roomActive ? t.accent : t.muted))
       .child(div().min_w(0).overflow_hidden().truncate().child(roomActive ? '채널 룸 활성 중' : '# 채널 룸 열기')));

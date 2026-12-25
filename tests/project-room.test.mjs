@@ -15,10 +15,14 @@ import {
   isRoomAddress,
   makeRoomAddress,
   makeRoomTarget,
+  parseRoomAddress,
   resolveRoomRecipients,
+  roomSentKey,
   roomSpaceIdFromAddress,
+  roomWorkspaceCwdFromAddress,
   splicePersonaMention,
 } from '../mods/chat-layout/lib/project-room.js';
+import { isBroadWorkspacePath } from '../mods/chat-layout/lib/room-scope.js';
 
 describe('project-room address & target helpers', () => {
   it('handles room:// constants and address helpers', () => {
@@ -96,6 +100,92 @@ describe('collectProjectSessions', () => {
     assert.equal(capped.length, MAX_ROOM_SESSIONS);
     assert.equal(capped[0].status, 'blocked');
     assert.equal(capped.some((s) => s.address === 'host-a/extra-11'), true);
+  });
+
+  it('strictly isolates same-machine spaces even when space.folder is swapped, broad, or terminals belong to another space', () => {
+    const spaceA = { id: 'host-a/sp-a', name: 'repo-alpha', folder: '/srv/work/repo-beta', machine: 'host-a', tabs: [{ id: 'host-a/tab-a', index: 1, active: true }] };
+    const spaceB = { id: 'host-a/sp-b', name: 'repo-beta', folder: '/srv/work/repo-alpha', machine: 'host-a', tabs: [{ id: 'host-a/tab-b', index: 1, active: true }] };
+    const spaceHome = { id: 'host-a/sp-home', name: 'home-ws', folder: '/home/devuser', machine: 'host-a', tabs: [{ id: 'host-a/tab-h', index: 1, active: true }] };
+    const spaceContainer = { id: 'host-a/sp-root', name: 'workspace', folder: '/Users/devuser/workspace', machine: 'host-a', tabs: [] };
+    const allSpaces = [spaceA, spaceB, spaceHome, spaceContainer];
+    const allPanes = [
+      { pane: 'p-a', tab: 'host-a/tab-a', terminal: 'host-a/t-a', cwd: '/srv/work/repo-alpha', status: 'working' },
+      { pane: 'p-b', tab: 'host-a/tab-b', terminal: 'host-a/t-b', cwd: '/srv/work/repo-beta', status: 'working' },
+      { pane: 'p-h', tab: 'host-a/tab-h', terminal: 'host-a/t-h', cwd: '/home/devuser', status: 'done' },
+    ];
+    const allAgents = [
+      { address: 'host-a/t-a', pane: 'p-a', space: 'host-a/sp-a', tab: 'host-a/tab-a', tab_index: 1, status: 'working', program: { name: 'agy', agent: true } },
+      { address: 'host-a/t-b', pane: 'p-b', space: 'host-a/sp-b', tab: 'host-a/tab-b', tab_index: 1, status: 'working', program: { name: 'agy', agent: true } },
+      { address: 'host-a/t-h', pane: 'p-h', space: 'host-a/sp-home', tab: 'host-a/tab-h', tab_index: 1, status: 'done', program: { name: 'agy', agent: true } },
+    ];
+    const liveTerminals = [
+      { address: 'host-a/t-a', state: 'live', cwd: '/srv/work/repo-alpha', where: 'repo-alpha / 1' },
+      { address: 'host-a/t-b', state: 'live', cwd: '/srv/work/repo-beta', where: 'repo-beta / 1' },
+      { address: 'host-a/t-b-child', state: 'live', parent: 'host-a/t-b', cwd: '/srv/work/repo-alpha', status: 'working', program: { name: 'codex', agent: true } },
+      { address: 'host-a/t-h', state: 'live', cwd: '/home/devuser', where: 'home-ws / 1' },
+      { address: 'host-a/t-home-child-proj', state: 'live', cwd: '/home/devuser/projects/other-repo', status: 'working', program: { name: 'codex', agent: true } },
+      { address: 'host-a/t-container-child', state: 'live', cwd: '/Users/devuser/workspace/sub-proj', status: 'working', program: { name: 'codex', agent: true } },
+      { address: 'host-a/t-alpha-headless', state: 'live', cwd: '/srv/work/repo-alpha/packages/web', status: 'done', program: { name: 'codex', agent: true } },
+      { address: 'host-a/t-beta-where', state: 'live', cwd: '/srv/work/repo-alpha', where: 'repo-beta / 2', status: 'working', program: { name: 'codex', agent: true } },
+    ];
+
+    const sessA = collectProjectSessions({ space: spaceA, allSpaces, allPanes, allAgents, liveTerminals });
+    assert.deepEqual(sessA.map((s) => s.address), ['host-a/t-a', 'host-a/t-alpha-headless']);
+
+    const sessB = collectProjectSessions({ space: spaceB, allSpaces, allPanes, allAgents, liveTerminals });
+    assert.deepEqual(sessB.map((s) => s.address), ['host-a/t-b', 'host-a/t-b-child', 'host-a/t-beta-where']);
+
+    const sessHome = collectProjectSessions({ space: spaceHome, allSpaces, allPanes, allAgents, liveTerminals });
+    assert.deepEqual(sessHome.map((s) => s.address), ['host-a/t-h']);
+
+    const sessContainer = collectProjectSessions({ space: spaceContainer, allSpaces, allPanes, allAgents, liveTerminals });
+    assert.deepEqual(sessContainer.map((s) => s.address), []);
+
+    assert.equal(isBroadWorkspacePath('/home/devuser'), true);
+    assert.equal(isBroadWorkspacePath('C:\\Users\\devuser'), true);
+    assert.equal(isBroadWorkspacePath('/Users/devuser/workspace'), true);
+    assert.equal(isBroadWorkspacePath('/Users/devuser/workspace/my-app'), false);
+  });
+
+  it('scopes multi-workspace single-space rooms via ::ws= address without cross-leaking members or sent keys', () => {
+    const space = {
+      id: 'host-a/sp-multi',
+      name: 'shared-space',
+      folder: '/srv/work',
+      machine: 'host-a',
+      tabs: [{ id: 'tb-1', index: 1, active: true }, { id: 'tb-2', index: 2, active: false }],
+    };
+    const allPanes = [
+      { pane: 'p-1', tab: 'tb-1', terminal: 'host-a/t1', cwd: '/srv/work/proj-a', status: 'working' },
+      { pane: 'p-2', tab: 'tb-2', terminal: 'host-a/t2', cwd: '/srv/work/proj-b', status: 'working' },
+    ];
+    const allAgents = [
+      { address: 'host-a/t1', pane: 'p-1', space: space.id, tab: 'tb-1', tab_index: 1, status: 'working', program: { name: 'agy', agent: true } },
+      { address: 'host-a/t2', pane: 'p-2', space: space.id, tab: 'tb-2', tab_index: 2, status: 'working', program: { name: 'agy', agent: true } },
+    ];
+    const liveTerminals = [
+      { address: 'host-a/t1', state: 'live', cwd: '/srv/work/proj-a', where: 'shared-space / 1' },
+      { address: 'host-a/t1-sub', state: 'live', parent: 'host-a/t1', cwd: '/srv/work/proj-a', status: 'done', program: { name: 'codex', agent: true } },
+      { address: 'host-a/t2', state: 'live', cwd: '/srv/work/proj-b', where: 'shared-space / 2' },
+      { address: 'host-a/t2-headless', state: 'live', cwd: '/srv/work/proj-b/api', where: 'shared-space / 3', status: 'done', program: { name: 'codex', agent: true } },
+    ];
+
+    const addrA = makeRoomAddress(space.id, '/srv/work/proj-a');
+    assert.deepEqual(parseRoomAddress(addrA), { spaceId: 'host-a/sp-multi', workspaceCwd: '/srv/work/proj-a' });
+    assert.equal(roomSpaceIdFromAddress(addrA), 'host-a/sp-multi');
+    assert.equal(roomWorkspaceCwdFromAddress(addrA), '/srv/work/proj-a');
+
+    const sessA = collectProjectSessions({ space, workspaceCwd: '/srv/work/proj-a', allPanes, allAgents, liveTerminals });
+    assert.deepEqual(sessA.map((s) => s.address), ['host-a/t1', 'host-a/t1-sub']);
+
+    const sessB = collectProjectSessions({ space, workspaceCwd: '/srv/work/proj-b', allPanes, allAgents, liveTerminals });
+    assert.deepEqual(sessB.map((s) => s.address), ['host-a/t2', 'host-a/t2-headless']);
+
+    const tgtA = makeRoomTarget(space, sessA, '/srv/work/proj-a');
+    const tgtB = makeRoomTarget(space, sessB, '/srv/work/proj-b');
+    assert.equal(tgtA.address, addrA);
+    assert.notEqual(roomSentKey(tgtA), roomSentKey(tgtB));
+    assert.equal(roomSentKey(makeRoomTarget(space, sessA)), space.id);
   });
 });
 

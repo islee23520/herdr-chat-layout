@@ -13,7 +13,7 @@ import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { extractDoriMediaArtifacts } from './dori-threads.js';
 import { baseName } from './format.js';
 import { IMG_EXT_RE, normalizeFilePath } from './media.js';
-import { collectProjectSessions, isRoomAddress, makeRoomTarget, roomSpaceIdFromAddress } from './project-room.js';
+import { collectProjectSessions, isRoomAddress, makeRoomTarget, parseRoomAddress } from './project-room.js';
 import { sameArtifactBundle, sameInspectorBundle } from './perf-memo.js';
 import { needsPanelRefresh, startWorkspaceWatcher } from './workspace-sync.js';
 import { detectProvider, probeProvider } from '../providers/index.js';
@@ -25,8 +25,9 @@ export const getFocusedSessionTarget = () => {
   if (!terminalMode && isDoriAddress(savedAddr) && doriInfo?.detected) return makeDoriTarget(doriInfo);
   const allSpaces = spaces(), allP = panes(), allA = agents(), live = terminals().filter((tm) => tm.state === 'live');
   if (!terminalMode && isRoomAddress(savedAddr)) {
-    const sp = allSpaces.find((s) => s.id === roomSpaceIdFromAddress(savedAddr)) || allSpaces.find((s) => s.active);
-    if (sp) return makeRoomTarget(sp, collectProjectSessions({ space: sp, allPanes: allP, allAgents: allA, liveTerminals: live, doriHcData: shared(DORI_FEED_KEY)?.hc || null }));
+    const { spaceId, workspaceCwd } = parseRoomAddress(savedAddr);
+    const sp = allSpaces.find((s) => s.id === spaceId) || allSpaces.find((s) => s.active);
+    if (sp) return makeRoomTarget(sp, collectProjectSessions({ space: sp, workspaceCwd, allSpaces, allPanes: allP, allAgents: allA, liveTerminals: live, doriHcData: shared(DORI_FEED_KEY)?.hc || null, doriInfo }), workspaceCwd);
   }
   const channel = allSpaces.find((s) => s.active);
   const { allItems } = buildChannelItems(channel, allP, allA, live);

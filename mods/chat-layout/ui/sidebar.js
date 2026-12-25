@@ -6,6 +6,7 @@ import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, SIDEBAR_STATE_KEY, describeAgent, isR
 import { openHcSessionInChat } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText, formatDoriHcStatusMeta } from '../lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
+import { collectDoriManagedAddresses } from '../lib/dori-visibility.js';
 import { clearDrag } from '../lib/drag-reorder.js';
 import { clearSplitDrag } from '../lib/split-layout.js';
 import { alpha, semanticTokens } from '../lib/format.js';
@@ -58,14 +59,16 @@ export const renderSidebar = (ctx) => {
   const { view, t, channel, allAgents, allPanes, paneMap, liveTerminals, activeTarget } = ctx;
   initSidebarControls(view, null);
   const sem = semanticTokens(t);
-  const chatAgents = allAgents.filter(isRealAgent);
+  const dori = shared(DORI_INFO_KEY);
+  const doriHcData = shared(DORI_FEED_KEY)?.hc || null;
+  const hiddenDoriAddrs = collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals });
+  const chatAgents = allAgents.filter((a) => isRealAgent(a) && !hiddenDoriAddrs.has(a.address));
   setAgentOrder(chatAgents.map((a) => a.address));
   const hasDef = Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length);
-  const dori = shared(DORI_INFO_KEY);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
   const doriHc = doriTarget
-    ? buildDoriHcSessionsState({ hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals, doriMachine: doriTarget.machine || null })
+    ? buildDoriHcSessionsState({ hcData: doriHcData, liveTerminals, doriMachine: doriTarget.machine || null })
     : null;
   const doriHcText = doriHc ? formatDoriHcPillText(doriHc.counts) : '';
   const doriHcColor = doriHc?.counts?.blockedCount > 0 ? sem.blocked : (doriHc?.counts?.workingCount > 0 ? sem.working : t.accent);
@@ -79,6 +82,7 @@ export const renderSidebar = (ctx) => {
     allPanes,
     allAgents,
     liveTerminals,
+    hiddenAddrs: hiddenDoriAddrs,
   });
   const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
   const workingCount = chatAgents.filter((a) => a.status === 'working').length;

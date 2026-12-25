@@ -61,7 +61,16 @@ const DETECT_PY = [
   ' for ap in sorted(glob.glob(os.path.join(h,pat),recursive=True)):',
   '  if os.path.isfile(ap) and "node_modules" not in ap and os.path.splitext(ap)[1].lower() in exts: avatar_path=ap; break',
   ' if avatar_path: break',
-  'sys.stdout.write(json.dumps({"ok":True,"label":label or "Dori","inbox":in_f,"outbox":"~/.dori/state/gemini-mcp-outbox.jsonl","avatarUrl":avatar_url,"avatarPath":avatar_path},ensure_ascii=False))',
+  'roles,roles_mt,rp=[],0,os.path.join(h,"roles.json")',
+  'if os.path.isfile(rp):',
+  ' try:',
+  '  roles_mt,rd=int(round(os.path.getmtime(rp)*1000)),json.load(open(rp,encoding="utf-8",errors="replace"))',
+  '  if isinstance(rd,dict):',
+  '   for rk,rv in rd.items():',
+  '    ref=(str(rv.get("ref") or rv.get("id") or rv.get("address") or "") if isinstance(rv,dict) else str(rv or "")).strip()',
+  '    if ref: roles.append({"role":str(rk).strip(),"ref":ref,"rawId":ref.split(":",1)[1].strip() if ":" in ref else ref,"createdMs":(rv.get("createdMs") or rv.get("created_ms") or 0) if isinstance(rv,dict) else 0})',
+  ' except Exception: pass',
+  'sys.stdout.write(json.dumps({"ok":True,"label":label or "Dori","inbox":in_f,"outbox":"~/.dori/state/gemini-mcp-outbox.jsonl","avatarUrl":avatar_url,"avatarPath":avatar_path,"managedRoles":roles,"rolesMtimeMs":roles_mt},ensure_ascii=False))',
 ].join('\n');
 
 const FETCH_PY = [
@@ -111,7 +120,7 @@ const parseDetectOutput = (stdout) => {
   if (s === 'YES') return { ok: true, label: 'Dori', avatarUrl: '', avatarPath: '' };
   try {
     const obj = JSON.parse(s);
-    if (obj?.ok) return { ok: true, label: String(obj.label || 'Dori').trim() || 'Dori', inbox: String(obj.inbox || '').trim(), outbox: String(obj.outbox || '').trim(), avatarUrl: String(obj.avatarUrl || '').trim(), avatarPath: String(obj.avatarPath || '').trim() };
+    if (obj?.ok) return { ok: true, label: String(obj.label || 'Dori').trim() || 'Dori', inbox: String(obj.inbox || '').trim(), outbox: String(obj.outbox || '').trim(), avatarUrl: String(obj.avatarUrl || '').trim(), avatarPath: String(obj.avatarPath || '').trim(), managedRoles: Array.isArray(obj.managedRoles) ? obj.managedRoles : [], rolesMtimeMs: Number(obj.rolesMtimeMs || 0) };
   } catch (err) { if (!(err instanceof SyntaxError)) return null; }
   return null;
 };
@@ -156,17 +165,8 @@ export const discoverDoriHost = async ({ machinesList, depsAddrList, appHome, re
   }));
   const found = hits.find(Boolean);
   if (!found) return { detected: false };
-  const info = {
-    detected: true,
-    machine: found.machine,
-    label: found.meta.label || 'Dori',
-    inbox: found.meta.inbox || DEFAULT_INBOX,
-    outbox: found.meta.outbox || DEFAULT_OUTBOX,
-    avatarUrl: found.meta.avatarUrl || '',
-    avatarPath: found.meta.avatarPath || '',
-    avatarRel: '',
-    waiting: false,
-  };
+  const m = found.meta;
+  const info = { detected: true, machine: found.machine, label: m.label || 'Dori', inbox: m.inbox || DEFAULT_INBOX, outbox: m.outbox || DEFAULT_OUTBOX, avatarUrl: m.avatarUrl || '', avatarPath: m.avatarPath || '', managedRoles: Array.isArray(m.managedRoles) ? m.managedRoles : [], rolesMtimeMs: Number(m.rolesMtimeMs || 0), avatarRel: '', waiting: false };
   info.avatarRel = await cacheDoriAvatar(info, { exec, appHome }).catch(() => '');
   return info;
 };
@@ -218,13 +218,8 @@ export const runInitDori = (cx, deps, view = null) => {
   cx.spawn(async (cx) => {
     try {
       const info = await discoverDoriHost(deps).catch(() => ({ detected: false }));
-      if (info?.detected || !deps.shared?.(DORI_INFO_KEY)?.detected) {
-        deps.setShared(DORI_INFO_KEY, info);
-        cx.notify();
-      }
-    } finally {
-      if (view) view.doriProbing = false;
-    }
+      if (info?.detected || !deps.shared?.(DORI_INFO_KEY)?.detected) { deps.setShared(DORI_INFO_KEY, info); cx.notify(); }
+    } finally { if (view) view.doriProbing = false; }
   });
 };
 

@@ -225,7 +225,7 @@ export const groupSessionsByProject = ({ machineGroups = [], archivedSet = new S
     return s;
   };
   for (const item of items) {
-    const folderKey = item.folder ? `workspace:${normFold(item.folder)}` : '';
+    const folderKey = item.folder ? `workspace:${item.machine ? `${item.machine}/` : ''}${normFold(item.folder)}` : '';
     const archived = archivedSet.has(item.key) || archivedSet.has(item.spaceKey) || Boolean(folderKey && archivedSet.has(folderKey));
     // Blocked work stays visible even when archived: someone is waiting on an answer.
     if (archived && !item.blockedCount) { archivedItems.push(item); continue; }

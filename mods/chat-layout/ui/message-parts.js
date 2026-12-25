@@ -1,7 +1,9 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify } from 'herdr';
-import { sendLiveKey } from '../lib/answer-dispatch.js';
+import { hc, notify, setShared } from 'herdr';
+import { sendLiveKey, submitArtifactReview } from '../lib/answer-dispatch.js';
+import { mergeTurnArtifacts } from '../lib/artifact-review.js';
+import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
 import { resolveLiveActivityMemo, toggleBoundedMap, toggleMsgExpanded } from '../lib/feed-window.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
@@ -113,19 +115,29 @@ export const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTu
     ));
 };
 
-export const renderArtStrip = (view, text, idx, targetMachine, t) => {
-  const links = memoExtractArtifactLinks(text, targetMachine, extractArtifactLinks)
+export const renderArtStrip = (view, text, idx, targetMachine, t, extraArtifacts = null, sessionAddr = '') => {
+  const links = mergeTurnArtifacts(extraArtifacts, memoExtractArtifactLinks(text, targetMachine, extractArtifactLinks), sessionAddr, targetMachine)
     .filter((a) => !canPreview() || targetMachine || !/^[a-z]:[\\/].*\.md$/i.test(a.path));
   if (!links.length) return null;
   const sem = semanticTokens(t);
   return h_flex().w_full().min_w(0).flex_wrap().gap(6).mt(4).children(links.map((a, ai) => {
-    const cpId = `turn-art-cp-${idx}-${ai}`;
-    const copied = view.copiedId === cpId;
+    const cpId = `turn-art-cp-${idx}-${ai}`, copied = view.copiedId === cpId, reqFb = Boolean(a.requestFeedback && a.session);
     return h_flex().id(`turn-art-${idx}-${ai}`).max_w_full().min_w(0).px(7).py(3).gap(5).items_center().rounded(6).cursor_pointer()
-      .bg(t.raised).border(1).border_color(t.border).hover((s) => s.border_color(t.accent).bg(t.hover))
-      .on_click(() => view.openArtifactViewer(a))
-      .child(uiIcon('file-text', 11, t.muted))
-      .child(div().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(a.name))
+      .bg(reqFb ? alpha(t.accent, 0.12) : t.raised).border(1).border_color(reqFb ? alpha(t.accent, 0.55) : t.border)
+      .hover((s) => s.border_color(t.accent).bg(t.hover)).on_click(() => view.openArtifactViewer(a))
+      .child(uiIcon('file-text', 11, reqFb ? t.accent : t.muted))
+      .child(div().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(a.name))
+      .when(reqFb, (e) => e
+        .child(h_flex().id(`turn-art-app-${idx}-${ai}`).h(20).px(6).gap(3).rounded(4).flex_shrink(0).items_center()
+          .bg(alpha(t.accent, 0.22)).border(1).border_color(t.accent).text_size(9.5).font_semibold().text_color(t.accent)
+          .hover((s) => s.bg(alpha(t.accent, 0.34)))
+          .on_click((_e, cx) => { cx.stop_propagation(); submitArtifactReview(a.session, a.name, 'approve', view, cx, { hc, notify, setShared, insertKey: COMPOSER_INSERT_KEY, artPath: a.path, checkScreenMenu: true }); })
+          .child(uiIcon('check', 9.5, t.accent)).child('승인'))
+        .child(h_flex().id(`turn-art-rev-${idx}-${ai}`).h(20).px(6).gap(3).rounded(4).flex_shrink(0).items_center()
+          .bg(t.raised).border(1).border_color(t.border).text_size(9.5).font_medium().text_color(t.muted)
+          .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
+          .on_click((_e, cx) => { cx.stop_propagation(); view.openArtifactViewer({ ...a, openReview: true }); })
+          .child(uiIcon('pencil', 9.5, t.muted)).child('리뷰')))
       .child(h_flex().id(cpId).flex_shrink(0).px(4).py(2).rounded(4).items_center().justify_center()
         .hover((s) => s.bg(t.selected))
         .on_click((_e, cx) => { cx.stop_propagation(); copyArtifactAddress(view, cpId, a.path, cx, notify); })

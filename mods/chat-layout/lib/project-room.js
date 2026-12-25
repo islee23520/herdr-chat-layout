@@ -1,16 +1,17 @@
 import { buildChannelItems, describeSubTerminal } from './channels.js';
+import { classifySpaceVisibility, collectDoriManagedAddresses } from './dori-visibility.js';
 import { bareAddr, shortPath } from './format.js';
+import {
+  ROOM_PREFIX, collectForeignAddresses, filterSpaceItemsByWorkspace, isRoomAddress, makeRoomAddress, parseRoomAddress,
+  resolveEffectiveSpaceRoots, roomSentKey, roomSpaceIdFromAddress, roomWorkspaceCwdFromAddress, shouldIncludeHeadlessTerminal,
+} from './room-scope.js';
 import { normWorkspacePath } from './sidebar-groups.js';
 import { isSentEntryReflected } from './transcript.js';
 
-export const ROOM_PREFIX = 'room://';
+export { ROOM_PREFIX, isRoomAddress, makeRoomAddress, parseRoomAddress, roomSentKey, roomSpaceIdFromAddress, roomWorkspaceCwdFromAddress };
 export const ROOM_WINDOW_INIT = 40;
 export const ROOM_WINDOW_STEP = 30;
 export const MAX_ROOM_SESSIONS = 10;
-
-export const isRoomAddress = (addr) => typeof addr === 'string' && addr.startsWith(ROOM_PREFIX);
-export const roomSpaceIdFromAddress = (addr) => (isRoomAddress(addr) ? addr.slice(ROOM_PREFIX.length) : '');
-export const makeRoomAddress = (spaceId) => `${ROOM_PREFIX}${String(spaceId || '')}`;
 
 const isLive = (s) => Boolean(s && s.isLive !== false && s.state !== 'dead' && s.state !== 'exited' && s.status !== 'dead' && s.status !== 'exited');
 const mapGet = (m, k) => (m && typeof m.get === 'function' ? m.get(k) : m?.[k]);
@@ -19,22 +20,22 @@ const normKey = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 120)
 const stripContextPrefix = (s) => String(s || '').replace(/^\[To: [^\r\n]+\]\r?\n/, '');
 const stripMentionTokens = (s) => String(s || '').replace(/(^|[\s(\[{<,:;"'`]|[^\x00-\x7F])@[A-Za-z0-9가-힣._-]+/g, '$1').replace(/\s+/g, ' ').trim();
 
-export const makeRoomTarget = (space, sessions = []) => {
+export const makeRoomTarget = (space, sessions = [], workspaceCwd = '', workspaceLabel = '') => {
   const list = Array.isArray(sessions) ? sessions : [];
   const workingCount = list.filter((s) => s?.status === 'working').length;
   const blockedCount = list.filter((s) => s?.status === 'blocked').length;
   const aggStatus = (blockedCount > 0 || space?.status === 'blocked') ? 'blocked'
     : (workingCount > 0 ? 'working' : (list.some((s) => s?.status === 'done' || s?.isAgent) ? 'done' : 'idle'));
-  const cwd = space?.folder || list[0]?.cwd || null;
+  const wsCwd = normWorkspacePath(workspaceCwd);
+  const cwd = wsCwd || space?.folder || list[0]?.cwd || null;
+  const label = String(workspaceLabel || (wsCwd ? shortPath(wsCwd) : '') || space?.name || 'project');
   return {
-    address: makeRoomAddress(space?.id), isRoom: true, isDori: false, isAgent: true, isSubAgent: false,
-    spaceId: space?.id || '', spaceName: space?.name || '', name: `# ${space?.name || 'project'}`, tabLabel: '채널 룸',
+    address: makeRoomAddress(space?.id, wsCwd), isRoom: true, isDori: false, isAgent: true, isSubAgent: false,
+    spaceId: space?.id || '', spaceName: space?.name || '', workspaceCwd: wsCwd, name: `# ${label}`, tabLabel: '채널 룸',
     machine: space?.machine || null, cwd, folder: shortPath(cwd || ''), status: aggStatus,
     memberCount: list.length, workingCount, blockedCount, liveCount: list.filter(isLive).length, program: null,
   };
 };
-
-const isSubpathOrSame = (child, parent) => Boolean(child && parent && parent !== '/' && parent !== '~' && (child === parent || child.startsWith(parent.endsWith('/') ? parent : `${parent}/`)));
 
 const attachLane = (session, lanes) => {
   if (Array.isArray(lanes) && lanes.length && session?.address) {
@@ -45,19 +46,21 @@ const attachLane = (session, lanes) => {
   return session;
 };
 
-export const collectProjectSessions = ({ space, allPanes = [], allAgents = [], liveTerminals = [], doriHcData = null } = {}) => {
+export const collectProjectSessions = ({ space, workspaceCwd = '', allSpaces = [], allPanes = [], allAgents = [], liveTerminals = [], doriHcData = null, doriInfo = null, hiddenAddrs = null } = {}) => {
   if (!space) return [];
-  const { tabItems, subItems } = buildChannelItems(space, allPanes, allAgents, liveTerminals);
-  const ranked = [], seen = new Set();
-  const push = (it, rank) => { if (it?.address && !seen.has(it.address)) { seen.add(it.address); ranked.push({ item: attachLane(it, doriHcData?.lanes), rank }); } };
+  const hidden = hiddenAddrs || collectDoriManagedAddresses({ doriInfo, hcData: doriHcData, liveTerminals });
+  const rawItems = buildChannelItems(space, allPanes, allAgents, liveTerminals);
+  const vis = classifySpaceVisibility({ tabItems: rawItems.tabItems, subItems: rawItems.subItems, hiddenAddrs: hidden });
+  const { tabItems, subItems } = filterSpaceItemsByWorkspace(vis.tabItems, vis.subItems, space, workspaceCwd);
+  const ranked = [], seen = new Set(), spaceMach = space.machine ?? null;
+  const push = (it, rank) => { if (it?.address && !seen.has(it.address) && !hidden.has(it.address)) { seen.add(it.address); ranked.push({ item: attachLane(it, doriHcData?.lanes), rank }); } };
   for (const it of tabItems) push(it, 0);
   for (const it of subItems) push(it, 1);
-  const spaceCwd = normWorkspacePath(space.folder), spaceMach = space.machine ?? null;
+  const foreign = collectForeignAddresses({ space, allPanes, allAgents, liveTerminals });
+  const { roots, exactRoot } = resolveEffectiveSpaceRoots({ space, tabItems, workspaceCwd });
   for (const tm of Array.isArray(liveTerminals) ? liveTerminals : []) {
-    if (tm?.state !== 'live' || !tm?.address || seen.has(tm.address) || addrMach(tm.address) !== spaceMach) continue;
-    const cwdMatch = isSubpathOrSame(normWorkspacePath(tm.foreground?.cwd || tm.cwd), spaceCwd);
-    const whereMatch = Boolean(space.name && typeof tm.where === 'string' && tm.where.startsWith(`${space.name} /`));
-    if (cwdMatch || whereMatch) push({ ...describeSubTerminal(tm, null), spaceId: space.id, spaceName: space.name || '', isHeadless: true }, 2);
+    if (tm?.state !== 'live' || !tm?.address || seen.has(tm.address) || foreign.has(tm.address) || hidden.has(tm.address) || addrMach(tm.address) !== spaceMach) continue;
+    if (shouldIncludeHeadlessTerminal({ tm, space, roots, exactRoot, workspaceCwd, allSpaces, spaceMach })) push({ ...describeSubTerminal(tm, null), spaceId: space.id, spaceName: space.name || '', isHeadless: true }, 2);
   }
   const tier = (e) => (e.item.status === 'blocked' ? 0 : e.item.status === 'working' ? 1 : 2) * 10 + e.rank;
   return ranked.sort((a, b) => tier(a) - tier(b)).slice(0, MAX_ROOM_SESSIONS).map((x) => x.item);
@@ -145,14 +148,17 @@ export const buildProjectRoomFeed = ({
       lastTs = sortTs;
       const cls = role === 'user' ? { kind: 'chat', badgeLabel: '', title: '', tone: 'user' } : classifyRoomMessage({ turn, session, pendingPrompt });
       if (key) seenKeys.add(key);
-      const entry = { id: `${addr || 'room'}:${seq}`, address: addr, role, senderKey: role === 'user' ? 'user' : (persona?.id || addr || 'agent'), persona, session, text, recipients: role === 'user' && addr ? [addr] : [], at: turn?.at || '', model: turn?.model || '', images: Array.isArray(turn?.images) ? turn.images : [], work: Array.isArray(turn?.work) ? turn.work : [], tools: Array.isArray(turn?.tools) ? turn.tools : [], tsMs, sortTs, orderSeq: seq++, ...cls, compact: false };
+      const entry = { id: `${addr || 'room'}:${seq}`, address: addr, role, senderKey: role === 'user' ? 'user' : (persona?.id || addr || 'agent'), persona, session, text, recipients: role === 'user' && addr ? [addr] : [], at: turn?.at || '', model: turn?.model || '', images: Array.isArray(turn?.images) ? turn.images : [], artifacts: Array.isArray(turn?.artifacts) ? turn.artifacts : [], artifact: pendingPrompt?.artifact || null, pendingPrompt: pendingPrompt || null, work: Array.isArray(turn?.work) ? turn.work : [], tools: Array.isArray(turn?.tools) ? turn.tools : [], tsMs, sortTs, orderSeq: seq++, ...cls, compact: false };
       if (role === 'user' && key) echoedUsers.set(key, entry);
       all.push(entry);
     };
     for (const tn of rawTurns) pushTurn(tn);
     const extras = [...(session?.hcLaneReports || []).map((e) => toLaneTurn(e, undefined, 'report')), ...(session?.hcLaneCheckpoints || []).map((e) => toLaneTurn(e, 'checkpoint', undefined)), ...(session?.hcClaimEvidence || []).map((e) => toLaneTurn(e, undefined, 'claim'))].filter(Boolean);
     for (let i = Math.max(0, extras.length - 8), added = 0; i < extras.length && added < 4; i += 1) { const k = normKey(extras[i].text); if (k && !seenKeys.has(k)) { added += 1; pushTurn(extras[i]); } }
-    if (nat?.pendingPrompt && !all.some((it) => it.address === addr && it.kind === 'approval')) pushTurn({ role: 'agent', kind: 'approval', text: String(nat.pendingPrompt.text || nat.pendingPrompt.body || nat.pendingPrompt.title || '승인 대기') }, nat.pendingPrompt);
+    if (nat?.pendingPrompt && !all.some((it) => it.address === addr && it.kind === 'approval')) {
+      const pp = nat.pendingPrompt, pTxt = String(pp.text || pp.body || pp.artifact?.summary || pp.artifact?.name || pp.title || '승인 대기');
+      pushTurn({ role: 'agent', kind: 'approval', text: pTxt, artifacts: pp.artifact?.path ? [pp.artifact] : [] }, pp);
+    }
     if (session?.status === 'working' && nat?.activeTodoPreview) {
       const p = nat.activeTodoPreview, step = typeof p === 'string' ? p : String(p.step || p.title || p.text || ''), text = typeof p === 'string' ? p : String(p.text || p.step || p.title || '');
       if (text) pushTurn({ role: 'agent', kind: 'progress', step, text });

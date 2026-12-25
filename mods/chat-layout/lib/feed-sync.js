@@ -1,6 +1,8 @@
 import { checking, openOverlay, run, setShared, shared } from 'herdr';
+import { isRealReviewSession } from './artifact-review.js';
 import { publishSessionArtifacts } from './artifact-sync.js';
 import { ARTIFACT_KEY, COMPOSER_INSERT_KEY, DORI_ACTION_KEY, DORI_FEED_KEY, REFRESH_PULSE_KEY, SIDEBAR_PANEL_KEY, shouldTriggerTargetSync } from './channels.js';
+import { DORI_INFO_KEY } from './dori-state.js';
 import { applyPendingDoriAction } from './dori-threads.js';
 import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear, updateActiveDraft } from './draft-sync.js';
 import { baseName } from './format.js';
@@ -23,8 +25,14 @@ export const initChatViewDefaults = (view, propsObj, ScrollHandle) => Object.ass
   fileManualOpen: false, fileSel: 0, fileTop: 0, fileDismissedAt: null, copiedId: null, activeSel: null, voiceState: 'idle', voiceBackend: null,
 });
 
-export const resolveRoomViewContext = ({ channel, activeTarget, allPanes, allAgents, liveTerminals }) => {
-  const roomSessions = channel ? collectProjectSessions({ space: channel, allPanes, allAgents, liveTerminals, doriHcData: shared(DORI_FEED_KEY)?.hc || null }) : [];
+export const resolveRoomViewContext = ({ channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals }) => {
+  const roomSpace = (activeTarget?.isRoom && activeTarget.spaceId && Array.isArray(allSpaces)
+    ? allSpaces.find((s) => s.id === activeTarget.spaceId)
+    : null) || channel;
+  const workspaceCwd = activeTarget?.isRoom ? (activeTarget.workspaceCwd || '') : '';
+  const roomSessions = roomSpace
+    ? collectProjectSessions({ space: roomSpace, workspaceCwd, allSpaces, allPanes, allAgents, liveTerminals, doriHcData: shared(DORI_FEED_KEY)?.hc || null, doriInfo: shared(DORI_INFO_KEY) })
+    : [];
   const personaStore = shared(PERSONAS_KEY), dutyMap = shared(SESSION_DUTIES_KEY);
   const roomPersonas = resolveProjectPersonas(roomSessions, personaStore, dutyMap);
   const activePersona = activeTarget?.address && !activeTarget.isDori && !activeTarget.isRoom
@@ -58,7 +66,7 @@ export const releaseChatViewResources = (view, releaseExtra = null) => {
   releaseExtra?.(view);
   const seen = new Set([
     view.ta, view.scroll, view.artifactScroll, view.artifactListScroll, view.sidebarScroll, view.sideScroll,
-    view.slashFilterInput, view.launcherFolderInput, view.artifactSearchInput, view.answerInput,
+    view.slashFilterInput, view.launcherFolderInput, view.artifactSearchInput, view.artifactReviewInput, view.answerInput,
     view.keyEditInput, view.doriHcReplyInput,
   ]);
   view._searchInputs?.forEach?.((inp) => seen.add(inp));
@@ -76,7 +84,8 @@ export const openSessionImageViewer = (entry, ref, currentAddr, openImageModalFn
 
 export const openSessionArtifactViewer = (art, currentAddr) => {
   if (!art?.path) return;
-  setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session: currentAddr || '', machine: art.machine || null, pinned: true });
+  const session = isRealReviewSession(art.session) ? art.session : (isRealReviewSession(currentAddr) ? currentAddr : '');
+  setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session, machine: art.machine || null, openReview: Boolean(art.openReview), pinned: true });
   setShared(SIDEBAR_PANEL_KEY, 'artifacts');
   run('layout.show', { id: 'artifact-pane' });
 };
@@ -84,7 +93,7 @@ export const openSessionArtifactViewer = (art, currentAddr) => {
 export const openSessionArtifactModal = (art) => {
   if (!art?.path) return;
   run('layout.hide', { id: 'artifact-pane' });
-  openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 });
+  openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session: art.session || '', machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 });
 };
 
 export const toggleReportsFilter = (view, activeTarget) => {
@@ -127,6 +136,11 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
   }
   if (d.switched) {
     switchViewDraftState(view, prevAddr, activeTarget.address, { setShared, shared });
+    view.roomFilterPersonaAddr = '';
+    view.roomDefaultTargetAddr = '';
+    view.roomReplyTarget = null;
+    view.roomNeedRecipientHint = false;
+    view._roomFeedMemo = null;
     const sv = shared(SUB_VIEW_KEY);
     if (sv?.filterSubId) setShared(SUB_VIEW_KEY, { ...sv, filterSubId: '', targetAddr: activeTarget.address });
   }

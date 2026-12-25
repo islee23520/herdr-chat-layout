@@ -87,10 +87,18 @@ export const buildFeedSplitProps = (view, paneId, activeTarget, deps) => {
 export const closeCurrentFeedSplit = (paneId, cx, { layout, run, shared, setShared }) => {
   const id = paneId || PRIMARY_FEED_ID;
   const tree = layout();
+  const before = listFeedBlockIds(tree);
   const nextTree = closeFeedSplitNode(tree, id);
   if (!nextTree) return false;
-  removePaneTarget(id, { shared, setShared });
   const remaining = listFeedBlockIds(nextTree);
+  if (before.length === 2 && id === PRIMARY_FEED_ID) {
+    const survivorId = before.find((x) => x !== id);
+    const survivorAddr = survivorId ? getPaneTarget(survivorId, { shared }) : null;
+    if (survivorAddr) setPaneTarget(PRIMARY_FEED_ID, survivorAddr, { shared, setShared });
+    else removePaneTarget(PRIMARY_FEED_ID, { shared, setShared });
+  } else {
+    removePaneTarget(id, { shared, setShared });
+  }
   prunePaneTargets(remaining, { shared, setShared });
   const nextActive = remaining[0] || PRIMARY_FEED_ID;
   setShared(SPLIT_ACTIVE_PANE_KEY, nextActive);

@@ -1,8 +1,9 @@
 import { agents, focused, panes, run, setShared, shared, spaces, terminals } from 'herdr';
 import {
-  TARGET_KEY, buildChannelItems, describeAgent, filterNavigableAgents, resolveTargetItem,
+  DORI_FEED_KEY, TARGET_KEY, buildChannelItems, describeAgent, filterNavigableAgents, resolveTargetItem,
 } from './channels.js';
 import { DORI_INFO_KEY, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
+import { collectDoriManagedAddresses } from './dori-visibility.js';
 import { isRoomAddress, roomSpaceIdFromAddress } from './project-room.js';
 
 export const activeSpace = () => spaces().find((s) => s.active);
@@ -10,8 +11,9 @@ export const activeSpace = () => spaces().find((s) => s.active);
 export const stepAgentTarget = (view, cx, delta, applyTargetView, getCurrentTarget) => {
   const allP = panes(), live = terminals().filter((tm) => tm.state === 'live');
   const paneMap = new Map(allP.map((p) => [p.pane, p]));
-  const agentItems = filterNavigableAgents(agents(), allP, live).map((a) => describeAgent(a, paneMap));
   const doriInfo = shared(DORI_INFO_KEY);
+  const hidden = collectDoriManagedAddresses({ doriInfo, hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals: live });
+  const agentItems = filterNavigableAgents(agents(), allP, live).filter((a) => !hidden.has(a.address)).map((a) => describeAgent(a, paneMap));
   const doriTarget = doriInfo?.detected ? makeDoriTarget(doriInfo) : null;
   const item = pickNextAgentTarget(agentItems, doriTarget, getCurrentTarget()?.address, delta);
   if (!item) return;

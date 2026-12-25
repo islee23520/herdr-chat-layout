@@ -129,18 +129,27 @@ export const startWorkspaceWatcher = (view, cx, deps = {}) => {
   return w;
 };
 
-export const worktreeArchiveKey = (wt) => `workspace:${normPath(wt?.path)}`;
+export const worktreeArchiveKey = (wt, machine = null) =>
+  `workspace:${machine ? `${machine}/` : ''}${normPath(wt?.path)}`;
 
-export const isWorktreeArchived = (state, wt) =>
-  Boolean(Array.isArray(state?.archived) && state.archived.some((e) => e?.key === worktreeArchiveKey(wt)));
+const worktreeSpaceKey = (live, machine = null) =>
+  (live?.spaceId ? `space:${machine ? `${machine}/` : ''}${live.spaceId}` : '');
 
-export const toggleWorktreeArchive = (wt, { shared, setShared }) => {
+export const isWorktreeArchived = (state, wt, machine = null, live = null) => {
+  const list = Array.isArray(state?.archived) ? state.archived : [];
+  const key = worktreeArchiveKey(wt, machine);
+  const spKey = worktreeSpaceKey(live, machine);
+  return list.some((e) => e?.key === key || (spKey && e?.key === spKey));
+};
+
+export const toggleWorktreeArchive = (wt, { shared, setShared, machine = null, live = null }) => {
   const prev = shared(SIDEBAR_STATE_KEY) || {};
   const list = Array.isArray(prev.archived) ? prev.archived : [];
-  const key = worktreeArchiveKey(wt);
+  const key = worktreeArchiveKey(wt, machine);
+  const spKey = worktreeSpaceKey(live, machine);
   const label = wt.branch || normPath(wt.path).split('/').pop() || wt.path;
-  const archived = isWorktreeArchived(prev, wt)
-    ? list.filter((e) => e?.key !== key)
+  const archived = isWorktreeArchived(prev, wt, machine, live)
+    ? list.filter((e) => e?.key !== key && (!spKey || e?.key !== spKey))
     : [...list, { kind: 'workspace', id: wt.path, key, label }];
   const next = { ...prev, archived };
   setShared(SIDEBAR_STATE_KEY, next);
