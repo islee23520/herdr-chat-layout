@@ -198,3 +198,24 @@ All shortcuts can also be customized live from the top-bar **`Keys`** button.
 - Adapted from [`herdrdev/herdr-layout-examples`](https://github.com/herdrdev/herdr-layout-examples) (`chat` example, Apache-2.0).
 - Work-block grouping, sticky scroll-follow, and transcript parsing patterns inspired by [`ovis-sh/ovis`](https://github.com/ovis-sh/ovis) (MIT License).
 - `themes/tokyo-night.json` uses the Tokyo Night color palette (MIT License, Enkia).
+
+## Session history
+
+Open **세션 기록** in the chat sidebar or run `herdr-app do chat-layout.history`.
+The chat layout tracks up to 100 local Claude Code and Codex terminals observed while
+the layout is running. It samples every two seconds, so a short-lived terminal can be missed.
+Herdr's persisted shared mod storage contains terminal metadata (including names, folders,
+timestamps and known conversation IDs), never the original command line or message text.
+Other installed mods can read shared storage.
+
+- **열기** focuses a running agent. A missing terminal is distinct from a confirmed exit.
+  Exit reasons and codes are shown when HC still has them.
+- **이어가기** opens a new, kept HC terminal with the conversation ID. It does not replay
+  the old task, shell command or permission flags. The provider may ask for confirmation.
+- **대화 찾기** lists up to 30 recent matching conversations by original folder and ID
+  when the terminal did not expose an ID. Check the timestamp and ID before selecting.
+- **폴더 변경** selects an existing replacement working directory. This does not recreate
+  deleted files or uncommitted work. The provider's local transcript must still exist.
+
+Resume and lookup require Python 3 and a native provider executable on PATH (the Windows
+Claude npm native binary is also detected). Remote machines are excluded.

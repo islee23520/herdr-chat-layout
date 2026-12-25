@@ -1,3 +1,4 @@
+import { openHistory, renderHistory, watchHistory } from './ui/history.js';
 import { openPreview } from './ui/preview.js';
 import * as fs from 'fs/promises';
 import { View, div } from 'gpui-kit';
@@ -153,14 +154,14 @@ export default class Chat extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const cmd = await nextCommand(); if (!cmd) break;
-        const nav = { 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx), 'move-to': () => this.openMoveTo(cx), 'open-git': () => { setShared(SIDEBAR_PANEL_KEY, 'git'); run('layout.show', { id: 'artifact-pane' }); }, 'open-dag': () => { setShared(SIDEBAR_PANEL_KEY, 'dag'); run('layout.show', { id: 'artifact-pane' }); }, 'open-overview': () => { setShared(SIDEBAR_PANEL_KEY, 'overview'); run('layout.show', { id: 'artifact-pane' }); } };
+        const nav = { history: openHistory, 'agent-prev': () => this.stepAgent(cx, -1), 'agent-next': () => this.stepAgent(cx, 1), 'space-prev': () => this.stepSpace(cx, -1), 'space-next': () => this.stepSpace(cx, 1), 'tab-prev': () => this.stepTab(cx, -1), 'tab-next': () => this.stepTab(cx, 1), 'toggle-thread': () => this.toggleChatTerminal(cx), 'move-to': () => this.openMoveTo(cx), 'open-git': () => { setShared(SIDEBAR_PANEL_KEY, 'git'); run('layout.show', { id: 'artifact-pane' }); }, 'open-dag': () => { setShared(SIDEBAR_PANEL_KEY, 'dag'); run('layout.show', { id: 'artifact-pane' }); }, 'open-overview': () => { setShared(SIDEBAR_PANEL_KEY, 'overview'); run('layout.show', { id: 'artifact-pane' }); } };
         const tm = /^tab-([1-9])$/.exec(cmd); if (tm) this.selectTabNum(cx, Number(tm[1])); else if (nav[cmd]) nav[cmd](); else if (cmd === 'refresh' || cmd === 'focus-input' || cmd === 'focus') emitFeedPulse(getCurrentTarget()?.address || '', { focus: cmd !== 'refresh' });
         cx.notify();
       }
     });
   }
 
-  startSyncLoop(cx) { cx.timer.every(1000, (cx) => tickTopSync(this, cx, { visible: appWindow()?.visible })); }
+  startSyncLoop(cx) { watchHistory(cx); cx.timer.every(1000, (cx) => tickTopSync(this, cx, { visible: appWindow()?.visible })); }
 
   startFeedLoop(cx) {
     cx.spawn(async (cx) => {
@@ -210,6 +211,7 @@ export default class Chat extends View {
       ? { ...base, foreground: '#1d1d1f', chrome: '#f5f5f7', muted: '#5f636c', dim: '#737783',
           accent: '#0066cc', selected: '#e4effc', hover: '#ebedf1', border: '#e5e6e9', input: '#d7d9df' }
       : base;
+    if (role === 'history') return renderHistory(this, t);
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
     if (role === 'image-viewer') return renderImageViewer({ view: this, t });
     if (role === 'artifact-viewer') return renderArtifactViewer({ view: this, t }, false);

@@ -1,0 +1,57 @@
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+export const validId = id => typeof id === 'string' && uuid.test(id);
+const local = (tm) => /^t[0-9a-z]+$/.test(tm.address) && !tm.machine;
+const keyOf = (tm) => tm.address + '-' + tm.created_ms;
+const executable = (path) => String(path || '').split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
+
+function identify(tm) {
+  for (const argv of [tm.argv, tm.foreground?.argv]) {
+    if (!Array.isArray(argv)) continue;
+    const provider = executable(argv[0]);
+    if (!['claude', 'codex'].includes(provider)) continue;
+    // Only parse CLI options, never text from a task, terminal screen or shell script.
+    let id = '';
+    if (provider === 'codex' && argv[1] === 'resume') id = argv[2] === '--all' ? argv[3] : argv[2];
+    if (provider === 'claude' && ['--resume', '-r', '--session-id'].includes(argv[1]) && !argv.includes('--fork-session')) id = argv[2];
+    return { provider, id: validId(id) ? id.toLowerCase() : '' };
+  }
+  const app = tm.report?.app || tm.program?.key || tm.template || '';
+  const provider = /^(claude|codex)(?:-|$)/.exec(app)?.[1];
+  return provider ? { provider, id: '' } : null;
+}
+
+export function updateHistory(saved, terminals, now = Date.now()) {
+  const entries = new Map(saved.map(row => [row.key, row]));
+  const seen = new Set();
+  for (const tm of terminals) {
+    if (!local(tm) || !tm.created_ms) continue;
+    const key = keyOf(tm), old = entries.get(key);
+    const info = identify(tm);
+    if (!old && !info) continue;
+    seen.add(key);
+    const state = tm.state === 'live' ? 'live' : tm.state === 'finished' ? 'finished' : 'missing';
+    const reason = state === 'finished' ? String(tm.reason || 'exit') +
+      (tm.exit_code == null ? '' : ' (' + tm.exit_code + ')') : '';
+    entries.set(key, {
+      key, address: tm.address, provider: info?.provider || old.provider,
+      id: info?.id || (old?.provider === (info?.provider || old?.provider) ? old?.id : '') || '', name: tm.name || old?.name || tm.address,
+      cwd: tm.cwd || old?.cwd || '', created: tm.created_ms, state, reason,
+      changed: tm.finished_ms || (old?.state === state ? old.changed : now),
+    });
+  }
+  for (const [key, row] of entries) {
+    if (!seen.has(key) && row.state === 'live') entries.set(key, { ...row, state: 'missing', changed: now });
+  }
+  return [...entries.values()].sort((a,b) => b.changed - a.changed || b.created - a.created).slice(0, 100);
+}
+
+export function resumeArgs(row, cwd, history, binary) {
+  if (!validId(row.id) || !['claude', 'codex'].includes(row.provider)) throw Error('세션 ID를 확인하세요.');
+  if (!/^(?:[a-z]:[\\/]|\/)/i.test(cwd) || /[\r\n\0]/.test(cwd)) throw Error('작업 폴더를 선택하세요.');
+  if (row.state === 'live' || history.some(other => other.state === 'live' && other.provider === row.provider && other.id === row.id))
+    throw Error('이미 실행 중인 세션입니다.');
+  // A bare "claude" or "codex" can be an HC template: it would send the flags as a prompt.
+  if (!/^(?:[a-z]:[\\/]|\/)/i.test(binary) || executable(binary) !== row.provider) throw Error('CLI 경로를 확인하세요.');
+  const args = row.provider === 'codex' ? [binary, 'resume', '--all', row.id, '-C', cwd] : [binary, '--resume', row.id];
+  return ['run', '--json', '--bg', '--keep', '--no-parent', '--name', 'resume-' + row.id.slice(0, 18), '--cwd', cwd, '--', ...args];
+}

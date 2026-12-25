@@ -1,3 +1,4 @@
+import { openHistory } from './history.js';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { machines, run, setAgentOrder, setShared, settings, shared, spaces } from 'herdr';
@@ -217,6 +218,7 @@ export const renderSidebar = (ctx) => {
               .child(badge(doriTarget.machine || 'local', t, true).max_w(68).truncate()))
             .child(div().text_size(9.5).text_color(t.muted).truncate().child(doriTarget.status === 'working' ? '응답 대기 중…' : '~/.dori')))
           .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))))
+      .child(h_flex().id('sidebar-history').mx(8).mt(8).px(8).h(30).rounded(7).items_center().cursor_pointer().text_size(12).text_color(t.foreground).hover(st => st.bg(t.hover)).on_click(() => openHistory()).child('세션 기록'))
       .child(h_flex().id('sidebar-all-activity').px(14).mt(10).py(4).gap(8).items_center().min_w(0).overflow_hidden().text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => {
