@@ -189,5 +189,5 @@ test('sidebar UI files use bundled icons and expose search controls', () => {
     assert.equal(/[⚡✕▸▾●✓]/.test(src), false, `${f}: raw glyph`);
   }
   assert.match(read('sidebar.js'), /export const initSidebarControls/);
-  assert.match(read('sidebar-projects.js'), /프로젝트 · 워크트리 · 세션 검색…/);
+  assert.match(read('sidebar-projects.js'), /워크스페이스 · 세션 검색…/);
 });

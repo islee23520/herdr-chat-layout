@@ -12,6 +12,7 @@ import {
   resolveDefaultAgentArgv, saveDefaultAgent, spacesForMachine,
 } from '../lib/launcher.js';
 import { badge, dot, icon, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
+import { openMachinesOverlay } from './machines-page.js';
 import { loadResumeCandidates, renderLauncherResumeTab } from './launcher-resume.js';
 
 export const openLauncherOverlay = (target, opts = {}) => {
@@ -158,7 +159,14 @@ export const renderLauncherOverlay = (ctx) => {
       .child(pillBtn('ln-tab-new', '새 세션 시작', tabMode === 'new', (_e, cx) => { view.launcherTab = 'new'; cx.notify(); }, null, false, 'plus'))
       .child(pillBtn('ln-tab-resume', '이전 세션 이어가기 (Resume)', tabMode === 'resume', (_e, cx) => { view.launcherTab = 'resume'; loadResumeCandidates(view, cx, view.launcherFolder || activeSpaceObj?.folder || '', selectedNorm, false); cx.notify(); }, null, false, 'rotate')))
     .child(v_flex().id('launcher-scroll').flex_1().min_h(0).overflow_y_scrollbar().p(14).gap(10)
-      .child(v_flex().gap(6).child(stepHeader('1', '실행 머신', t))
+      .child(v_flex().gap(6)
+        .child(h_flex().items_center().justify_between()
+          .child(stepHeader('1', '실행 머신', t))
+          .child(h_flex().id('ln-machines-status').h(22).px(7).gap(4).rounded(5).items_center().cursor_pointer()
+            .bg(t.raised).border(1).border_color(t.border).text_size(10).font_medium().text_color(t.muted)
+            .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
+            .on_click(() => { if (overlayId) closeOverlay(overlayId); openMachinesOverlay(); })
+            .child(uiIcon('globe', 10, t.accent)).child('연결 상태 보기')))
         .child(h_flex().flex_wrap().gap(6).children(machineOpts.map((m) => {
           const unavailable = !m.ready && m.status === 'unavailable';
           return pillBtn(

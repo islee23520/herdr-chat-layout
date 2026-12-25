@@ -47,9 +47,9 @@ import { initArtifactSidebar, renderRightSidebar } from './ui/right-sidebar.js';
 import { initAnswerInput, renderAnswerCard } from './ui/answer-card.js';
 import { renderDoriSourceBar } from './ui/dori-bar.js';
 import { renderFeedHeader, renderFeedTabStrip, renderFeedTitleBar } from './ui/feedbar.js';
-import { renderSplitDropOverlay } from './ui/feed-split-overlay.js';
 import { renderStatusInspector } from './ui/inspector.js';
 import { renderLauncherOverlay } from './ui/launcher.js';
+import { initMachinesPage, renderMachinesOverlay } from './ui/machines-page.js';
 import { buildFeedChildren } from './ui/messages.js';
 import { initPersonaEditor, releasePersonaEditor, renderPersonaEditorOverlay } from './ui/persona-editor.js';
 import { initSidebarControls, renderSidebar } from './ui/sidebar.js';
@@ -74,6 +74,7 @@ export default class Chat extends View {
     else if (role === 'artifact-sidebar') initArtifactSidebar(this, cx, { InputState, ScrollHandle, checking });
     else if (role === 'slash-picker') this.initSlashOverlay(cx);
     else if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
+    else if (role === 'machines') initMachinesPage(this, cx, { exec, checking, readTextFile });
     else if (role === 'persona-editor') initPersonaEditor(this, cx, props(), { InputState, shared });
     else if (!role || role === 'feed') this.initFeed(cx);
   }
@@ -221,6 +222,7 @@ export default class Chat extends View {
     if (role === 'artifact-sidebar') return renderRightSidebar({ view: this, t, cx, art: shared(ARTIFACT_KEY) || null });
     if (role === 'slash-picker') return renderSlashOverlay({ view: this, t });
     if (role === 'launcher') return renderLauncherOverlay({ view: this, t, cx });
+    if (role === 'machines') return renderMachinesOverlay({ view: this, t, readTextFile });
     if (role === 'persona-editor') return renderPersonaEditorOverlay({ view: this, t });
     if (role === 'slot-header') return renderSlotHeader({ view: this, t });
     if (role === 'top') return renderTopBar({ view: this, t, sidebarHidden: isHidden('sidebar'), artifactHidden: isHidden('artifact-pane') });
@@ -244,10 +246,8 @@ export default class Chat extends View {
     const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
     const sp = buildFeedSplitProps(this, paneId, activeTarget, { layout, run, shared, setShared, allSpaces, allPanes, allAgents, liveTerminals });
     const feedCtx = { ...baseCtx, ...menus, ...sp.splitMeta, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, onSplitRight: sp.onSplitRight, onSplitDown: sp.onSplitDown, onClosePane: sp.onClosePane, onSwapPane: sp.onSwapPane, onTogglePaneMode: sp.onTogglePaneMode, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(roomSentKey(activeTarget)) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
-    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx), splitOverlay = renderSplitDropOverlay({ view: this, paneId, drag: getSplitDrag({ shared }), t, onDrop: sp.onDrop, onCancel: sp.onCancel }), wsTabBar = renderWorkspaceTabBar(feedCtx);
+    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx), wsTabBar = renderWorkspaceTabBar(feedCtx);
     return v_flex().id(`feed-root-${paneId}`).relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
-      .when(sp.splitMeta.splitCount > 1, (e) => e.border(1).border_color(sp.splitMeta.isActivePane ? t.accent : t.border))
-      .on_mouse_down('left', (_e, cx) => { if (sp.splitMeta.splitCount > 1 && !sp.splitMeta.isActivePane) { setShared(SPLIT_ACTIVE_PANE_KEY, paneId); if (activeTarget?.address) setShared(TARGET_KEY, activeTarget.address); cx.notify(); } })
       .on_mouse_up('left', (_e, cx) => { clearDrag(this, cx); clearSplitDrag({ setShared }); }).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
       .child(renderFeedHeader(feedCtx)).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(wsTabBar), (el) => el.child(wsTabBar)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
       .when(!activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx) || div()))
@@ -257,6 +257,6 @@ export default class Chat extends View {
         .on_scroll_wheel((e, cx) => { const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.(), next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0); if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; cx.notify(); } })
         .children(buildFeedChildren(feedCtx)))
       .when(Boolean(feedCtx.pendingPrompt), (el) => el.child(renderAnswerCard(feedCtx)))
-      .child(renderComposer(feedCtx)).child(renderStatusInspector(feedCtx) || div()).when(Boolean(splitOverlay), (el) => el.child(splitOverlay));
+      .child(renderComposer(feedCtx)).child(renderStatusInspector(feedCtx) || div());
   }
 }
