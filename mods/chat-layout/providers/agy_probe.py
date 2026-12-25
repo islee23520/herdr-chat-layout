@@ -215,6 +215,7 @@ def infer_repo_from_brain(brain_dir, home_norm, space_hint=""):
         clean = re.sub(r'\\[nrt"]', " ", raw.decode("utf-8", "replace")).replace("\\\\", "\\")
         for m in reversed(list(pat.finditer(clean))):
             cand = m.group(1).rstrip(".,;:)]}'\"\\")
+            cand = os.path.normpath(cand) if os.name == 'nt' else cand
             cur = cand if os.path.isdir(cand) else os.path.dirname(cand)
             for _ in range(10):
                 if not cur or real(cur) == home_norm or os.path.dirname(cur) == cur or ".omo" in cur.replace("\\", "/").split("/"):
