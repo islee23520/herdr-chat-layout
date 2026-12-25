@@ -309,3 +309,45 @@ PowerShell host and Node child. It starts Node before decoding the session
 identifier. A finish record describes the child. If PowerShell exits late,
 Codex can still time out. Severe load can also exhaust the budget before
 PowerShell executes any script. No timeout is increased.
+
+### Optional scheduling helper for Windows
+
+When the CPU is saturated, PowerShell can spend much of the SessionEnd
+budget starting up. The optional [hook_priority.py](windows-preview/hook_priority.py)
+runs alongside an existing Herdr app. It checks new process IDs every 75 ms
+and retries transient process lookups. It recognizes direct Codex PowerShell
+commands for the SessionEnd helper above and the Python hooks below. It
+requests AboveNormal priority for those shells and matching Python, Node
+and Git descendants. It skips other commands and never raises the timeout.
+
+The scope is the current user's accessible Codex instances, including the
+shared daemon and other Codex terminals while Herdr is open. This is a
+best-effort scheduling aid. It cannot guarantee deadlines or compensate
+for blocked I/O. Closing Herdr stops the watcher. It does not register a
+startup service. Start one copy after launching Herdr using Python 3.11+
+with psutil installed (tested with 7.2.2).
+
+```powershell
+$app = Get-Process herdr-app | Where-Object MainWindowTitle -eq Herdr | Select-Object -First 1
+python -B windows-preview/hook_priority.py $app.Id --trace
+```
+
+Omit --trace for quiet operation. Trace output includes labels, PIDs,
+process names and approximate detection or disappearance times. These
+estimates do not prove an exit code. Stop the foreground helper with Ctrl+C.
+
+For Atelier 0.5.27 and Hookify 0.1.1, verify Python dependencies and use
+the full Python executable instead of a WindowsApps alias or the shell
+interpreter search. Preserve the script path, arguments (including track
+or stop), event matchers and all review rules. Example PowerShell command
+in a user-reviewed Codex plugin configuration, before JSON escaping:
+
+```powershell
+& 'C:/Tools/Python/python.exe' -B -X utf8 "${CLAUDE_PLUGIN_ROOT}/hooks/turn_gate.py" track
+```
+
+Supported scripts are Atelier commit_guard, turn_gate, head_drift and
+session_brief, and Hookify pretooluse, posttooluse, userpromptsubmit and
+stop. Back up the originals and review any trust prompts. The helper
+does not edit plugin files. Run `python -B tests/test_hook_priority.py`
+to verify command matching.
