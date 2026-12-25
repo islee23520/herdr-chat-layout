@@ -54,17 +54,21 @@ test('inferSessionRole detects neutral runtime roles and fallbacks', () => {
   assert.equal(inferSessionRole(null), 'Session');
 });
 
-test('resolveSessionPersona is deterministic and resolveProjectPersonas avoids collisions across >25 sessions', () => {
-  const s = { address: 'host-a/pane-1', name: 'agent-1', program: { key: 'codex', name: 'codex' } };
+test('resolveSessionPersona uses real agent + tab label by default and avoids collisions across >25 sessions', () => {
+  const s = { address: 'host-a/pane-1', name: 'agent-1', tabLabel: 'marines-vs-bugs', program: { key: 'codex', name: 'codex' } };
   const p1 = resolveSessionPersona(s);
   const p2 = resolveSessionPersona(s);
   assert.deepEqual(p1, p2);
   assert.equal(p1.shortAddr, 'pane-1');
-  assert.equal(p1.role, 'Codex');
+  assert.equal(p1.runtime, 'Codex');
   assert.equal(p1.avatarIcon, 'monogram');
   assert.equal(p1.isCustom, false);
-  assert.ok(PERSONA_NAMES.includes(p1.displayName));
+  assert.equal(p1.displayName, 'Codex · marines-vs-bugs');
+  assert.equal(p1.monogram, 'CX');
   assert.ok(p1.colorIdx >= 0 && p1.colorIdx < PERSONA_COLOR_COUNT);
+  const bare = resolveSessionPersona({ address: 'host-a/pane-2', name: 'agent-2', program: { key: 'codex', name: 'codex' } });
+  assert.equal(bare.role, 'Codex');
+  assert.equal(bare.displayName, 'Codex');
 
   const sessions = Array.from({ length: 30 }, (_, i) => ({
     address: `host-a/pane-${String(i).padStart(2, '0')}`,

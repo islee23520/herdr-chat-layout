@@ -1,6 +1,6 @@
 import { checking, exec, hc, notify, pickFiles, run, setShared, shared } from 'herdr';
 import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
-import { DORI_HC_SENT_KEY, TARGET_KEY, isGuiConfigCommand } from './channels.js';
+import { DORI_HC_SENT_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, isGuiConfigCommand } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
 import { DORI_INFO_KEY, formatDoriSourceLabel } from './dori-state.js';
@@ -81,8 +81,9 @@ export const uploadAndSend = async (target, text, files, entry, opts = {}) => {
     }
   }
   const parts = [];
-  if (text) parts.push(text);
-  if (landedPaths.length > 0) parts.push(landedPaths.map(fmtQuotedPath).join('\n'));
+  if (String(text || '').trim()) parts.push(text);
+  const quoted = landedPaths.map((p) => String(p || '').trim()).filter(Boolean).map(fmtQuotedPath);
+  if (quoted.length > 0) parts.push(quoted.join('\n'));
   const payload = parts.join('\n');
   const res = await sendWithForceRetry(hcFn, target.address, payload, { force, status: target.status });
   if (res.code === 0) {
@@ -105,6 +106,11 @@ export const makeSentEntry = (id, target, text, files) => ({
   attachments: files,
   status: 'sending',
   error: null,
+});
+
+const publishWorkspaceSync = (target) => setShared(WORKSPACE_SYNC_KEY, {
+  rev: (shared(WORKSPACE_SYNC_KEY)?.rev || 0) + 1, at: Date.now(),
+  cwd: String(target.cwd || ''), address: String(target.address || ''), reason: 'message-sent',
 });
 
 export const runSendMessage = (view, target, cx, extra = {}) => {
@@ -183,10 +189,13 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
         saveSessionAttachments(view.attachmentsByAddr, target.address, files);
         publishDraftMap(view.draftsByAddr, setShared);
       }
-      if (res.ok && !directHc) {
+      if (res.ok) {
+        const sentTo = directHc || target;
+        publishWorkspaceSync(sentTo);
         cx.timer.after(target.isDori ? 700 : 450, (cx) => {
-          view.refreshTranscript(cx, target.address, true);
+          if (!directHc) view.refreshTranscript(cx, target.address, true);
           if (!target.isDori) view.refreshNative(cx, target, true, true);
+          publishWorkspaceSync(sentTo);
         });
       }
     } finally {

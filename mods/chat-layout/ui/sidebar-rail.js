@@ -27,8 +27,8 @@ const railDot = (status, t) => {
     : el;
 };
 
-const iconTile = (id, label, active, status, t, onClick) =>
-  div().id(id).relative().size(34).flex_shrink(0).rounded(8).cursor_pointer()
+const iconTile = (id, label, active, status, t, onClick, tip = '') =>
+  div().id(id).when(Boolean(tip), (e) => e.tooltip(tip)).relative().size(34).flex_shrink(0).rounded(8).cursor_pointer()
     .flex().items_center().justify_center()
     .bg(active ? t.selected : t.surface)
     .border(1).border_color(active ? t.accent : t.border)
@@ -72,20 +72,20 @@ export const renderSidebarRail = (ctx) => {
       }
     })
     .child(h_flex().w_full().h(40).flex_shrink(0).items_center().justify_center().border_b(1).border_color(t.border)
-      .child(h_flex().id('sidebar-expand-btn').size(28).rounded(6).items_center().justify_center().cursor_pointer()
+      .child(h_flex().id('sidebar-expand-btn').tooltip('사이드바 펼치기').size(28).rounded(6).items_center().justify_center().cursor_pointer()
         .bg(t.surface).border(1).border_color(t.border).text_color(t.muted)
         .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
         .on_click(() => run('layout.resize', { id: 'sidebar', px: 232 }))
         .child(uiIcon('chevron-right', 13, t.muted))))
     .child(v_flex().id('sidebar-rail-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full()
       .overflow_y_scrollbar().items_center().gap(6).py(8)
-      .child(h_flex().id('sidebar-rail-new').size(34).flex_shrink(0).rounded(8).items_center().justify_center().cursor_pointer()
+      .child(h_flex().id('sidebar-rail-new').tooltip('새 에이전트 / 터미널 열기').size(34).flex_shrink(0).rounded(8).items_center().justify_center().cursor_pointer()
         .bg(t.surface).border(1).border_color(t.border).text_color(t.muted)
         .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
         .on_click(() => openLauncherOverlay(channel))
         .child(uiIcon('plus', 14, t.muted)))
       .when(Boolean(doriTarget), (e) => e.child(
-        h_flex().id('rail-dori').size(34).flex_shrink(0).rounded(8).cursor_pointer()
+        h_flex().id('rail-dori').tooltip(doriTarget.name || 'Dori').size(34).flex_shrink(0).rounded(8).cursor_pointer()
           .items_center().justify_center()
           .bg(doriSelected ? t.selected : alpha(t.accent, 0.12))
           .border(1).border_color(doriSelected ? t.accent : alpha(t.accent, 0.45))
@@ -94,7 +94,7 @@ export const renderSidebarRail = (ctx) => {
           .child(botAvatar(doriTarget.avatarRel, 26, '', t))
       ))
       .when(blockedAgents.length > 0, (e) => e.child(
-        h_flex().id('rail-blocked').size(34).flex_shrink(0).rounded(8).gap(2).cursor_pointer()
+        h_flex().id('rail-blocked').tooltip(`응답 대기 중인 세션 ${blockedAgents.length}개`).size(34).flex_shrink(0).rounded(8).gap(2).cursor_pointer()
           .items_center().justify_center()
           .bg(alpha(sem.blocked, 0.2)).border(1).border_color(sem.blocked)
           .on_click((_e, cx) => {
@@ -114,13 +114,13 @@ export const renderSidebarRail = (ctx) => {
             setShared(TARGET_KEY, null);
             run('space.select', { id: s.id });
             run('chat-layout.refresh');
-          });
+          }, ws.label);
         }
         const dir = spDrag ? dragDirection(spIds, spDrag.fromId, s.id) : null;
         const sameMach = Boolean(spDrag && (spDrag.meta?.machine ?? null) === (s.machine ?? null));
         const isDragged = Boolean(sameMach && spDrag.fromId === s.id && spDrag.overId && spDrag.overId !== s.id);
         const showLine = Boolean(sameMach && spDrag.overId === s.id && spDrag.fromId !== s.id && dir);
-        return iconTile(`rail-sp-${s.id}`, monogram(s.name), active, ws.summary?.aggStatus || s.status || 'idle', t, null)
+        return iconTile(`rail-sp-${s.id}`, monogram(s.name), active, ws.summary?.aggStatus || s.status || 'idle', t, null, s.name)
           .when(isDragged, (e) => e.opacity(0.5))
           .when(showLine, (e) => e.child(div().absolute().left(2).right(2).h(2).rounded(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
           .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', s.id, { machine: s.machine ?? null }); })

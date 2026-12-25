@@ -6,6 +6,7 @@ import { APPEARANCE_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } 
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
+import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot, uiIcon } from './primitives.js';
@@ -33,8 +34,8 @@ export const renderTopBar = (ctx) => {
     zoom: settings()?.zoom,
     basePad: 12,
   });
-  const winBtn = (id, iconName, cmd, isClose = false) =>
-    own(h_flex().id(id).w(chrome.isWindows ? 32 : 26).h(26).flex_shrink(0).items_center().justify_center()
+  const winBtn = (id, iconName, cmd, tip, isClose = false) =>
+    own(h_flex().id(id).tooltip(tip).w(chrome.isWindows ? 32 : 26).h(26).flex_shrink(0).items_center().justify_center()
       .rounded(chrome.isWindows ? 5 : 99).cursor_pointer()
       .bg(chrome.isWindows ? '#00000000' : t.surface)
       .text_color(t.muted)
@@ -44,10 +45,12 @@ export const renderTopBar = (ctx) => {
       .on_click(() => run(cmd))
       .child(uiIcon(iconName, 11, t.muted)));
   const quickStrip = sidebarHidden ? renderTopQuickStrip({ view, t, stopDrag }) : null;
+  const sessionTitle = getSessionTitle(insp?.address, { shared }) || deriveSessionTitle({ target: insp }) || insp?.name || '';
+  const sessionMeta = [insp?.spaceName ? `#${insp.spaceName}` : '', insp?.branch || ''].filter(Boolean).join(' · ');
   return h_flex().size_full().min_w(0).overflow_hidden().items_center().bg(t.canvas).text_color(t.foreground)
     .pl(chrome.padLeft).pr(chrome.padRight).gap(8)
     .border_b(1).border_color(t.border)
-    .child(own(h_flex().id('top-sidebar-btn').h(26).px(7).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    .child(own(h_flex().id('top-sidebar-btn').tooltip(sidebarHidden ? '사이드바 열기' : '사이드바 숨기기').h(26).px(7).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(sidebarHidden ? t.selected : '#00000000')
       .text_size(12).text_color(sidebarHidden ? t.foreground : t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
@@ -55,7 +58,7 @@ export const renderTopBar = (ctx) => {
       .child(uiIcon('panel', 13, sidebarHidden ? t.foreground : t.muted))))
     .when(Boolean(quickStrip), (el) => el
       .child(quickStrip)
-      .child(own(h_flex().id('top-palette-mini').h(26).px(8).gap(4).flex_shrink(0).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border).text_size(11).text_color(t.muted).cursor_pointer()
+      .child(own(h_flex().id('top-palette-mini').tooltip('명령 팔레트 열기').h(26).px(8).gap(4).flex_shrink(0).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
         .child(uiIcon('search', 12, t.muted))
@@ -63,45 +66,50 @@ export const renderTopBar = (ctx) => {
     .when(!quickStrip, (el) => el
       .child(h_flex().flex_shrink(0).gap(6).items_center()
         .child(uiIcon('message', 13, t.muted))
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child('herdr')))
-      .child(div().flex_1().min_w(4))
-      .child(own(h_flex().id('top-palette-bar').flex_shrink(1).w(300).min_w(110).h(26).px(10).gap(6).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer()
+        .child(div().text_size(12.5).font_semibold().text_color(t.muted).child('herdr')))
+      .when(Boolean(sessionTitle), (x) => x.child(
+        h_flex().id('top-session-title').tooltip([sessionTitle, sessionMeta].filter(Boolean).join(' · ')).flex_1().min_w(0).overflow_hidden().gap(6).items_center().px(6)
+          .child(dot(insp?.status || 'idle', t))
+          .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(sessionTitle))
+          .when(Boolean(sessionMeta), (m) => m.child(badge(sessionMeta, t, false).max_w(160).truncate()))
+      ))
+      .when(!sessionTitle, (x) => x.child(div().flex_1().min_w(4)))
+      .child(own(h_flex().id('top-palette-bar').tooltip('명령 팔레트 열기').flex_shrink(0).h(26).px(8).gap(5).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
-        .child(uiIcon('search', 12, t.dim))
-        .child(div().min_w(0).truncate().child(`Command palette (${chrome.paletteHint})`))))
-      .child(div().flex_1().min_w(4)))
-    .child(own(h_flex().id('top-theme-btn').h(26).px(8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+        .child(uiIcon('search', 11.5, t.dim))
+        .child(chrome.paletteHint))))
+    .child(own(h_flex().id('top-theme-btn').tooltip('테마 및 다크/라이트 모드 변경').h(26).px(8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 480 }))
       .child(div().size(8).rounded(99).bg(t.muted))
       .child(div().text_size(11.5).font_medium().text_color(t.muted).child(currentTheme))
       .when(apMode === 'system', (e) => e.child(div().text_size(9.5).text_color(t.dim).child('auto')))))
-    .child(own(h_flex().id('top-keys-btn').h(26).px(8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+    .child(own(h_flex().id('top-keys-btn').tooltip('단축키 설정').h(26).px(8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'keys' }, kind: 'popup', width: 440, height: 540 }))
       .child(uiIcon('code', 12, t.muted))
       .child(div().text_size(11.5).font_medium().text_color(t.muted).child('Keys'))))
-    .child(own(h_flex().id('top-mode-btn').h(26).px(8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+    .child(own(h_flex().id('top-mode-btn').tooltip('레이아웃 전환 및 도구').h(26).px(8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 }))
       .child(uiIcon('panel', 12, t.muted))
       .child(div().text_size(11.5).font_medium().text_color(t.muted).child(currentLayout))))
-    .child(own(h_flex().id('top-right-sidebar-btn').relative().w(28).h(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    .child(own(h_flex().id('top-right-sidebar-btn').tooltip(artifactHidden ? '오른쪽 패널 열기 (Diff · Git · Todo · 아티팩트)' : '오른쪽 패널 닫기').relative().h(26).px(8).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(!artifactHidden ? t.selected : '#00000000')
-      .text_size(12).text_color(!artifactHidden ? t.foreground : t.muted)
+      .text_size(11.5).font_medium().text_color(!artifactHidden ? t.foreground : t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => {
         if (artifactHidden) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
         run('layout.toggle', { id: 'artifact-pane' });
       })
-      .child(uiIcon('panel-right', 13, !artifactHidden ? t.foreground : t.muted))
+      .child(uiIcon('panel-right', 12, !artifactHidden ? t.foreground : t.muted)).child('패널')
       .when(Boolean(sideDotColor), (e) => e.child(div().absolute().top(3).right(3).size(6).rounded(99).bg(sideDotColor)))))
     .when(chrome.showWindowButtons, (el) => el.child(
       h_flex().flex_shrink(0).pl(4).gap(chrome.isWindows ? 2 : 5).items_center()
-        .child(winBtn('top-win-min', 'minus', 'window.minimize'))
-        .child(winBtn('top-win-max', chrome.maximized ? 'square' : 'maximize', 'window.maximize'))
-        .child(winBtn('top-win-close', 'x', 'window.close', true))
+        .child(winBtn('top-win-min', 'minus', 'window.minimize', '최소화'))
+        .child(winBtn('top-win-max', chrome.maximized ? 'square' : 'maximize', 'window.maximize', chrome.maximized ? '이전 크기로 복원' : '최대화'))
+        .child(winBtn('top-win-close', 'x', 'window.close', '창 닫기', true))
     ));
 };
 

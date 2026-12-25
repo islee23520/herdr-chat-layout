@@ -1,11 +1,11 @@
 import {
-  agents, checking, exec, focused, hc, home, layout, panes, readTextFile, setShared, shared, spaces, terminals, window as appWindow,
+  agents, checking, exec, focused, hc, home, layout, panes, readTextFile, setShared, shared, spaces, terminals, watchFolder, window as appWindow,
 } from 'herdr';
 import {
   buildArtifactListBundle, buildInspectorBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef,
 } from './artifact-state.js';
 import {
-  ARTIFACT_KEY, ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, buildChannelItems,
+  ARTIFACT_KEY, ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, buildChannelItems,
   collectLiveChildren, describeSubTerminal, findNode, resolveTargetMachine,
 } from './channels.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
@@ -15,6 +15,7 @@ import { baseName } from './format.js';
 import { IMG_EXT_RE, normalizeFilePath } from './media.js';
 import { collectProjectSessions, isRoomAddress, makeRoomTarget, roomSpaceIdFromAddress } from './project-room.js';
 import { sameArtifactBundle, sameInspectorBundle } from './perf-memo.js';
+import { needsPanelRefresh, startWorkspaceWatcher } from './workspace-sync.js';
 import { detectProvider, probeProvider } from '../providers/index.js';
 
 const getTerminalMode = () => Boolean(findNode(layout(), 'feed')?.hidden) && !Boolean(findNode(layout(), 'thread')?.hidden);
@@ -75,7 +76,7 @@ export const publishSessionArtifacts = (
 
 const READ_TEXT_PY = 'import os,sys; p=os.path.expanduser(sys.argv[1]); sys.stdout.write(open(p,"r",encoding="utf-8",errors="replace").read(524288)) if os.path.isfile(p) else sys.exit(1)';
 
-export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) => {
+export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false, silent = false) => {
   const p = artOverride || propsObj || {};
   let fp = normalizeFilePath(p.path || '');
   const machine = p.machine || null;
@@ -89,8 +90,8 @@ export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) 
     return;
   }
   if (!force && key === view.artifactLoadedKey && !view.artifactLoading) return;
-  view.artifactLoadedKey = key;
-  view.artifactLoading = true;
+  const quiet = silent && key === view.artifactLoadedKey && !view.artifactError && !view.artifactLoading;
+  view.artifactLoadedKey = key; view.artifactLoading = !quiet;
   view.artifactError = null;
   cx.spawn(async (cx) => {
     try {
@@ -106,7 +107,7 @@ export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) 
           if (res?.code === 0) { text = res.stdout ?? ''; break; }
         }
       }
-      if (view.artifactLoadedKey !== key) return;
+      if (view.artifactLoadedKey !== key || (quiet && text == null)) return;
       view.artifactContent = text ?? '';
       view.artifactError = text == null ? '파일을 찾을 수 없습니다.' : null;
     } catch (err) {
@@ -121,9 +122,7 @@ export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false) 
   });
 };
 
-const clearLoadedPreview = (view) => {
-  view.artifactContent = ''; view.artifactError = null; view.artifactLoadedKey = ''; view.artifactLoading = false;
-};
+const clearLoadedPreview = (view) => { view.artifactContent = ''; view.artifactError = null; view.artifactLoadedKey = ''; view.artifactLoading = false; };
 
 export const runStartArtifactSync = (view, cx) => {
   view.sidebarSessionAddr = null; view.selectedBySession = new Map();
@@ -154,6 +153,10 @@ export const runStartArtifactSync = (view, cx) => {
       }
     });
   };
+
+  // The agent's resolved cwd (e.g. a worktree) wins over the pane cwd.
+  const watchTarget = (cur = getFocusedSessionTarget(), insp = shared(INSPECTOR_DATA_KEY)) => (cur?.address && insp?.address === cur.address && insp.cwd ? { ...cur, cwd: insp.cwd } : cur);
+  startWorkspaceWatcher(view, cx, { getTarget: watchTarget, watchFolder, setShared, shared, checking, isVisible: () => appWindow()?.visible !== false });
 
   cx.timer.every(1000, (cx) => {
     if (checking() || appWindow()?.visible === false) return;
@@ -229,6 +232,14 @@ export const runStartArtifactSync = (view, cx) => {
       }
     }
 
+    const sync = shared(WORKSPACE_SYNC_KEY);
+    if (view.sidebarProbingAddr !== cur.address && needsPanelRefresh({ syncState: sync, lastRev: view.syncRev || 0, cwd: watchTarget()?.cwd, address: cur.address })) {
+      view.syncRev = sync.rev;
+      probeSidebarSession(cur, true);
+      const open = shared(ARTIFACT_KEY);
+      if (open?.path && open.kind !== 'image' && !IMG_EXT_RE.test(String(open.path))) runLoadArtifact(view, cx, open, null, true, true);
+      cx.notify();
+    }
     const art = shared(ARTIFACT_KEY);
     if (art?.path && (!art.session || art.session === cur.address)) {
       view.selectedBySession.set(cur.address, art.path);

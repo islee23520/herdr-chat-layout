@@ -5,7 +5,7 @@ import {
   getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync,
 } from './artifact-sync.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, TARGET_KEY, buildChannelItems, collectLiveChildren,
-  describeSubTerminal, findNode, resolveActiveTarget, resolveTargetMachine, wantsTerminalView,
+  describeSubTerminal, findNode, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView,
 } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
@@ -22,8 +22,11 @@ import {
 import { collectProjectSessions, isRoomAddress, makeRoomTarget, roomSpaceIdFromAddress } from './project-room.js';
 import { refreshRoomSessions, warmWorkspaceSessionDuties } from './room-actions.js';
 import { publishSessionDuty } from './session-duty.js';
+import { deriveSessionTitle, publishSessionTitle } from './session-title.js';
 import { getGlobalViewMode, setGlobalViewMode } from './settings-store.js';
+import { findFeedAreaRootId } from './split-layout.js';
 import { parseScreenTranscript } from './transcript.js';
+import { emitWorkspaceSync } from './workspace-sync.js';
 import { detectProvider, mergeProviderState, probeProvider } from '../providers/index.js';
 
 export {
@@ -52,8 +55,11 @@ export const getCurrentTarget = () => {
   return enrichDoriHcTarget(resolved, shared(DORI_FEED_KEY)?.hc, live, dori?.machine || null);
 };
 
-const showFeedPane = () => { if (!isHidden('thread')) run('layout.hide', { id: 'thread' }); if (isHidden('feed')) run('layout.show', { id: 'feed' }); };
-const showThreadPane = () => { if (!isHidden('feed')) run('layout.hide', { id: 'feed' }); if (isHidden('thread')) run('layout.show', { id: 'thread' }); };
+const feedRootId = () => findFeedAreaRootId(layout());
+const showFeedPane = () => { const fid = feedRootId(); if (!isHidden('thread')) run('layout.hide', { id: 'thread' }); if (isHidden(fid)) run('layout.show', { id: fid }); };
+const showThreadPane = () => { const fid = feedRootId(); if (!isHidden(fid)) run('layout.hide', { id: fid }); if (isHidden('thread')) run('layout.show', { id: 'thread' }); };
+const showSplitPane = () => { const fid = feedRootId(); if (isHidden(fid)) run('layout.show', { id: fid }); if (isHidden('thread')) run('layout.show', { id: 'thread' }); };
+const focusTerminalTarget = (item) => { if (!item) return; if (item.spaceId) run('space.select', { id: item.spaceId }); if (item.tabId) run('tab.select', { id: item.tabId }); if (item.address) run('pane.focus', { terminal: item.address }); };
 
 export const applyTargetView = (view, item, cx) => {
   if (!item) return;
@@ -73,36 +79,45 @@ export const applyTargetView = (view, item, cx) => {
   }
   if (view.nativeData?.has?.(item.address)) publishSessionArtifacts(item, view.nativeData.get(item.address), { loading: false, guardCurrent: false });
   else if (shared(ARTIFACT_LIST_KEY)?.address !== item.address) publishSessionArtifacts(item, null, { loading: detectProvider(item) !== 'generic', guardCurrent: false });
-  if (wantsTerminalView(item, getGlobalViewMode())) { showThreadPane(); run('pane.focus', { terminal: item.address }); return; }
-  showFeedPane();
-  if (!view.ta) return emitFeedPulse(item.address, { focus: true });
-  view.focusComposer(cx); view.refreshTranscript(cx, item.address, true); view.refreshNative(cx, item, true, true); view.refreshSlash(cx, item, false); view.scrollToBottom(cx, true);
+  const vm = getGlobalViewMode();
+  if (wantsTerminalView(item, vm)) { showThreadPane(); focusTerminalTarget(item); return; }
+  if (wantsSplitChatTerminal(item, vm)) { showSplitPane(); focusTerminalTarget(item); } else showFeedPane();
+  if (!view.ta) return emitFeedPulse(item.address, { focus: !wantsSplitChatTerminal(item, vm) });
+  if (!wantsSplitChatTerminal(item, vm)) view.focusComposer(cx);
+  view.lastProbeAt?.delete?.(item.address);
+  view.refreshTranscript(cx, item.address, true); view.refreshNative(cx, item, true, true); view.refreshSlash(cx, item, false); view.scrollToBottom(cx, true);
 };
 
 export const setExplicitView = (view, mode, cx) => {
   const target = getCurrentTarget();
-  if ((target?.isDori || target?.isRoom) && mode === 'terminal') return;
+  if ((target?.isDori || target?.isRoom) && mode !== 'chat') return;
   if (mode === 'terminal') {
     if (target && (target.isSubAgent || !target.paneId)) { if (target.address) run('terminal.peek', { terminal: target.address }); cx?.notify?.(); return; }
-    setGlobalViewMode('terminal', cx); showThreadPane();
-    if (target?.address) run('pane.focus', { terminal: target.address });
-    cx?.notify?.();
-    return;
+    setGlobalViewMode('terminal', cx); showThreadPane(); focusTerminalTarget(target); cx?.notify?.(); return;
+  }
+  if (mode === 'split') {
+    if (target && (target.isSubAgent || !target.paneId)) { setExplicitView(view, 'chat', cx); return; }
+    setGlobalViewMode('split', cx); showSplitPane(); focusTerminalTarget(target);
+    if (target?.address) {
+      view.lastProbeAt?.delete?.(target.address);
+      if (view.ta) { view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true); } else emitFeedPulse(target.address, { focus: false });
+      emitWorkspaceSync({ cwd: target.cwd || '', address: target.address, reason: 'mode-sync', setShared, shared });
+    }
+    cx?.notify?.(); return;
   }
   if (mode !== 'chat') return;
-  const wasTerm = isHidden('feed') || !isHidden('thread');
+  const wasTerm = isHidden(feedRootId()) || !isHidden('thread');
   setGlobalViewMode('chat', cx); showFeedPane();
   if (wasTerm) {
-    if (view.ta) {
-      view.focusComposer(cx);
-      if (target) { view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true); view.refreshSlash(cx, target, false); }
-    } else emitFeedPulse(target?.address || '', { focus: true });
+    if (target?.address) { view.lastProbeAt?.delete?.(target.address); emitWorkspaceSync({ cwd: target.cwd || '', address: target.address, reason: 'mode-sync', setShared, shared }); }
+    if (view.ta) { view.focusComposer(cx); if (target) { view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true); view.refreshSlash(cx, target, false); } }
+    else emitFeedPulse(target?.address || '', { focus: true });
   }
   cx?.notify?.();
 };
 
 export const toggleExclusiveView = (view, cx) => {
-  setExplicitView(view, !isHidden('feed') ? 'terminal' : 'chat', cx);
+  setExplicitView(view, !isHidden(feedRootId()) && isHidden('thread') ? 'terminal' : 'chat', cx);
 };
 
 export const stepAgentTarget = (view, cx, delta) => runStepAgent(view, cx, delta, applyTargetView, getCurrentTarget);
@@ -117,15 +132,16 @@ export const tickTopSync = (view, cx, { visible }) => {
   syncExternalSpaceTab(view, cx);
   const target = getCurrentTarget();
   if (!target?.address) return;
-  const bothVisible = !isHidden('feed') && !isHidden('thread');
+  const fid = feedRootId(), feedVis = !isHidden(fid), threadVis = !isHidden('thread'), vm = getGlobalViewMode();
+  const wantTerm = wantsTerminalView(target, vm), wantSplit = wantsSplitChatTerminal(target, vm);
   const switched = target.address !== view.lastAutoSyncAddr;
-  const modeMismatch = wantsTerminalView(target, getGlobalViewMode()) !== isHidden('feed');
-  if (bothVisible || switched || modeMismatch) {
+  const modeMismatch = wantSplit ? (!feedVis || !threadVis) : (wantTerm ? (feedVis || !threadVis) : (!feedVis || threadVis));
+  if (switched || modeMismatch) {
     view.lastAutoSyncAddr = target.address;
-    if (bothVisible || modeMismatch) applyTargetView(view, target, cx);
+    if (modeMismatch) applyTargetView(view, target, cx);
   }
-  if (isHidden('feed') && !target.isDori && !target.isRoom && detectProvider(target) !== 'generic') {
-    const gap = target.status === 'working' ? 3500 : 8000;
+  if ((wantTerm || wantSplit) && !target.isDori && !target.isRoom && detectProvider(target) !== 'generic') {
+    const gap = target.status === 'working' ? 2500 : 6000;
     if (switched || (Date.now() - (view.lastProbeAt.get(target.address) || 0)) >= gap) {
       view.refreshNative(cx, target, false, switched);
     }
@@ -172,13 +188,14 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
           emitted = true;
           view.nativeData.set(target.address, next);
           publishSessionDuty(target, next, view.transcripts.get(target.address) || null, { shared, setShared });
+          publishSessionTitle(target.address, deriveSessionTitle({ target, nativeState: next, transcript: view.transcripts.get(target.address) || null }), { shared, setShared });
           if (next.turns?.length) ensureTurnImages(view, cx, next.turns, target.address, next.resolvedCwd || target.cwd || null);
           const machine = resolveTargetMachine(target), kind = machine ? 'remote' : 'local';
           for (const art of (next.artifacts || []).filter((a) => a.kind === 'image').slice(0, 12)) {
             view.imgCache.ensure(cx, { key: `${kind}|${machine || ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
           }
           publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
-          if (getCurrentTarget()?.address === target.address) view.scrollToBottom(cx, forceScroll);
+          if ((view.ownTarget?.() || getCurrentTarget())?.address === target.address) view.scrollToBottom(cx, forceScroll);
         }
       } else if (shared(ARTIFACT_LIST_KEY)?.address === target.address && shared(ARTIFACT_LIST_KEY)?.loading) {
         emitted = true;
@@ -219,7 +236,7 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
         error: res.code === 0 ? null : (res.stderr || `hc read exited with ${res.code}`).trim(),
         loading: false,
       });
-      const cur = getCurrentTarget();
+      const cur = view.ownTarget?.() || getCurrentTarget();
       if (res.code === 0 && cur?.address === address && view.nativeData.has(address)) {
         const kids = collectLiveChildren(address, terminals().filter((tm) => tm.state === 'live')).map((tm) => describeSubTerminal(tm, cur));
         view.nativeData.set(address, mergeProviderState(detectProvider(cur), view.nativeData.get(address), raw, kids));
@@ -236,7 +253,7 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
     } finally {
       if (view.readingAddr === address) view.readingAddr = null;
       if (shouldNotify) cx.notify();
-      if (changed && getCurrentTarget()?.address === address) view.scrollToBottom(cx, forceScroll);
+      if (changed && (view.ownTarget?.() || getCurrentTarget())?.address === address) view.scrollToBottom(cx, forceScroll);
     }
   });
 };

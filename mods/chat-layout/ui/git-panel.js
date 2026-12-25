@@ -1,13 +1,16 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { run, setShared } from 'herdr';
-import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { agents, panes, run, setShared, shared, spaces } from 'herdr';
+import { SIDEBAR_PANEL_KEY, SIDEBAR_STATE_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { formatAheadBehind } from '../lib/git-graph-labels.js';
 import {
   filterGitCommits, filterGitIssues, filterGitPullRequests, filterGitWorktrees,
 } from '../lib/git-state.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
+import { claimSync, findWorktreeLive, isWorktreeArchived, toggleWorktreeArchive } from '../lib/workspace-sync.js';
+import { persistSidebarState } from '../lib/sidebar-archive.js';
+import { saveSidebarState } from './sidebar-projects.js';
 import { probeWorkspaceGit } from '../providers/tui-probes.js';
 import { ensureGitGraphPrefs, renderVectorGitGraphView } from './git-graph-table.js';
 import { badge, chipBtn, miniBtn, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
@@ -33,9 +36,23 @@ export const ensureWorkspaceGitLoaded = (view, insp, cx, force = false) => {
     st.key = key; st.loading = false; st.data = null; st.error = '작업 디렉터리 정보가 없습니다.';
     return st;
   }
-  if (!force && st.key === key && (st.loading || st.data || st.error)) return st;
+  const sync = shared(WORKSPACE_SYNC_KEY);
+  let silent = false;
+  if (!force && st.key === key && (st.loading || st.data || st.error)) {
+    // The overview probe calls GitHub, so automatic refreshes are spaced out.
+    const claim = claimSync(st, sync, insp, 15000, 180000);
+    if (claim !== true) {
+      if (claim > 0 && !st.deferred) {
+        st.deferred = true;
+        cx.timer?.after?.(claim, (ncx) => { st.deferred = false; ncx.notify(); });
+      } return st;
+    }
+    silent = true;
+  }
   const repoChanged = Boolean(st.targetCwd && st.targetCwd !== targetCwd);
-  st.key = key; st.targetCwd = targetCwd; st.loading = true; st.error = null;
+  const seq = st.seq = (st.seq || 0) + 1;
+  st.key = key; st.targetCwd = targetCwd; st.refreshing = silent; st.loading = !silent;
+  if (!silent) { st.error = null; st.syncRev = sync?.rev || 0; }
   if (force || repoChanged) {
     st.commitSha = ''; st.selectedCommit = null; st.fileDiff = null; st.commitDetail = null;
   }
@@ -48,14 +65,14 @@ export const ensureWorkspaceGitLoaded = (view, insp, cx, force = false) => {
   cx.spawn(async (nextCx) => {
     try {
       const data = await probeWorkspaceGit(targetCwd, machine, probeOpts);
-      if (view.gitState?.key !== key) return;
-      view.gitState.loading = false;
-      view.gitState.data = data;
-      view.gitState.error = data ? null : 'Git 정보를 불러오지 못했습니다.';
+      if (view.gitState?.key !== key || st.seq !== seq) return;
+      st.loading = false; st.refreshing = false; st.loadedAt = Date.now();
+      if (silent && !data) return;
+      st.data = data; st.error = data ? null : 'Git 정보를 불러오지 못했습니다.';
     } catch (err) {
-      if (view.gitState?.key !== key) return;
-      view.gitState.loading = false;
-      view.gitState.error = String(err?.message || err);
+      if (view.gitState?.key !== key || st.seq !== seq) return;
+      st.loading = false; st.refreshing = false; st.loadedAt = Date.now();
+      if (!silent) st.error = String(err?.message || err);
     } finally {
       nextCx.notify();
     }
@@ -115,6 +132,8 @@ export const renderOverviewGitCard = (view, git, t) => {
       )));
 };
 
+const openWorktreeLive = (live, nextCx) => { setShared(TARGET_KEY, live.address); run('space.select', { id: live.spaceId }); if (live.tabId) run('tab.select', { id: live.tabId }); run('chat-layout.refresh'); nextCx.notify(); };
+
 export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
   const sem = semanticTokens(t);
   const machine = insp?.machine || null;
@@ -168,18 +187,19 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
         .children(worktrees.map((wt, idx) => {
           const cpKey = `git-wt-${idx}`;
           const copied = view.copiedId === cpKey;
+          const archived = isWorktreeArchived(shared(SIDEBAR_STATE_KEY), wt);
+          const live = findWorktreeLive(wt, data.worktrees, machine, { spaces: spaces(), panes: panes(), agents: agents() });
           return v_flex().id(`git-wt-row-${idx}`).w_full().min_w(0).p(8).gap(5).rounded(7)
-            .bg(wt.isCurrent ? alpha(t.accent, 0.1) : t.surface).border(1).border_color(wt.isCurrent ? t.accent : t.border)
+            .bg(wt.isCurrent ? alpha(t.accent, 0.1) : t.surface).border(1).border_color(wt.isCurrent ? t.accent : t.border).when(archived, (x) => x.opacity(0.6))
             .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
               .when(wt.isCurrent, (x) => x.child(badge('현재', t, true)))
               .child(badge(wt.branch || (wt.detached ? 'detached' : (wt.bare ? 'bare' : 'HEAD')), t, !wt.isCurrent))
               .when(Boolean(wt.head), (x) => x.child(badge(wt.head, t, false)))
               .when(wt.locked, (x) => x.child(badge('locked', t, false)))
               .child(div().flex_1())
-              .when(!wt.bare, (x) => x.child(miniBtn(`git-wt-open-${idx}`, iconLabel('corner-up-right', '탭 열기', t.accent), true, t, () => {
-                if (machine) run('space.new', { folder: wt.path, machine });
-                else run('tab.new', { folder: wt.path });
-              })))
+              .when(Boolean(live) && !wt.isCurrent, (x) => x.child(miniBtn(`git-wt-focus-${idx}`, iconLabel('corner-up-right', '열기', t.accent), true, t, (_ev, nextCx) => openWorktreeLive(live, nextCx))))
+              .when(!wt.bare, (x) => x.child(miniBtn(`git-wt-open-${idx}`, iconLabel('corner-up-right', '탭 열기', t.accent), true, t, () => run(machine ? 'space.new' : 'tab.new', machine ? { folder: wt.path, machine } : { folder: wt.path }))))
+              .when(!wt.bare, (x) => x.child(miniBtn(`git-wt-arch-${idx}`, iconLabel(archived ? 'eye' : 'eye-off', archived ? '복원' : '아카이브', t.muted), false, t, (_ev, nextCx) => { const next = toggleWorktreeArchive(wt, { shared, setShared }); saveSidebarState(nextCx, (d) => persistSidebarState(next, d)); })))
               .child(miniBtn(`git-wt-cp-${idx}`, iconLabel(copied ? 'check' : 'copy', copied ? '복사됨' : '경로 복사', copied ? sem.done : t.muted), false, t, (_ev, nextCx) => copyTextToClipboard(view, cpKey, wt.path, nextCx))))
             .child(div().w_full().min_w(0).truncate().text_size(10).text_color(t.muted).child(wt.path));
         }))

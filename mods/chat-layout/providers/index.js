@@ -47,14 +47,15 @@ const loadProbeScript = async (provider) => {
   const dir = providerDir(appHome);
   let src = await readTextFile(`${dir}/${provider}_probe.py`);
   if (src && provider === 'agy') {
+    const disc = await readTextFile(`${dir}/agy_discover.py`);
     const subHelper = await readTextFile(`${dir}/agy_subagents.py`);
     const helper = await readTextFile(`${dir}/agy_transcript.py`);
     const swarm = await readTextFile(`${dir}/agy_swarm.py`);
     if (helper) {
       const stripImports = (s) => s
         .replace(/^sys\.path\.insert\(.*$/gm, '')
-        .replace(/^from agy_(?:subagents|transcript|swarm) import .*$/gm, '');
-      src = `${subHelper || ''}\n${stripImports(helper)}\n${swarm || ''}\n${stripImports(src)}`;
+        .replace(/^from agy_(?:discover|subagents|transcript|swarm) import .*$/gm, '');
+      src = `${disc || ''}\nreal = real_path\n${subHelper || ''}\n${stripImports(helper)}\n${swarm || ''}\n${stripImports(src)}`;
     }
   } else if (src && (provider === 'omo' || provider === 'codex')) {
     const mod = `${provider}_transcript`;
@@ -70,7 +71,20 @@ const loadProbeScript = async (provider) => {
   return src;
 };
 
-const runProbeScript = async (provider, target) => {
+const extractScreenHint = (rawScreenText) => {
+  const skip = /^(?:[─━═│┌┐└┘├┤┬┴┼▀▄█░▒▓\s>❯$#•·*+\-=~|]+|Antigravity CLI|Gemini |Google AI|Statusline error|Full logs at|ctrl\+|alt\+|shift\+|esc |Type |Ask )/i;
+  const lines = String(rawScreenText || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').split(/\r?\n/)
+    .map((s) => s.replace(/^[│┃\s•·>❯]+/, '').trim())
+    .filter((s) => s.length >= 12 && s.length <= 90 && !skip.test(s) && /[A-Za-z가-힣]{4}/.test(s));
+  const picked = [];
+  for (let i = lines.length - 1; i >= 0 && picked.length < 4; i -= 1) {
+    const clean = lines[i].slice(0, 48).trim();
+    if (clean.length >= 10 && !picked.includes(clean)) picked.push(clean);
+  }
+  return picked.join('\n');
+};
+
+const runProbeScript = async (provider, target, rawScreenText = '') => {
   if (checking() || !target?.address) return null;
   if (provider !== 'agy' && provider !== 'codex' && provider !== 'omo') return null;
   const machine = resolveTargetMachine(target);
@@ -82,7 +96,9 @@ const runProbeScript = async (provider, target) => {
   const fgPid = target.fgPid ? String(target.fgPid) : '';
   const createdMs = target.createdMs ? String(target.createdMs) : '';
   const spaceHint = String(target.spaceName || '').trim();
-  const res = await runRemotePy(src, [cwd, bareAddr, fgPid, createdMs, spaceHint], machine, 10000, scriptPath);
+  const screenHint = provider === 'agy' ? extractScreenHint(rawScreenText) : '';
+  const args = screenHint ? [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint] : [cwd, bareAddr, fgPid, createdMs, spaceHint];
+  const res = await runRemotePy(src, args, machine, 10000, scriptPath);
   return parseProbeJson(res?.stdout);
 };
 
@@ -151,7 +167,7 @@ export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildre
 
 export const probeProvider = async (target, rawScreenText, liveHcChildren) => {
   const provider = detectProvider(target);
-  const probe = await runProbeScript(provider, target);
+  const probe = await runProbeScript(provider, target, rawScreenText);
   return mergeProviderState(provider, probe, rawScreenText, liveHcChildren);
 };
 

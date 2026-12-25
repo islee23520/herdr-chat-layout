@@ -2,13 +2,14 @@ import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { run, setShared, settings, shared, terminals } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB, filterArtifactItems, filterSubagentItems, filterTodoItems } from '../lib/artifact-state.js';
-import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
 import { sendDirectHcMessage } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
 import { renderConfigPanel } from './config-panel.js';
@@ -86,15 +87,12 @@ export const renderRightSidebar = (ctx) => {
     ? (rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms' || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
     : (rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : rawTab));
   if (view.rsLastAddr !== insp.address) {
-    view.rsLastAddr = insp.address || '';
-    view.swarmSelectedWorker = null;
-    view.subSelectedWorker = null;
-    view.diffState = null;
-    view.gitState = null;
-    view.dagState = null;
-    view.configState = null;
+    view.rsLastAddr = insp.address || ''; view.swarmSelectedWorker = null; view.subSelectedWorker = null;
+    view.diffState = null; view.gitState = null; view.dagState = null; view.configState = null;
     view.overviewModelsOpen = false; view.overviewCfgOpen = false; view.doriSbThreadKey = ''; view.doriHcSelectedAddr = '';
   }
+  const syncState = shared(WORKSPACE_SYNC_KEY) || null;
+  if (activeTab === 'dag') markDagStale(view.dagState, insp, syncState);
   const artList = shared(ARTIFACT_LIST_KEY) || {};
   const artItems = Array.isArray(artList.items) ? artList.items : [];
   const artCount = artItems.length;
@@ -118,9 +116,10 @@ export const renderRightSidebar = (ctx) => {
       : (swLive > 0 ? `DAG·Sw ${swLive}` : (dagRunTotal > 0 ? `DAG ${dagRunTotal}` : 'DAG')));
 
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
+  const TAB_TIPS = { overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트 (Todo)', subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', diff: '변경 파일 Diff 보기 및 인용', git: 'Git 브랜치 · 워크트리 · PR', config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록' };
   const tabBtn = (id, label, iconName = '') => {
     const on = activeTab === id;
-    return h_flex().id(`rs-tab-${id}`).h(26).px(6).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
+    return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(26).px(6).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(on ? t.selected : '#00000000')
       .border(1).border_color(on ? t.accent : '#00000000')
       .text_size(9.5).font_semibold().text_color(on ? t.foreground : t.muted)
@@ -162,18 +161,21 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('rooms', '룸', 'bot'))
       .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
-      .child(tabBtn('members', '멤버', 'bot'))
-      .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
-      .child(tabBtn('todos', searching ? cntTab('Todo', todoFiltered) : (todoTotal > 0 ? `Todo ${todoDone}/${todoTotal}` : 'Todo'), 'list-checks'))
-      .child(tabBtn('subagents', cntTab('Sub', searching ? subFiltered : subTotal), 'cpu'))
-      .child(tabBtn('dag', dagLabel, 'sparkles'))
       .child(tabBtn('diff', 'Diff', 'code'))
       .child(tabBtn('git', 'Git', 'git-branch'))
+      .child(tabBtn('todos', searching ? cntTab('Todo', todoFiltered) : (todoTotal > 0 ? `Todo ${todoDone}/${todoTotal}` : 'Todo'), 'list-checks'))
+      .child(tabBtn('artifacts', cntTab('Art', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
+      .child(tabBtn('subagents', cntTab('Sub', searching ? subFiltered : subTotal), 'cpu'))
+      .child(tabBtn('dag', dagLabel, 'sparkles'))
+      .child(tabBtn('members', '멤버', 'bot'))
       .child(tabBtn('config', '설정', 'wrench')));
 
   const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
     .child(tabsStrip)
-    .child(h_flex().id('rs-search-toggle').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+    .child(h_flex().id('rs-sync-now').tooltip('오른쪽 패널 지금 동기화').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer().hover((st) => st.bg(t.hover))
+      .on_click((_e, nextCx) => { emitWorkspaceSync({ cwd: insp.cwd || insp.folder || '', address: insp.address || '', reason: 'manual', setShared, shared }); nextCx.notify(); })
+      .child(uiIcon('rotate', 12, t.muted)))
+    .child(h_flex().id('rs-search-toggle').tooltip(searchOpen ? '패널 검색 닫기' : '패널 내 검색 열기').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .bg(searchOpen ? t.selected : '#00000000')
       .border(1).border_color(searchOpen ? t.accent : '#00000000')
       .hover((st) => st.bg(searchOpen ? t.selected : t.hover))
@@ -191,7 +193,7 @@ export const renderRightSidebar = (ctx) => {
         nextCx.notify();
       })
       .child(uiIcon('search', 12, searchOpen ? t.accent : t.muted)))
-    .child(h_flex().id('rs-close').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+    .child(h_flex().id('rs-close').tooltip('오른쪽 패널 닫기').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => run('layout.hide', { id: 'artifact-pane' }))
       .child(uiIcon('x', 12, t.muted)));

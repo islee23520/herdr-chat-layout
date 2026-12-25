@@ -1,22 +1,61 @@
 import { div } from 'gpui-kit';
-import { h_flex, v_flex } from 'gpui-base';
-import { machines, run, setAgentOrder, settings, shared, spaces } from 'herdr';
-import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
+import { InputState, h_flex, v_flex } from 'gpui-base';
+import { machines, run, setAgentOrder, setShared, settings, shared, spaces } from 'herdr';
+import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, SIDEBAR_STATE_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
 import { openHcSessionInChat } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText, formatDoriHcStatusMeta } from '../lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { clearDrag } from '../lib/drag-reorder.js';
+import { clearSplitDrag } from '../lib/split-layout.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { PINNED_KEY } from '../lib/pins.js';
-import { effectiveSidebarWidth, groupSessionsByMachine, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import {
+  archiveCompletedAndSave, hydrateSidebarState, normalizeSidebarState, setViewModeAndSave,
+} from '../lib/sidebar-archive.js';
+import {
+  effectiveSidebarWidth, filterSidebarGroups, groupSessionsByMachine, groupSessionsByProject, isCollapsed, toggleCollapsed,
+} from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { badge, botAvatar, dot, uiIcon } from './primitives.js';
 import { buildMachineRows } from './sidebar-machines.js';
 import { renderPinnedSection } from './sidebar-pins.js';
+import {
+  SEARCH_PLACEHOLDER, buildProjectRows, renderArchivedSection, renderSearchBar, renderViewModeSwitch,
+  saveSidebarState, sidebarDeps,
+} from './sidebar-projects.js';
 import { isCompactSidebar, renderSidebarRail } from './sidebar-rail.js';
+
+// Safe to call repeatedly: from init() with InputState, or from render without it.
+export const initSidebarControls = (view, cx, deps = {}) => {
+  if (!view.sidebarHydrated) {
+    view.sidebarHydrated = true;
+    hydrateSidebarState(sidebarDeps());
+  }
+  if (view.sidebarSearchInput || !deps.InputState) return;
+  const input = deps.InputState.new({ placeholder: SEARCH_PLACEHOLDER });
+  input.on('change', (_e, nextCx) => {
+    view.sidebarQuery = input.value();
+    nextCx.notify();
+  });
+  view.sidebarSearchInput = input;
+};
+
+const toggleSearch = (view, cx) => {
+  const open = !(view.sidebarSearchOpen || view.sidebarQuery);
+  initSidebarControls(view, cx, { InputState });
+  view.sidebarSearchOpen = open;
+  if (open) {
+    view.sidebarSearchInput?.focus?.();
+  } else {
+    view.sidebarQuery = '';
+    view.sidebarSearchInput?.set_value?.('');
+  }
+  cx.notify();
+};
 
 export const renderSidebar = (ctx) => {
   const { view, t, channel, allAgents, allPanes, paneMap, liveTerminals, activeTarget } = ctx;
+  initSidebarControls(view, null);
   const sem = semanticTokens(t);
   const chatAgents = allAgents.filter(isRealAgent);
   setAgentOrder(chatAgents.map((a) => a.address));
@@ -48,17 +87,29 @@ export const renderSidebar = (ctx) => {
     });
   }
 
-  const machineRows = buildMachineRows({
-    view, t, col, machineGroups: allMachineGroups, hasDef, pins, activeTarget, doriSelected,
-  });
+  const sidebarState = normalizeSidebarState(shared(SIDEBAR_STATE_KEY));
+  const projectsMode = sidebarState.viewMode === 'projects';
+  const query = view.sidebarQuery || '';
+  const searchOpen = Boolean(view.sidebarSearchInput && (view.sidebarSearchOpen || query));
+  const archivedSet = new Set(sidebarState.archived.map((e) => e.key));
+  const { projects, archivedItems } = groupSessionsByProject({ machineGroups: allMachineGroups, archivedSet, query });
+  const doneEntries = projects.flatMap((p) => p.items)
+    .filter((i) => i.canQuickArchive && !archivedSet.has(i.key))
+    .map((i) => ({ ...i.archiveEntry, status: i.status }));
+  const mainRows = projectsMode
+    ? buildProjectRows({ view, t, col, projects, hasDef, pins, activeTarget, doriSelected, searching: Boolean(query), archivedSet })
+    : buildMachineRows({
+      view, t, col, machineGroups: filterSidebarGroups(allMachineGroups, query).groups, hasDef, pins, activeTarget, doriSelected, archivedSet,
+    });
 
-  const sectionToggle = (id, key, label, count, accent = false) => {
+  const sectionToggle = (id, key, label, count, accent = false, action = null) => {
     const hidden = isCollapsed(col, key);
     return h_flex().id(id).px(10).pt(10).pb(3).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
       .on_click((_e, cx) => { toggleCollapsed(col, key); cx.notify(); })
       .child(uiIcon(hidden ? 'chevron-right' : 'chevron-down', 10, t.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(10).font_semibold().text_color(accent ? t.accent : t.muted).child(label))
-      .child(badge(String(count), t, accent));
+      .child(badge(String(count), t, accent))
+      .when(Boolean(action), (e) => e.child(action));
   };
 
   const footerBadge = (label, color) =>
@@ -67,32 +118,49 @@ export const renderSidebar = (ctx) => {
 
   const needsHidden = isCollapsed(col, 'sec:needs-answer');
   const directHidden = isCollapsed(col, 'sec:direct');
-  const machinesHidden = isCollapsed(col, 'sec:machines');
+  const mainKey = projectsMode ? 'sec:projects' : 'sec:machines';
+  const mainHidden = isCollapsed(col, mainKey);
+  const cleanupBtn = projectsMode && doneEntries.length > 0
+    ? h_flex().id('sidebar-archive-done').tooltip('완료된 워크트리·세션 일괄 아카이브').h(18).px(5).gap(3).rounded(4).flex_shrink(0).items_center().cursor_pointer()
+      .text_size(9.5).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); saveSidebarState(cx, (d) => archiveCompletedAndSave(doneEntries, d)); })
+      .child(uiIcon('check', 10, t.muted))
+      .child('완료 정리')
+    : null;
   const aggStatus = blockedAgents.length > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
 
   return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
-    .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
+    .on_mouse_up('left', (_e, cx) => { view._pendingSplit = null; clearDrag(view, cx); clearSplitDrag({ setShared }); cx.notify(); })
     .on_size_change((sz, cx) => {
       const w = effectiveSidebarWidth(sz?.width, settings()?.zoom);
       if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) { view.sidebarWidth = w; cx.notify(); }
     })
-    .child(h_flex().h(40).flex_shrink(0).px(10).items_center().gap(2).min_w(0).overflow_hidden().border_b(1).border_color(t.border)
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().child('Workspaces'))
-      .when(hasDef, (e) => e.child(
-        h_flex().id('sidebar-quick-agent').size(22).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-          .text_color(t.accent).hover((st) => st.bg(t.hover))
-          .on_click(() => quickLaunchDefault(channel))
-          .child(uiIcon('sparkles', 12, t.accent))
-      ))
-      .child(h_flex().id('sidebar-new-tab').size(22).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-        .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
-        .on_click(() => openLauncherOverlay(channel))
-        .child(uiIcon('plus', 12, t.muted)))
-      .child(h_flex().id('sidebar-compact-btn').size(22).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+    .child(h_flex().h(40).flex_shrink(0).px(10).items_center().gap(3).min_w(0).overflow_hidden().border_b(1).border_color(t.border)
+      .child(div().flex_1().min_w(0).overflow_hidden().child(renderViewModeSwitch(sidebarState.viewMode, t,
+        (mode, cx) => saveSidebarState(cx, (d) => setViewModeAndSave(mode, d)))))
+      .child(h_flex().id('sidebar-search-btn').tooltip('프로젝트 · 워크트리 · 세션 검색').size(24).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+        .bg(searchOpen ? t.selected : '#00000000').hover((st) => st.bg(t.hover))
+        .on_click((_e, cx) => toggleSearch(view, cx))
+        .child(uiIcon('search', 12, t.muted)))
+      .child(h_flex().id('sidebar-compact-btn').tooltip('사이드바 아이콘 레일로 접기').size(24).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
         .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('layout.resize', { id: 'sidebar', px: 64 }))
         .child(uiIcon('panel', 12, t.muted))))
+    .child(h_flex().flex_shrink(0).px(8).pt(7).pb(4).gap(4).items_center().min_w(0)
+      .child(h_flex().id('sidebar-new-tab').tooltip('새 에이전트 또는 터미널 세션 열기').flex_1().h(30).px(10).gap(6).rounded(7).items_center().cursor_pointer()
+        .bg(t.raised).border(1).border_color(t.border).text_size(11.5).font_semibold().text_color(t.foreground)
+        .hover((st) => st.bg(t.hover).border_color(t.accent))
+        .on_click(() => openLauncherOverlay(channel))
+        .child(uiIcon('plus', 13, t.accent)).child('새 세션'))
+      .when(hasDef, (e) => e.child(
+        h_flex().id('sidebar-quick-agent').tooltip('기본 에이전트 즉시 실행').h(30).px(8).gap(4).flex_shrink(0).rounded(7).items_center().justify_center().cursor_pointer()
+          .bg(t.raised).border(1).border_color(t.border).text_size(11).font_medium().text_color(t.accent)
+          .hover((st) => st.bg(t.hover).border_color(t.accent))
+          .on_click(() => quickLaunchDefault(channel))
+          .child(uiIcon('sparkles', 12, t.accent)).child('빠른실행')
+      )))
+    .when(searchOpen, (e) => e.child(renderSearchBar(view.sidebarSearchInput, t, (cx) => toggleSearch(view, cx))))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_y_scrollbar().pb(12)
       .when(Boolean(doriTarget), (el) => el
         .child(sectionToggle('sec-direct-hdr', 'sec:direct', String(doriTarget.name || 'Dori').toUpperCase(), 1, true))
@@ -168,8 +236,12 @@ export const renderSidebar = (ctx) => {
             .child(badge('ANSWER', t, false));
         }))))
       .child(renderPinnedSection({ view, t, col, machineGroups: allMachineGroups, activeTarget, doriSelected }) || div())
-      .child(sectionToggle('sec-machines-hdr', 'sec:machines', 'MACHINES', allMachineGroups.length))
-      .when(!machinesHidden, (x) => x.children(machineRows)))
+      .child(projectsMode
+        ? sectionToggle('sec-projects-hdr', mainKey, 'PROJECTS', projects.length, false, cleanupBtn)
+        : sectionToggle('sec-machines-hdr', mainKey, 'MACHINES', allMachineGroups.length))
+      .when(!mainHidden, (x) => x.children(mainRows))
+      .when(sidebarState.archived.length > 0, (x) => x.children(
+        renderArchivedSection({ view, t, col, entries: sidebarState.archived, liveItems: [...archivedItems, ...projects.flatMap((p) => p.items).filter((i) => archivedSet.has(i.key) || archivedSet.has(i.spaceKey))] }))))
     .child(h_flex().h(32).flex_shrink(0).px(10).gap(5).items_center().min_w(0).overflow_hidden().border_t(1).border_color(t.border)
       .child(dot(aggStatus, t))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`${allMachineGroups.length}M · ${chatAgents.length}A`))

@@ -48,7 +48,7 @@ export const hydrateChatPrefs = async () => {
   if (typeof parsed.verbose === 'boolean' && typeof shared(VERBOSE_KEY) !== 'boolean') {
     setShared(VERBOSE_KEY, parsed.verbose);
   }
-  if ((parsed.viewMode === 'chat' || parsed.viewMode === 'terminal') && typeof shared(VIEW_MODE_KEY) !== 'string') {
+  if ((parsed.viewMode === 'chat' || parsed.viewMode === 'split' || parsed.viewMode === 'terminal') && typeof shared(VIEW_MODE_KEY) !== 'string') {
     setShared(VIEW_MODE_KEY, parsed.viewMode);
   }
 };

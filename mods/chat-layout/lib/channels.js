@@ -14,6 +14,8 @@ export const DORI_FEED_KEY = 'chat-layout.dori-feed';
 export const DORI_ACTION_KEY = 'chat-layout.dori-action';
 export const DORI_HC_SENT_KEY = 'chat-layout.dori-hc-sent';
 export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert';
+export const SIDEBAR_STATE_KEY = 'chat-layout.sidebar-state';
+export const WORKSPACE_SYNC_KEY = 'chat-layout:workspace-sync';
 
 const GUI_CONFIG_CMD_RE = /^\/(?:model|models|config|settings|approvals|permissions|effort|thinking)$/i;
 
@@ -21,7 +23,7 @@ export const isGuiConfigCommand = (rawCmd) => GUI_CONFIG_CMD_RE.test(String(rawC
 
 export const resolveVerboseMode = (val) => (typeof val === 'boolean' ? val : true);
 
-export const resolveViewMode = (val) => (val === 'terminal' ? 'terminal' : 'chat');
+export const resolveViewMode = (val) => (val === 'terminal' ? 'terminal' : (val === 'split' ? 'split' : 'chat'));
 
 export const resolveTargetMachine = (target) => {
   if (!target) return null;
@@ -59,6 +61,11 @@ export const isRealAgent = (a) => Boolean(a?.program?.agent);
 export const wantsTerminalView = (item, viewMode = 'chat') => {
   if (!item || item.isDori || item.isRoom || item.isSubAgent || item.paneId === null) return false;
   return resolveViewMode(viewMode) === 'terminal';
+};
+
+export const wantsSplitChatTerminal = (item, viewMode = 'chat') => {
+  if (!item || item.isDori || item.isRoom || item.isSubAgent || item.paneId === null) return false;
+  return resolveViewMode(viewMode) === 'split';
 };
 
 export const describeAgent = (a, paneMap) => {
@@ -239,29 +246,14 @@ export const resolveTargetItem = (channel, allItems, savedAddr, focusedTerm) => 
 };
 
 export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, savedAddr, doriInfo, focusedTerm, makeDoriFn, liveTerminals = [], roomResolver = null) => {
-  if (typeof savedAddr === 'string' && savedAddr.startsWith('dori://') && doriInfo?.detected && makeDoriFn) {
-    return makeDoriFn(doriInfo);
-  }
-  if (typeof savedAddr === 'string' && savedAddr.startsWith('room://') && typeof roomResolver === 'function') {
-    const rm = roomResolver(savedAddr);
-    if (rm) return rm;
-  }
+  if (typeof savedAddr === 'string' && savedAddr.startsWith('dori://') && doriInfo?.detected && makeDoriFn) return makeDoriFn(doriInfo);
+  if (typeof savedAddr === 'string' && savedAddr.startsWith('room://') && typeof roomResolver === 'function') { const rm = roomResolver(savedAddr); if (rm) return rm; }
   if (typeof savedAddr === 'string' && savedAddr && !allItems.some((it) => it.address === savedAddr)) {
     const liveTm = (liveTerminals || []).find((tm) => tm?.address === savedAddr && tm.state === 'live') || null;
     const orphan = (allAgents || []).filter(isRealAgent).find((a) => a.address === savedAddr);
     if (orphan && !orphan.space && (!orphan.pane || !paneMap?.has(orphan.pane))) {
-      const base = describeAgent(orphan, paneMap || new Map());
-      const cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
-      return {
-        ...base,
-        paneId: paneMap?.has(orphan.pane) ? base.paneId : null,
-        cwd,
-        folder: shortPath(cwd) || base.folder,
-        fgPid: liveTm?.foreground?.pid || null,
-        createdMs: liveTm?.created_ms || null,
-        tmAgent: liveTm?.agent || null,
-        tmTemplate: liveTm?.template || null,
-      };
+      const base = describeAgent(orphan, paneMap || new Map()), cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
+      return { ...base, paneId: paneMap?.has(orphan.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };
     }
     if (liveTm) return describeSubTerminal(liveTm, null);
   }

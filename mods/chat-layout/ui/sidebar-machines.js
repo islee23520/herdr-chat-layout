@@ -9,23 +9,29 @@ import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { isPinned, makeItemPin, makeSpacePin, pinKeyForItem, pinKeyForSpace } from '../lib/pins.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { formatSessionDisplayLabel } from '../lib/session-title.js';
+import { archiveKeyForItem, archiveKeyForSpace, archiveKeyForWorkspace } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { personaAccentColor } from './persona-avatar.js';
 import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
 import { closeBtn, pinBtn, renderPersonaSidebarRow, renderSubRow } from './sidebar-pins.js';
+import { archiveBtn } from './sidebar-projects.js';
 
 const statusCountTag = (label, color) =>
   h_flex().h(16).px(3).flex_shrink(0).items_center().justify_center()
     .text_size(9.5).font_medium().text_color(color).child(label);
 
 export const buildMachineRows = ({
-  view, t, col, machineGroups, hasDef, pins, activeTarget, doriSelected,
+  view, t, col, machineGroups, hasDef, pins, activeTarget, doriSelected, archivedSet = new Set(),
 }) => {
   const sem = semanticTokens(t);
   const personaStore = shared(PERSONAS_KEY), dutyMap = shared(SESSION_DUTIES_KEY);
   const rows = [];
   const stop = (_e, cx) => cx.stop_propagation();
+  // Blocked rows stay visible even when archived.
+  const isHiddenRow = (blocked, ...keys) => !blocked && keys.some((k) => archivedSet.has(k));
+  const entryFor = (kind, key, id, label, cwd) => ({ key, kind, id, label, folder: cwd || '' });
 
   const chevron = (id, key, defaultCollapsed = false) => {
     const hidden = isCollapsed(col, key, defaultCollapsed);
@@ -62,13 +68,13 @@ export const buildMachineRows = ({
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child(mg.label))
         .child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(String(mg.sessionCount)))
         .when(hasDef && mg.ready, (e) => e.child(
-          h_flex().id(`m-quick-${mg.id}`).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+          h_flex().id(`m-quick-${mg.id}`).tooltip('이 머신에서 기본 에이전트 실행').size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
             .hover((st) => st.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); quickLaunchDefault(launchCtx); })
             .child(uiIcon('sparkles', 11, t.muted))
         ))
         .when(mg.ready || mg.status !== 'unavailable', (e) => e.child(
-          h_flex().id(`m-add-${mg.id}`).size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+          h_flex().id(`m-add-${mg.id}`).tooltip('이 머신에 새 세션 열기').size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
             .hover((st) => st.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(launchCtx); })
             .child(uiIcon('plus', 11, t.muted))
@@ -91,6 +97,8 @@ export const buildMachineRows = ({
     for (const { space: s, tabItems = [], subItems = [], summary, workspaces } of mg.spaces) {
       if (workspaces && workspaces.length >= 2) {
         for (const ws of workspaces) {
+          const wsKey = archiveKeyForWorkspace(ws);
+          if (isHiddenRow(ws.summary?.blockedCount, wsKey, archiveKeyForSpace(s))) continue;
           const wsSessions = [...(ws.tabItems || []), ...(ws.subItems || [])];
           const wsPMap = resolveProjectPersonas(wsSessions, personaStore, dutyMap);
           const wsRoomOn = Boolean(s.active && !doriSelected && activeTarget?.isRoom);
@@ -118,6 +126,7 @@ export const buildMachineRows = ({
               .when(wsBlocked > 0, (e) => e.child(statusCountTag(wsBlocked > 1 ? `대기 ${wsBlocked}` : '대기', sem.blocked)))
               .when(wsWorking > 1, (e) => e.child(statusCountTag(`작업중 ${wsWorking}`, sem.working)))
               .when(Boolean(wsPin), (e) => e.child(pinBtn(`pin-ws-${ws.key}`, wsPin, isPinned(pins, wsPin.key), t)))
+              .child(archiveBtn(`arch-ws-${ws.key}`, entryFor('workspace', wsKey, ws.key, ws.label, ws.cwd), t, archivedSet.has(wsKey)))
           );
           if (ws.tabItems?.length > 0 && !wsHidden) {
             for (const sess of ws.tabItems.slice(0, 8)) rows.push(renderPersonaSidebarRow(sess, wsPMap.get(sess.address), { activeTarget, doriSelected, view, t, openOverlay }));
@@ -125,6 +134,8 @@ export const buildMachineRows = ({
         }
         continue;
       }
+      const spKey = archiveKeyForSpace(s);
+      if (isHiddenRow(summary?.aggStatus === 'blocked', spKey)) continue;
       const spSessions = [...tabItems, ...subItems];
       const pMap = resolveProjectPersonas(spSessions, personaStore, dutyMap);
       const isSpActive = Boolean(s.active && !doriSelected);
@@ -163,6 +174,7 @@ export const buildMachineRows = ({
           .when(spBlocked > 0, (e) => e.child(statusCountTag(spBlocked > 1 ? `대기 ${spBlocked}` : '대기', sem.blocked)))
           .when(spWorking > 1, (e) => e.child(statusCountTag(`작업중 ${spWorking}`, sem.working)))
           .child(pinBtn(`pin-sp-${s.id}`, makeSpacePin(s), isPinned(pins, pinKeyForSpace(s)), t))
+          .child(archiveBtn(`arch-sp-${s.id}`, entryFor('space', spKey, s.id, s.name, s.folder), t, archivedSet.has(spKey)))
       );
       if (tabItems.length > 0 && !memHidden) {
         for (const sess of tabItems.slice(0, 8)) rows.push(renderPersonaSidebarRow(sess, pMap.get(sess.address), { activeTarget, doriSelected, view, t, openOverlay }));
@@ -171,6 +183,8 @@ export const buildMachineRows = ({
 
     const orphanPMap = resolveProjectPersonas(mg.orphanAgents.map((x) => x.info), personaStore, dutyMap);
     for (const { info, children } of mg.orphanAgents) {
+      const itemKey = archiveKeyForItem(info);
+      if (isHiddenRow(info.status === 'blocked' || children.some((c) => c.status === 'blocked'), itemKey)) continue;
       const isSel = !doriSelected && activeTarget?.address === info.address;
       const oKey = `m-ag-${info.address}`;
       const subKey = `sub:${info.address}`;
@@ -183,11 +197,12 @@ export const buildMachineRows = ({
           .hover((st) => st.bg(isSel ? t.selected : t.hover))
           .on_click((_e, cx) => view.selectItem(info, false, cx))
           .child(dot(info.status, t))
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : opAcc).child(op?.displayName || info.name))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : opAcc).child(formatSessionDisplayLabel(info, op)))
           .when(Boolean(miniStatusTag(info.status, t)), (e) => e.child(miniStatusTag(info.status, t)))
           .child(badge(bareAddr(info.address), t, isSel).max_w(58).truncate())
           .when(children.length > 0, (e) => e.child(subTogglePill(`sub-tog-${info.address}`, subKey, children.length)))
           .child(pinBtn(`pin-${oKey}`, makeItemPin(info), isPinned(pins, pinKeyForItem(info)), t))
+          .child(archiveBtn(`arch-${oKey}`, entryFor('item', itemKey, info.address, info.name, info.cwd), t, archivedSet.has(itemKey)))
           .child(closeBtn(`kill-${oKey}`, oKey, '?', view, t, () => run('terminal.kill', { terminal: info.address })))
       );
       if (children.length > 0 && !isCollapsed(col, subKey)) {

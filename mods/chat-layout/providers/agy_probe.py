@@ -1,6 +1,7 @@
 import hashlib, json, os, re, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from agy_discover import lookup_db_title, match_by_screen_hint, query_db_candidates, real_path as real
 from agy_subagents import collect_dag_reports
 from agy_swarm import collect_dags_summary, collect_statusline_prefs, collect_swarm
 from agy_transcript import IMG_EXTS, parse_steps, read_tail_lines, reduce_transcript
@@ -14,8 +15,7 @@ CHECK_DONE_RE, CHECK_TODO_RE = re.compile(r"^\s*[-*]\s+\[[xX]\]\s+", re.M), re.c
 
 def read_json(p):
     try:
-        with open(p, "r", encoding="utf-8", errors="replace") as fh:
-            v = json.load(fh)
+        with open(p, "r", encoding="utf-8", errors="replace") as fh: v = json.load(fh)
         return v if isinstance(v, dict) else None
     except IO_ERR: return None
 
@@ -26,16 +26,9 @@ def read_text(p):
     except OSError: return ""
 
 
-def real(p):
-    try: return os.path.normcase(os.path.realpath(p)) if p else ""
-    except OSError: return ""
-
-
 def fmt_dur(sec):
-    try:
-        s = int(max(0, float(sec)))
-    except (ValueError, TypeError):
-        return ""
+    try: s = int(max(0, float(sec)))
+    except (ValueError, TypeError): return ""
     return f"{s // 86400}d{(s % 86400) // 3600}h" if s >= 86400 else (f"{s // 3600}h{(s % 3600) // 60}m" if s >= 3600 else f"{max(1, (s + 59) // 60)}m")
 
 
@@ -43,18 +36,21 @@ def conv_mtime(agy_dir, cid, fallback_ts=0.0):
     best = float(fallback_ts or 0.0)
     for fp in (os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl"), os.path.join(agy_dir, "presence", f"{cid}.lock")):
         try:
-            if os.path.isfile(fp):
-                best = max(best, os.path.getmtime(fp))
-        except OSError:
-            pass
+            if os.path.isfile(fp): best = max(best, os.path.getmtime(fp))
+        except OSError: pass
     return best
 
 
-def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0.0, home_norm="", space_hint=""):
+def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0.0, home_norm="", space_hint="", screen_hint=""):
+    def has_brain(cid):
+        return bool(cid and os.path.isfile(os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl")))
     def fresh_ok(cid, ts=0.0):
         return created_s <= 0 or conv_mtime(agy_dir, cid, ts) >= (created_s - 30.0)
     def base_eq(p):
         return bool(space_hint and os.path.basename(str(p or "").rstrip("\\/")).lower() == space_hint)
+    if screen_hint:
+        scr_hit = match_by_screen_hint(agy_dir, screen_hint, has_brain, fresh_ok, now)
+        if scr_hit: return scr_hit[1], scr_hit[2], scr_hit[3]
     if fg_pid > 0 and os.path.isdir(surface_base):
         best = None
         try:
@@ -68,7 +64,7 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
                 kw, td = read_json(os.path.join(sdir, "active_keyword.json")) or {}, read_json(os.path.join(sdir, "active_todos.json")) or {}
                 cid = str(kw.get("convId") or td.get("convId") or "").strip()
                 if not cid: continue
-                sc = (int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), int(bool(sl and sl.get("conversation_id") == cid)), conv_mtime(agy_dir, cid, max(float(kw.get("ts") or 0), float(td.get("ts") or 0))))
+                sc = (int(has_brain(cid)), int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), int(bool(sl and sl.get("conversation_id") == cid)), conv_mtime(agy_dir, cid, max(float(kw.get("ts") or 0), float(td.get("ts") or 0))))
                 if best is None or sc > best[0]: best = (sc, cid, str(kw.get("cwd") or ""))
         except OSError: pass
         if best: return best[1], "pid", best[2]
@@ -81,31 +77,32 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
         cid = sl["conversation_id"].strip()
         if fresh_ok(cid, float(sl.get("ts") or 0)):
             return cid, "statusline_space", str(sl.get("cwd") or "")
-    if (cwd_norm or broad) and os.path.isdir(surface_base):
-        best_ts, best_cid, best_cwd, best_src = 0.0, "", "", "surface_cwd"
-        try:
-            for dn in os.listdir(surface_base):
-                if dn[:1] in ("_", "."):
-                    continue
-                kw = read_json(os.path.join(surface_base, dn, "active_keyword.json"))
-                if not (kw and kw.get("convId")):
-                    continue
-                kw_cwd = str(kw.get("cwd") or "")
-                exact = bool(cwd_norm and real(kw_cwd) == cwd_norm)
-                if not (exact or (broad and base_eq(kw_cwd))):
-                    continue
-                ts, cid = float(kw.get("ts") or 0), str(kw["convId"]).strip()
-                if fresh_ok(cid, ts) and ts > best_ts:
-                    best_ts, best_cid, best_cwd, best_src = ts, cid, kw_cwd, ("surface_cwd" if exact else "surface_space")
-        except OSError:
-            best_cid = ""
-        if best_cid:
-            return best_cid, best_src, best_cwd
-        if cwd_norm:
+    if cwd_norm or broad:
+        best_sc, best_cid, best_cwd, best_src = None, "", "", "surface_cwd"
+        if os.path.isdir(surface_base):
+            try:
+                for dn in os.listdir(surface_base):
+                    if dn[:1] in ("_", "."): continue
+                    kw = read_json(os.path.join(surface_base, dn, "active_keyword.json"))
+                    if not (kw and kw.get("convId")): continue
+                    kw_cwd = str(kw.get("cwd") or "")
+                    exact = bool(cwd_norm and real(kw_cwd) == cwd_norm)
+                    if not (exact or (broad and base_eq(kw_cwd))): continue
+                    ts, cid = float(kw.get("ts") or 0), str(kw["convId"]).strip()
+                    if not fresh_ok(cid, ts): continue
+                    sc = (int(has_brain(cid)), 0, 0, 1, int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), ts if ts > 0 else conv_mtime(agy_dir, cid, ts))
+                    if best_sc is None or sc > best_sc: best_sc, best_cid, best_cwd, best_src = sc, cid, kw_cwd, ("surface_cwd" if exact else "surface_space")
+            except OSError: best_cid = ""
+        db_hit = query_db_candidates(agy_dir, cwd_norm, broad, base_eq, has_brain, fresh_ok, created_s, now)
+        if db_hit and (best_sc is None or db_hit[0] > best_sc):
+            return db_hit[1], db_hit[2], db_hit[3]
+        if best_cid and has_brain(best_cid): return best_cid, best_src, best_cwd
+        if cwd_norm and os.path.isdir(surface_base):
             ckey = hashlib.sha256(cwd_norm.encode("utf-8", "replace")).hexdigest()[:12]
             ctodo = read_json(os.path.join(surface_base, "_cwd_todos", f"{ckey}.json")) or {}
-            if ctodo.get("convId") and fresh_ok(str(ctodo["convId"]).strip(), float(ctodo.get("ts") or 0)):
+            if ctodo.get("convId") and fresh_ok(str(ctodo["convId"]).strip(), float(ctodo.get("ts") or 0)) and has_brain(str(ctodo["convId"]).strip()):
                 return str(ctodo["convId"]).strip(), "cwd_todos", ""
+        if best_cid: return best_cid, best_src, best_cwd
     return "", "", ""
 
 
@@ -228,7 +225,7 @@ def infer_repo_from_brain(brain_dir, home_norm, space_hint=""):
 
 
 def main():
-    cwd_arg, bare_addr, space_hint = (sys.argv[1] if len(sys.argv) > 1 else ""), (sys.argv[2] if len(sys.argv) > 2 else ""), (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower()
+    cwd_arg, bare_addr, space_hint, screen_hint = (sys.argv[1] if len(sys.argv) > 1 else ""), (sys.argv[2] if len(sys.argv) > 2 else ""), (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower(), (sys.argv[6] if len(sys.argv) > 6 else "")
     try:
         fg_pid = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].strip() else 0
         created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
@@ -240,7 +237,7 @@ def main():
     surface_base = os.environ.get("OMO_SURFACE_BASE", "").strip() or os.path.join(tempfile.gettempdir(), "omo-native-surface")
     sl = read_json(os.path.join(agy_dir, "statusline-last.json")) or {}
     cfg = read_json(os.path.join(agy_dir, "settings.json")) or {}
-    conv_id, conv_source, res_cwd = resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid, created_s, home_norm, space_hint)
+    conv_id, conv_source, res_cwd = resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid, created_s, home_norm, space_hint, screen_hint)
     if not conv_id:
         return print("null")
     eff_cwd, sl_ok = res_cwd or (cwd_arg if cwd_norm and cwd_norm != home_norm else ""), bool(sl.get("conversation_id") == conv_id)
@@ -267,7 +264,8 @@ def main():
     goal, plan, dags, dag_reports, mem = collect_workspace(eff_cwd or cwd_arg, conv_id, home, now, surface_base, brain_dir)
     tl = todos or []
     act_todo = next((str(x.get("title") or "") for x in tl if isinstance(x, dict) and x.get("status") == "in_progress" and x.get("title")), "")
-    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": cycle_mode, "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "statuslinePrefs": collect_statusline_prefs(agy_dir), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "dagReports": dag_reports, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act_todo, "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
+    conv_title = lookup_db_title(agy_dir, conv_id)
+    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "convTitle": conv_title, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": cycle_mode, "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "statuslinePrefs": collect_statusline_prefs(agy_dir), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "dagReports": dag_reports, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act_todo, "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
 
 
 if __name__ == "__main__":

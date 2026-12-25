@@ -258,3 +258,5 @@ export const filterSidebarGroups = (machineGroups = [], query = '') => {
   }
   return { groups: out, active: true };
 };
+
+export { groupSessionsByProject } from './sidebar-archive.js';

@@ -9,7 +9,9 @@ import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem, reorderPinList, resolvePinnedRows, savePins, togglePinList } from '../lib/pins.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { formatSessionDisplayLabel, formatSessionMonogram } from '../lib/session-title.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { clearSplitDrag, startSplitDrag } from '../lib/split-layout.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, botAvatar, dot, miniStatusTag, uiIcon } from './primitives.js';
 
@@ -17,7 +19,7 @@ export const closeBtn = (id, key, label, view, t, onConfirm) => {
   const sem = semanticTokens(t);
   const confirming = view.isConfirming(key);
   const stop = (_e, cx) => cx.stop_propagation();
-  return h_flex().id(id).h(20).px(4).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+  return h_flex().id(id).tooltip(confirming ? '한 번 더 클릭해 종료' : '세션 종료').h(20).px(4).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
     .bg(confirming ? alpha(sem.blocked, 0.25) : '#00000000')
     .text_color(confirming ? sem.blocked : t.dim)
     .hover((st) => st.bg(alpha(sem.blocked, 0.2)).text_color(sem.blocked))
@@ -35,28 +37,41 @@ export const renderPersonaSidebarRow = (sess, persona, { activeTarget, doriSelec
   const acc = personaAccentColor(p?.colorIdx, t);
   const tag = miniStatusTag(sess.status, t);
   const shortId = bareAddr(sess.address);
-  const dutyLine = p?.duty || (p?.role && p.role !== p.runtime ? p.role : '') || p?.runtime || '';
+  const label = formatSessionDisplayLabel(sess, p);
+  const avP = p ? { ...p, displayName: label, monogram: formatSessionMonogram(sess, p) } : p;
+  const dutyLine = p?.duty || (p?.role && p.role !== p.runtime ? p.role : '') || '';
   const showRt = Boolean(p?.runtime && dutyLine && p.runtime !== dutyLine && p.runtime !== p.role);
+  const dragPayload = { kind: 'item', address: sess.address, spaceId: sess.spaceId || '', label };
   return h_flex().id(`sp-persona-${sess.address}`).ml(16).mr(6).px(6).py(4).gap(7)
     .items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
     .bg(isSel ? t.selected : '#00000000').border_l(2).border_color(isSel ? t.accent : '#00000000')
     .hover((st) => st.bg(isSel ? t.selected : t.hover))
-    .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
-    .on_click((_e, cx) => { cx.stop_propagation(); view.selectItem(sess, false, cx); })
-    .child(personaAvatar(p, sess.status, t, {
+    .on_mouse_down('left', (e, cx) => { cx.stop_propagation(); view._pendingSplit = { payload: dragPayload, x: e?.position?.x ?? 0, y: e?.position?.y ?? 0 }; })
+    .on_mouse_move((e, cx) => {
+      const ps = view._pendingSplit;
+      if (!ps || ps.payload.address !== sess.address) return;
+      if (Math.hypot((e?.position?.x ?? 0) - ps.x, (e?.position?.y ?? 0) - ps.y) >= 6) { view._pendingSplit = null; startSplitDrag(ps.payload, { setShared }); cx.notify(); }
+    })
+    .on_click((_e, cx) => { cx.stop_propagation(); view._pendingSplit = null; clearSplitDrag({ setShared }); view.selectItem(sess, false, cx); })
+    .child(personaAvatar(avP, sess.status, t, {
       size: 26, bgCutout: t.chrome, id: `sp-p-av-${sess.address}`,
       onClick: (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(sess, p, { openOverlay }); },
     }))
     .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(1)
       .child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold()
-          .text_color(isSel ? t.foreground : acc).child(p?.displayName || sess.name))
+          .text_color(isSel ? t.foreground : acc).child(label))
         .when(Boolean(sess.subCount > 0), (e) => e.child(badge(`서브 ${sess.subCount}`, t, false)))
         .when(Boolean(tag), (e) => e.child(tag))
         .when(Boolean(shortId), (e) => e.child(div().flex_shrink(0).text_size(9).text_color(isSel ? t.accent : t.dim).child(shortId))))
       .when(Boolean(dutyLine), (e) => e.child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(isSel ? t.foreground : t.muted).child(dutyLine))
-        .when(showRt, (r) => r.child(div().flex_shrink(0).text_size(8.5).text_color(t.dim).child(p.runtime))))));
+        .when(showRt, (r) => r.child(div().flex_shrink(0).text_size(8.5).text_color(t.dim).child(p.runtime))))))
+    .child(h_flex().id(`sp-split-${sess.address}`).tooltip('화면 분할로 열기 (또는 행을 드래그)').size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+      .hover((st) => st.bg(t.hover))
+      .on_mouse_down('left', (_e, cx) => cx.stop_propagation()).on_mouse_up('left', (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); startSplitDrag(dragPayload, { setShared }); cx.notify(); })
+      .child(uiIcon('panel-right', 10, t.dim)));
 };
 
 export const renderSubRow = (sub, activeTarget, prefix, view, t, pins) => {
@@ -71,7 +86,7 @@ export const renderSubRow = (sub, activeTarget, prefix, view, t, pins) => {
     .on_click((_e, cx) => view.selectItem(sub, false, cx))
     .child(uiIcon('corner-up-right', 10, t.dim))
     .child(dot(sub.status, t))
-    .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(p?.displayName || sub.name))
+    .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(formatSessionDisplayLabel(sub, p)))
     .when(Boolean(tag), (e) => e.child(tag))
     .child(badge(sub.address, t, isSel).max_w(64).truncate())
     .child(pinBtn(`pin-${key}`, makeItemPin(sub), isPinned(pins, pinKeyForItem(sub)), t))
@@ -102,7 +117,7 @@ export const triggerReorderPins = (fromKey, toKey, cx) => {
 
 export const pinBtn = (id, entry, pinned, t) => {
   const stop = (_e, cx) => cx.stop_propagation();
-  return h_flex().id(id).size(20).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+  return h_flex().id(id).tooltip(pinned ? '고정 해제' : '상단에 고정').size(20).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
     .opacity(pinned ? 1 : 0.45)
     .hover((st) => st.opacity(1).bg(alpha(t.accent, 0.16)))
     .on_mouse_down('left', stop).on_mouse_up('left', stop)

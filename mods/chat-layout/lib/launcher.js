@@ -120,11 +120,12 @@ export const initLauncherState = (view, cx, p, deps) => {
   const { InputState, checking } = deps;
   view.launcherMachine = normalizeMachine(p?.machine);
   view.launcherSpaceId = String(p?.spaceId || '');
-  view.launcherFolder = '';
+  view.launcherFolder = String(p?.folder || '');
   view.launcherLoading = false;
   view.launcherError = null;
   view.launcherAgentsByMachine = new Map();
   view.launcherFolderInput = InputState.new({ placeholder: '작업 폴더 (비워두면 기본 홈)' });
+  if (view.launcherFolder) view.launcherFolderInput.set_value?.(view.launcherFolder);
   view.launcherFolderInput.on('change', (_e, cx) => {
     view.launcherFolder = view.launcherFolderInput.value();
     cx.notify();

@@ -115,6 +115,20 @@ const pickUniqueHandle = (baseHandle, usedHandles) => {
   }
 };
 
+const AUTO_TAB_RE = /^tab\s*#\d+$/i, SUB_TAB_RE = /^sub\s+of\b/i;
+const RT_MONO = { AGY: 'AG', Claude: 'CL', Codex: 'CX', OmO: 'OM', Shell: 'SH', Worker: 'WK' };
+
+const pickUniqueRealName = (session, runtime, shortAddr, usedNames) => {
+  const rt = String(runtime || 'Session').trim(), tab = String(session?.tabLabel || '').trim(), raw = String(session?.name || '').trim(), folder = String(session?.folder || '').trim();
+  const hasTab = Boolean(tab && !AUTO_TAB_RE.test(tab) && !SUB_TAB_RE.test(tab) && tab.toLowerCase() !== rt.toLowerCase());
+  const hasRaw = Boolean(raw && !isGenericLabel(raw, shortAddr) && raw.toLowerCase() !== rt.toLowerCase() && raw.toLowerCase() !== tab.toLowerCase());
+  const detail = hasTab ? tab : (hasRaw ? raw : (folder && folder.toLowerCase() !== rt.toLowerCase() ? folder : (AUTO_TAB_RE.test(tab) ? tab : '')));
+  const base = detail ? `${rt} · ${detail}` : rt;
+  if (!(usedNames instanceof Set) || !usedNames.has(base.toLowerCase())) return base;
+  if (shortAddr && !usedNames.has(`${base} (${shortAddr})`.toLowerCase())) return `${base} (${shortAddr})`;
+  for (let k = 2; ; k += 1) if (!usedNames.has(`${base} ${k}`.toLowerCase())) return `${base} ${k}`;
+};
+
 export const resolveSessionPersona = (session, store = null, usedNames = null, usedHandles = null, dutyMap = null) => {
   const address = String(session?.address || session?.id || '').trim();
   const shortAddr = bareAddr(address) || address;
@@ -123,15 +137,15 @@ export const resolveSessionPersona = (session, store = null, usedNames = null, u
   const ov = rawOv && typeof rawOv === 'object' ? normalizePersonaOverride(rawOv) : null;
   const seedOffset = ov?.seedOffset || 0;
   const seed = hashString(address || rawName);
-  const displayName = ov?.displayName || pickUniqueName(seed, seedOffset, usedNames);
+  const runtime = inferSessionRole(session);
+  const provider = inferProviderKey(session, runtime);
+  const displayName = ov?.displayName || (seedOffset > 0 ? pickUniqueName(seed, seedOffset, usedNames) : pickUniqueRealName(session, runtime, shortAddr, usedNames));
   if (usedNames instanceof Set) usedNames.add(displayName.toLowerCase());
   const handle = pickUniqueHandle(slugifyHandle(ov?.handle || displayName, 'agent'), usedHandles);
   if (usedHandles instanceof Set) usedHandles.add(handle);
   const colorIdx = ov?.colorIdx !== null && ov?.colorIdx !== undefined ? ov.colorIdx : (seed + seedOffset) % PERSONA_COLOR_COUNT;
   const includeContext = Boolean(ov?.includeContext);
   const isCustom = Boolean(ov && (ov.displayName || ov.handle || ov.role || ov.bio || ov.colorIdx !== null || ov.avatarIcon || includeContext || seedOffset > 0));
-  const runtime = inferSessionRole(session);
-  const provider = inferProviderKey(session, runtime);
   const cachedDuty = address && dutyMap ? (typeof dutyMap.get === 'function' ? dutyMap.get(address) : dutyMap[address]) : null;
   const cachedClean = cachedDuty && (!isGenericLabel(cachedDuty.jobTitle || cachedDuty.role, address) || !isGenericLabel(cachedDuty.sessionTitle || cachedDuty.duty, address)) ? cachedDuty : null;
   const autoDuty = cachedClean || inferSessionDuty({ session });
@@ -139,23 +153,11 @@ export const resolveSessionPersona = (session, store = null, usedNames = null, u
   const rawTitle = (cachedClean && !isGenericLabel(cachedClean.sessionTitle || cachedClean.duty, address) ? (cachedClean.sessionTitle || cachedClean.duty) : '') || autoDuty?.sessionTitle || autoDuty?.duty || '';
   const jobTitle = isGenericLabel(rawJob, address) ? runtime : rawJob;
   const sessionTitle = isGenericLabel(rawTitle, address) ? '' : rawTitle;
+  const monogram = (ov?.displayName || seedOffset > 0) ? makeMonogram(displayName) : (RT_MONO[runtime] || makeMonogram(runtime || displayName));
   return {
-    address, shortAddr, displayName, handle,
-    role: jobTitle,
-    jobTitle,
-    sessionTitle,
-    duty: ov?.bio || sessionTitle,
-    runtime,
-    provider,
-    program: session?.program || null,
-    bio: ov?.bio || '',
-    colorIdx,
-    avatarIcon: ov?.avatarIcon || 'monogram',
-    monogram: makeMonogram(displayName),
-    includeContext,
-    isCustom,
-    seedOffset,
-    rawName,
+    address, shortAddr, displayName, handle, role: jobTitle, jobTitle, sessionTitle, duty: ov?.bio || sessionTitle,
+    runtime, provider, program: session?.program || null, bio: ov?.bio || '', colorIdx,
+    avatarIcon: ov?.avatarIcon || 'monogram', monogram, includeContext, isCustom, seedOffset, rawName,
   };
 };
 

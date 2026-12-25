@@ -1,9 +1,10 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, run } from 'herdr';
-import { isGuiConfigCommand } from '../lib/channels.js';
+import { hc, notify, run, setShared, shared } from 'herdr';
+import { WORKSPACE_SYNC_KEY, isGuiConfigCommand } from '../lib/channels.js';
 import { emitFeedPulse, openConfigPanel } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
+import { claimSync, emitWorkspaceSync } from '../lib/workspace-sync.js';
 import { probeAgentConfig, updateAgentConfig } from '../providers/tui-probes.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
@@ -19,19 +20,26 @@ export const ensureAgentConfigLoaded = (view, insp, cx, force = false) => {
     st.key = key; st.loading = false; st.data = null; st.error = null; st.notice = '';
     return st;
   }
-  if (!force && st.key === key && (st.loading || st.data)) return st;
-  st.key = key; st.loading = true; st.error = null; st.notice = '';
+  let silent = false;
+  if (!force && st.key === key && (st.loading || st.data)) {
+    if (claimSync(st, shared(WORKSPACE_SYNC_KEY), insp, 0, 60000) !== true) return st;
+    silent = true;
+  }
+  const seq = st.seq = (st.seq || 0) + 1;
+  st.key = key; st.loading = !silent; st.refreshing = silent;
+  if (!silent) { st.error = null; st.notice = ''; st.syncRev = shared(WORKSPACE_SYNC_KEY)?.rev || 0; }
   cx.spawn(async (nextCx) => {
     try {
       const data = await probeAgentConfig(provider, cwd, machine);
-      if (view.configState?.key !== key) return;
-      view.configState.loading = false;
-      view.configState.data = data;
-      view.configState.error = data ? null : '설정 파일을 읽지 못했습니다.';
+      if (view.configState?.key !== key || st.seq !== seq) return;
+      st.loading = false; st.refreshing = false; st.loadedAt = Date.now();
+      if (silent && !data) return;
+      st.data = data;
+      st.error = data ? null : '설정 파일을 읽지 못했습니다.';
     } catch (err) {
-      if (view.configState?.key !== key) return;
-      view.configState.loading = false;
-      view.configState.error = String(err?.message || err);
+      if (view.configState?.key !== key || st.seq !== seq) return;
+      st.loading = false; st.refreshing = false;
+      if (!silent) st.error = String(err?.message || err);
     } finally {
       nextCx.notify();
     }
@@ -47,6 +55,7 @@ export const applyAgentConfigPatch = (view, insp, fieldKey, nextVal, cx) => {
   const machine = insp?.machine || null;
   const cwd = String(insp?.cwd || insp?.folder || '');
   st.saving = fieldKey; st.error = null; st.notice = '';
+  st.seq = (st.seq || 0) + 1; st.refreshing = false; st.loading = false; // drop an in-flight read
   cx.notify();
   cx.spawn(async (nextCx) => {
     try {
@@ -55,6 +64,7 @@ export const applyAgentConfigPatch = (view, insp, fieldKey, nextVal, cx) => {
       if (updated) {
         view.configState.data = updated;
         view.configState.notice = '저장됨 — 다음 턴/핫리로더에 반영됩니다';
+        view.configState.syncRev = emitWorkspaceSync({ cwd, address: insp?.address || '', reason: 'config-update', setShared, shared }).rev;
         if (insp?.address) emitFeedPulse(insp.address, { focus: false });
       } else {
         view.configState.error = '설정 저장에 실패했습니다.';
@@ -89,7 +99,7 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
   const provider = String(insp?.provider || 'generic');
   const machine = insp?.machine || null;
   const key = `${machine || 'local'}|${provider}|${insp?.address || ''}`;
-  if (cx && (!view.configState || view.configState.key !== key)) ensureAgentConfigLoaded(view, insp, cx, false);
+  if (cx && (!view.configState || view.configState.key !== key || view.configState.data)) ensureAgentConfigLoaded(view, insp, cx, false);
   const st = view.configState || { loading: false, saving: '', data: null, error: null, notice: '' };
   const openFields = view.configOpenFields || (view.configOpenFields = new Set());
   const q = String(query || '').trim().toLowerCase();

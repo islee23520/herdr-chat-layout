@@ -164,17 +164,18 @@ def reduce_transcript(brain_dir, model_fallback):
             if obj is None:
                 continue
         records.append(obj)
-        if "content" in (obj.get("truncated_fields") or []) and isinstance(si, int):
-            need_full.add(si)
-    full_map = {}
+        if isinstance(si, int):
+            tf = obj.get("truncated_fields") or []
+            if "content" in tf or "tool_calls" in tf: need_full.add(si)
+    full_map, full_tc_map = {}, {}
     if need_full and os.path.isfile(tp_full):
         for raw in read_tail_lines(tp_full, 4194304):
-            try:
-                fobj = json.loads(raw.decode("utf-8", "replace"))
-            except (ValueError, UnicodeDecodeError):
-                continue
-            if isinstance(fobj, dict) and fobj.get("step_index") in need_full and isinstance(fobj.get("content"), str):
-                full_map[fobj["step_index"]] = fobj["content"]
+            try: fobj = json.loads(raw.decode("utf-8", "replace"))
+            except (ValueError, UnicodeDecodeError): continue
+            fsi = fobj.get("step_index") if isinstance(fobj, dict) else None
+            if fsi in need_full:
+                if isinstance(fobj.get("content"), str): full_map[fsi] = fobj["content"]
+                if isinstance(fobj.get("tool_calls"), list): full_tc_map[fsi] = fobj["tool_calls"]
     turns, todos, subagents, art_paths, cur_asst, pending_art = [], None, [], [], None, None
     pending_ask, awaiting_ask_answer, cid_map, reported_cids = None, False, {}, set()
 
@@ -224,7 +225,8 @@ def reduce_transcript(brain_dir, model_fallback):
                 flush()
             if cur_asst is None:
                 cur_asst = {"role": "agent", "text": "", "model": str(obj.get("model") or model_fallback), "at": str(obj.get("created_at") or ""), "work": [], "media": []}
-            for tc in (obj.get("tool_calls") or []):
+            tcs = full_tc_map.get(si) if (isinstance(si, int) and si in full_tc_map) else (obj.get("tool_calls") or [])
+            for tc in tcs:
                 if not isinstance(tc, dict):
                     continue
                 nm = str(tc.get("name") or "")

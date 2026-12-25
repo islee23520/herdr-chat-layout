@@ -1,9 +1,12 @@
 import { div } from 'gpui-kit';
 import { Scrollbar, h_flex, v_flex } from 'gpui-base';
+import { shared } from 'herdr';
+import { WORKSPACE_SYNC_KEY } from '../lib/channels.js';
 import { diffLineWidth, filterDiffFiles, parseDiffLines, summarizeDiffStats } from '../lib/diff-parse.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { probeWorkspaceDiff } from '../providers/tui-probes.js';
-import { badge, reloadBtn } from './primitives.js';
+import { claimSync, quoteDiffFileText, quoteDiffSummaryText } from '../lib/workspace-sync.js';
+import { badge, miniBtn, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 
 const loadDiff = (view, insp, filePath, cx, force = false) => {
   const cwd = String(insp?.cwd || insp?.folder || '').trim();
@@ -19,18 +22,21 @@ const loadDiff = (view, insp, filePath, cx, force = false) => {
   if (!force && sameCtx && (st.loading || (st.data && st.selected === (targetFile || st.data.selectedPath)))) return st;
   st.key = key;
   st.loading = true;
+  st.refreshing = false;
   st.error = null;
+  st.syncRev = shared(WORKSPACE_SYNC_KEY)?.rev || 0;
+  const seq = st.seq = (st.seq || 0) + 1;
   if (targetFile) st.selected = targetFile;
   cx.spawn(async (nextCx) => {
     try {
       const data = await probeWorkspaceDiff(cwd, machine, targetFile);
-      if (view.diffState?.key !== key) return;
+      if (view.diffState?.key !== key || st.seq !== seq) return;
       view.diffState.loading = false;
       view.diffState.data = data;
       view.diffState.selected = data?.selectedPath || '';
       view.diffState.error = data ? null : 'git diff 정보를 불러오지 못했습니다.';
     } catch (err) {
-      if (view.diffState?.key !== key) return;
+      if (view.diffState?.key !== key || st.seq !== seq) return;
       view.diffState.loading = false;
       view.diffState.error = String(err?.message || err);
     } finally {
@@ -39,6 +45,22 @@ const loadDiff = (view, insp, filePath, cx, force = false) => {
   });
   return st;
 };
+
+// Background reload: the current data stays on screen until the fresh result arrives.
+const refreshDiff = (view, insp, cx) => {
+  const st = view.diffState;
+  const seq = st.seq = (st.seq || 0) + 1;
+  st.refreshing = true;
+  cx.spawn(async (nextCx) => {
+    const data = await probeWorkspaceDiff(String(insp?.cwd || insp?.folder || '').trim(), insp?.machine || null, st.selected).catch(() => null);
+    if (view.diffState !== st || st.seq !== seq) return;
+    st.refreshing = false;
+    if (data) { st.data = data; st.selected = data.selectedPath || ''; st.error = null; }
+    nextCx.notify();
+  });
+};
+
+const quoteDiffToChat = (insp, text, cx) => { quoteToChat(insp, text); cx.notify(); };
 
 const diffStatusColor = (status, sem) => {
   if (status === 'D') return sem.blocked;
@@ -53,6 +75,8 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
   const key = `${machine || ''}|${cwd}`;
   if (cx && (!view.diffState || view.diffState.key !== key)) {
     loadDiff(view, insp, '', cx, false);
+  } else if (cx && claimSync(view.diffState, shared(WORKSPACE_SYNC_KEY), insp) === true) {
+    refreshDiff(view, insp, cx);
   }
   const st = view.diffState || { loading: false, data: null, error: null, selected: '' };
   const data = st.data;
@@ -77,6 +101,8 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
       .when(stats.additions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(sem.done).child(`+${stats.additions}`)))
       .when(stats.deletions > 0, (e) => e.child(div().text_size(10).font_semibold().text_color(sem.blocked).child(`-${stats.deletions}`)))
       .child(div().flex_1())
+      .when(allFiles.length > 0, (e) => e.child(miniBtn('rs-diff-quote', h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, t.accent)).child('인용'), true, t,
+        (_e, nextCx) => quoteDiffToChat(insp, quoteDiffSummaryText(data, stats, st.selected || data?.selectedPath), nextCx))))
       .child(reloadBtn('rs-diff-reload', st.loading, t, (_e, nextCx) => { loadDiff(view, insp, st.selected, nextCx, true); nextCx.notify(); })))
     .when(st.loading && !data, (e) => e.child(
       div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted).child('변경 사항을 확인하는 중…')
@@ -104,7 +130,10 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
             .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(active ? t.foreground : t.muted).child(f.path))
             .when(f.staged, (x) => x.child(div().flex_shrink(0).text_size(8.5).text_color(sem.info).child('S')))
             .when(f.additions > 0, (x) => x.child(div().flex_shrink(0).text_size(9).text_color(sem.done).child(`+${f.additions}`)))
-            .when(f.deletions > 0, (x) => x.child(div().flex_shrink(0).text_size(9).text_color(sem.blocked).child(`-${f.deletions}`)));
+            .when(f.deletions > 0, (x) => x.child(div().flex_shrink(0).text_size(9).text_color(sem.blocked).child(`-${f.deletions}`)))
+            .child(h_flex().id(`rs-df-q-${i}`).size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer().hover((s) => s.bg(t.hover))
+              .on_click((_ev, nextCx) => { nextCx.stop_propagation(); quoteDiffToChat(insp, quoteDiffFileText(f), nextCx); })
+              .child(uiIcon('corner-up-right', 10, t.muted)));
         }))
     ))
     .when(parsed.lines.length > 0, (e) => e.child(
