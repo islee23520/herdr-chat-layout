@@ -1,5 +1,5 @@
 import { bareAddr } from './format.js';
-import { PERSONA_COLOR_COUNT, PERSONA_NAMES, hashString, makeMonogram, resolveSessionPersona, slugifyHandle } from './personas.js';
+import { PERSONA_COLOR_COUNT, hashString, makeMonogram, resolveSessionPersona, slugifyHandle } from './personas.js';
 import { extractReportTitle } from './project-room.js';
 
 export const SUB_VIEW_KEY = 'chat-layout.sub-view';
@@ -25,15 +25,13 @@ export const normalizeSubStatus = (raw) => {
   return 'idle';
 };
 
-const pickUniqueTempName = (seed, usedNames) => {
-  const base = hashString(seed || 'sub');
-  for (let i = 0; i < PERSONA_NAMES.length; i += 1) {
-    const cand = PERSONA_NAMES[(base + i) % PERSONA_NAMES.length];
+const pickUniqueSubName = (rawName, role, usedNames) => {
+  const base = String(rawName || role || 'Subagent').trim().slice(0, 32) || 'Subagent';
+  if (!usedNames.has(base.toLowerCase())) { usedNames.add(base.toLowerCase()); return base; }
+  for (let k = 2; ; k += 1) {
+    const cand = `${base} #${k}`.slice(0, 36);
     if (!usedNames.has(cand.toLowerCase())) { usedNames.add(cand.toLowerCase()); return cand; }
   }
-  const fb = `${PERSONA_NAMES[base % PERSONA_NAMES.length]}-${(base % 9) + 2}`;
-  usedNames.add(fb.toLowerCase());
-  return fb;
 };
 
 const inferSubProvider = (model = '', source = '') => {
@@ -45,7 +43,7 @@ const inferSubProvider = (model = '', source = '') => {
 };
 
 const makeSubPersona = ({ id, seed, rawName, role, duty, model = '', status = 'idle', source = 'subagent', sourceLabel = '서브', wave = 0, hcAddress = '', orderIdx = 0, usedNames }) => {
-  const displayName = pickUniqueTempName(seed || id || rawName, usedNames);
+  const displayName = pickUniqueSubName(rawName, role, usedNames);
   return {
     id: String(id || seed || rawName), displayName, handle: slugifyHandle(displayName, 'sub'),
     monogram: makeMonogram(displayName), colorIdx: hashString(`sub-col:${seed || id || rawName}`) % PERSONA_COLOR_COUNT,

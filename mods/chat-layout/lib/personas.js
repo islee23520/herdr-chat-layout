@@ -92,20 +92,6 @@ export const normalizePersonaStore = (raw) => {
   return { version: 1, byAddress: Object.fromEntries(entries) };
 };
 
-const pickUniqueName = (seed, offset, usedNames) => {
-  const n = PERSONA_NAMES.length;
-  const base = PERSONA_NAMES[(seed + offset) % n];
-  if (!(usedNames instanceof Set) || !usedNames.has(base.toLowerCase())) return base;
-  for (let i = 1; i < n; i += 1) {
-    const cand = PERSONA_NAMES[(seed + offset + i) % n];
-    if (!usedNames.has(cand.toLowerCase())) return cand;
-  }
-  for (let k = 2; ; k += 1) {
-    const cand = `${base} ${k}`;
-    if (!usedNames.has(cand.toLowerCase())) return cand;
-  }
-};
-
 const pickUniqueHandle = (baseHandle, usedHandles) => {
   if (!(usedHandles instanceof Set) || !usedHandles.has(baseHandle)) return baseHandle;
   for (let k = 2; ; k += 1) {
@@ -118,15 +104,32 @@ const pickUniqueHandle = (baseHandle, usedHandles) => {
 const AUTO_TAB_RE = /^tab\s*#\d+$/i, SUB_TAB_RE = /^sub\s+of\b/i;
 const RT_MONO = { AGY: 'AG', Claude: 'CL', Codex: 'CX', OmO: 'OM', Shell: 'SH', Worker: 'WK' };
 
-const pickUniqueRealName = (session, runtime, shortAddr, usedNames) => {
-  const rt = String(runtime || 'Session').trim(), tab = String(session?.tabLabel || '').trim(), raw = String(session?.name || '').trim(), folder = String(session?.folder || '').trim();
-  const hasTab = Boolean(tab && !AUTO_TAB_RE.test(tab) && !SUB_TAB_RE.test(tab) && tab.toLowerCase() !== rt.toLowerCase());
-  const hasRaw = Boolean(raw && !isGenericLabel(raw, shortAddr) && raw.toLowerCase() !== rt.toLowerCase() && raw.toLowerCase() !== tab.toLowerCase());
-  const detail = hasTab ? tab : (hasRaw ? raw : (folder && folder.toLowerCase() !== rt.toLowerCase() ? folder : (AUTO_TAB_RE.test(tab) ? tab : '')));
-  const base = detail ? `${rt} · ${detail}` : rt;
-  if (!(usedNames instanceof Set) || !usedNames.has(base.toLowerCase())) return base;
-  if (shortAddr && !usedNames.has(`${base} (${shortAddr})`.toLowerCase())) return `${base} (${shortAddr})`;
-  for (let k = 2; ; k += 1) if (!usedNames.has(`${base} ${k}`.toLowerCase())) return `${base} ${k}`;
+const extractProjectBase = (session, runtime, shortAddr) => {
+  const clean = (v) => String(v || '').trim().replace(/^#+/, '').trim();
+  const cwdBase = clean(String(session?.cwd || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '');
+  const pick = (v) => {
+    const s = clean(v);
+    if (!s || s === '~' || s === '/' || AUTO_TAB_RE.test(s) || SUB_TAB_RE.test(s) || isGenericLabel(s, shortAddr)) return '';
+    return s;
+  };
+  return (pick(session?.spaceName) || pick(session?.workspace) || pick(session?.folder) || pick(cwdBase)
+    || pick(session?.tabLabel) || pick(session?.name) || String(runtime || 'Session').trim()).slice(0, 32);
+};
+
+const pickUniqueProjectName = (session, runtime, shortAddr, offset, usedNames) => {
+  const rt = String(runtime || 'Session').trim();
+  const base = extractProjectBase(session, rt, shortAddr);
+  const cands = [base];
+  if (rt && rt.toLowerCase() !== base.toLowerCase()) cands.push(`${base} · ${rt}`.slice(0, 36));
+  if (shortAddr && shortAddr.toLowerCase() !== base.toLowerCase()) cands.push(`${base} (${shortAddr})`.slice(0, 36));
+  const start = offset > 0 ? offset : 0;
+  for (let i = start; i < cands.length; i += 1) {
+    if (!(usedNames instanceof Set) || !usedNames.has(cands[i].toLowerCase())) return cands[i];
+  }
+  for (let k = Math.max(2, start - cands.length + 2); ; k += 1) {
+    const cand = `${base} #${k}`.slice(0, 36);
+    if (!(usedNames instanceof Set) || !usedNames.has(cand.toLowerCase())) return cand;
+  }
 };
 
 export const resolveSessionPersona = (session, store = null, usedNames = null, usedHandles = null, dutyMap = null) => {
@@ -139,7 +142,7 @@ export const resolveSessionPersona = (session, store = null, usedNames = null, u
   const seed = hashString(address || rawName);
   const runtime = inferSessionRole(session);
   const provider = inferProviderKey(session, runtime);
-  const displayName = ov?.displayName || (seedOffset > 0 ? pickUniqueName(seed, seedOffset, usedNames) : pickUniqueRealName(session, runtime, shortAddr, usedNames));
+  const displayName = ov?.displayName || pickUniqueProjectName(session, runtime, shortAddr, seedOffset, usedNames);
   if (usedNames instanceof Set) usedNames.add(displayName.toLowerCase());
   const handle = pickUniqueHandle(slugifyHandle(ov?.handle || displayName, 'agent'), usedHandles);
   if (usedHandles instanceof Set) usedHandles.add(handle);
@@ -153,7 +156,7 @@ export const resolveSessionPersona = (session, store = null, usedNames = null, u
   const rawTitle = (cachedClean && !isGenericLabel(cachedClean.sessionTitle || cachedClean.duty, address) ? (cachedClean.sessionTitle || cachedClean.duty) : '') || autoDuty?.sessionTitle || autoDuty?.duty || '';
   const jobTitle = isGenericLabel(rawJob, address) ? runtime : rawJob;
   const sessionTitle = isGenericLabel(rawTitle, address) ? '' : rawTitle;
-  const monogram = (ov?.displayName || seedOffset > 0) ? makeMonogram(displayName) : (RT_MONO[runtime] || makeMonogram(runtime || displayName));
+  const monogram = displayName === runtime ? (RT_MONO[runtime] || makeMonogram(runtime)) : makeMonogram(displayName);
   return {
     address, shortAddr, displayName, handle, role: jobTitle, jobTitle, sessionTitle, duty: ov?.bio || sessionTitle,
     runtime, provider, program: session?.program || null, bio: ov?.bio || '', colorIdx,
@@ -213,13 +216,9 @@ export const rerollPersona = (store, session, usedNames = null) => {
   if (!addr) return base;
   const cur = resolveSessionPersona(session, base);
   const prev = base.byAddress[addr] || normalizePersonaOverride(null);
-  const seed = hashString(addr || cur.rawName);
-  let nextOffset = (prev.seedOffset || 0) + 1;
-  for (let i = 0; i < PERSONA_NAMES.length; i += 1) {
-    const cand = PERSONA_NAMES[(seed + nextOffset) % PERSONA_NAMES.length];
-    if (cand !== cur.displayName && !(usedNames instanceof Set && usedNames.has(cand.toLowerCase()))) break;
-    nextOffset += 1;
-  }
+  const nextOffset = (prev.seedOffset || 0) + 1;
+  const taken = new Set(usedNames instanceof Set ? [...usedNames].map((x) => String(x).toLowerCase()) : []);
+  taken.add(cur.displayName.toLowerCase());
   const nextEntry = normalizePersonaOverride({
     ...prev, displayName: '', handle: '', seedOffset: nextOffset,
     colorIdx: (cur.colorIdx + 1) % PERSONA_COLOR_COUNT, updatedAt: Date.now(),

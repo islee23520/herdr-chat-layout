@@ -54,8 +54,8 @@ test('inferSessionRole detects neutral runtime roles and fallbacks', () => {
   assert.equal(inferSessionRole(null), 'Session');
 });
 
-test('resolveSessionPersona uses real agent + tab label by default and avoids collisions across >25 sessions', () => {
-  const s = { address: 'host-a/pane-1', name: 'agent-1', tabLabel: 'marines-vs-bugs', program: { key: 'codex', name: 'codex' } };
+test('resolveSessionPersona uses plain project name by default and avoids collisions across >25 sessions', () => {
+  const s = { address: 'host-a/pane-1', name: 'agent-1', spaceName: 'marines-vs-bugs', program: { key: 'codex', name: 'codex' } };
   const p1 = resolveSessionPersona(s);
   const p2 = resolveSessionPersona(s);
   assert.deepEqual(p1, p2);
@@ -63,12 +63,20 @@ test('resolveSessionPersona uses real agent + tab label by default and avoids co
   assert.equal(p1.runtime, 'Codex');
   assert.equal(p1.avatarIcon, 'monogram');
   assert.equal(p1.isCustom, false);
-  assert.equal(p1.displayName, 'Codex · marines-vs-bugs');
-  assert.equal(p1.monogram, 'CX');
+  assert.equal(p1.displayName, 'marines-vs-bugs');
+  assert.equal(p1.monogram, 'MV');
   assert.ok(p1.colorIdx >= 0 && p1.colorIdx < PERSONA_COLOR_COUNT);
   const bare = resolveSessionPersona({ address: 'host-a/pane-2', name: 'agent-2', program: { key: 'codex', name: 'codex' } });
   assert.equal(bare.role, 'Codex');
   assert.equal(bare.displayName, 'Codex');
+  assert.equal(bare.monogram, 'CX');
+
+  const sameProj = resolveProjectPersonas([
+    { address: 'host-a/pane-a', name: 'antigravity', spaceName: 'herdr-chat-layout', program: { key: 'agy', name: 'antigravity' } },
+    { address: 'host-a/pane-b', name: 'codex', spaceName: 'herdr-chat-layout', program: { key: 'codex', name: 'codex' } },
+  ]);
+  assert.equal(sameProj.get('host-a/pane-a').displayName, 'herdr-chat-layout');
+  assert.equal(sameProj.get('host-a/pane-b').displayName, 'herdr-chat-layout · Codex');
 
   const sessions = Array.from({ length: 30 }, (_, i) => ({
     address: `host-a/pane-${String(i).padStart(2, '0')}`,

@@ -36,7 +36,7 @@ export const initPersonaEditor = (view, _cx, p, { InputState, shared: sharedFn }
     peRoleTouched: false,
     peHandleTouched: Boolean(cur.isCustom && cur.handle && cur.handle !== slugifyHandle(cur.displayName, 'agent')), peSyncing: false,
   });
-  view.peNameInput = mkInput(InputState, '예: Nova', view.peName, view, (val, cx) => {
+  view.peNameInput = mkInput(InputState, '예: herdr-chat-layout', view.peName, view, (val, cx) => {
     view.peName = val;
     if (!view.peHandleTouched) {
       const nextH = slugifyHandle(val, 'agent');
@@ -46,7 +46,7 @@ export const initPersonaEditor = (view, _cx, p, { InputState, shared: sharedFn }
     }
     cx.notify();
   });
-  view.peHandleInput = mkInput(InputState, '예: nova', view.peHandle, view, (val, cx) => { view.peHandleTouched = true; view.peHandle = val; cx.notify(); });
+  view.peHandleInput = mkInput(InputState, '예: herdr-chat-layout', view.peHandle, view, (val, cx) => { view.peHandleTouched = true; view.peHandle = val; cx.notify(); });
   view.peRoleInput = mkInput(InputState, `자동: ${autoRole}`, view.peRole, view, (val, cx) => { view.peRoleTouched = true; view.peRole = val; cx.notify(); });
   view.peBioInput = mkInput(InputState, '담당 업무 또는 인격 설명 (선택)', view.peBio, view, (val, cx) => { view.peBio = val; cx.notify(); });
 };
