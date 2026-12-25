@@ -109,3 +109,18 @@ export function uniqueLaunchId(row, matches, history) {
       Math.abs(other.created - row.created) <= 15000)));
   return conflict ? '' : id.toLowerCase();
 }
+
+// Keep slow machines from stacking duplicate history jobs on successive ticks.
+// The foreground resume action is independent of this background limit.
+export function historyJobs(limit = 2) {
+  const active = new Set();
+  return (cx, key, work) => {
+    if (active.size >= limit || active.has(key)) return false;
+    active.add(key);
+    cx.spawn(async () => {
+      try { await work(); }
+      finally { active.delete(key); }
+    });
+    return true;
+  };
+}

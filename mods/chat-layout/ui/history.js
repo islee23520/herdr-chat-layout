@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, home, readTextFile, closeOverlay, exec, hc, openOverlay, panes, pickFolder, props, run, setShared, shared, terminals } from 'herdr';
-import { resumeArgs, updateHistory, validId, lookupCodexId, uniqueLaunchId, waitForTerminal } from '../lib/session-history.js';
+import { historyJobs, resumeArgs, updateHistory, validId, lookupCodexId, uniqueLaunchId, waitForTerminal } from '../lib/session-history.js';
 import { execPythonProbe } from '../lib/py-transport.js';
 
 const key = 'chat-layout.session-history.v1';
@@ -19,6 +19,7 @@ export function syncHistory() {
 // A template may hide the actual program behind a shell. Claude's process
 // registry gives an exact session binding without scanning conversation text.
 export function watchHistory(cx) {
+  const schedule = historyJobs();
   const attempted = new Map();
   const checked = new Set();
   const missing = new Map();
@@ -30,13 +31,14 @@ export function watchHistory(cx) {
       if (!rows.some(row => row.key === key && row.state === 'missing')) missing.delete(key);
     }
     const byAddress = new Map(terminals().map(tm => [tm.address, tm]));
-    for (const row of rows) {
+    // Discover live IDs first. Backfill old rows as slots become available.
+    for (const row of rows.slice().sort((a,b) => Number(b.state === 'live') - Number(a.state === 'live'))) {
       // Herdr can omit finished terminals while HC still knows their exit status.
       const previous = missing.get(row.key) || { count: 0, next: 0 };
       if (row.state === 'missing' && previous.count < 4 && Date.now() >= previous.next) {
         // The pane can disappear before the core records a final exit reason.
-        missing.set(row.key, { count: previous.count + 1, next: Date.now() + 3000 * (previous.count + 1) });
-        cx.spawn(async () => {
+        schedule(cx, row.key, async () => {
+          missing.set(row.key, { count: previous.count + 1, next: Date.now() + 3000 * (previous.count + 1) });
           try {
             const result = await hc(['get', row.address, '--json']);
             if (result.code !== 0) return;
@@ -51,8 +53,8 @@ export function watchHistory(cx) {
         });
       }
       if (row.provider === 'codex' && row.state === 'finished' && !row.id && !checked.has('id:' + row.key)) {
-        checked.add('id:' + row.key);
-        cx.spawn(async () => {
+        schedule(cx, row.key, async () => {
+          checked.add('id:' + row.key);
           try {
             const id = await lookupCodexId(row, hc, probe);
             if (!id) return;
@@ -72,8 +74,8 @@ export function watchHistory(cx) {
       if (now < (attempted.get(attemptKey) || 0)) continue;
       // Retry while the CLI writes its first turn, then once after it disappears.
       const retry = row.state === 'live' && now - row.created < 45000;
-      attempted.set(attemptKey, retry ? now + 5000 : Infinity);
-      cx.spawn(async () => {
+      schedule(cx, row.key, async () => {
+        attempted.set(attemptKey, retry ? now + 5000 : Infinity);
         try {
           let id = '';
           if (row.provider === 'claude' && row.state === 'live' && Number.isSafeInteger(pid)) {

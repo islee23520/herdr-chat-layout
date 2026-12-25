@@ -250,3 +250,19 @@ observed in the same folder. **대화 찾기** remains available for uncertain m
 The provider needs to have saved the conversation. A crash before the first
 save can lose messages, and restarting a conversation cannot restore a live process,
 pending tool calls or unsaved edits.
+
+### Reducing background work during agent startup
+
+The history watcher runs at most two background jobs per view, prioritizes live
+terminals and skips duplicate work for a terminal that is still being checked.
+Opening a conversation manually does not queue behind those checks. Python
+interpreter fallbacks share the original probe deadline.
+
+If several unrelated Codex hooks time out together, compare their elapsed times
+and configured limits with a quiet run. Check shell and interpreter startup
+overhead before changing the limits. This differs from an immediate command
+lookup failure (exit 127). On Windows, an explicitly selected interpreter can
+avoid extra shell and app-alias launches. Verify dependencies, preserve hook
+arguments, input and output encoding, and review any plugin changes in Codex.
+Codex may enforce shorter limits for session teardown. The layout does not
+modify hook commands, timeout settings or trust decisions.

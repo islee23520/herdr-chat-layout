@@ -103,3 +103,17 @@ test('statusline-prefs filters quotas and toggles matching terminal statusline-p
   assert.equal(norm.show_mem, false);
   assert.equal(norm.quota_window, 'weekly');
 });
+
+test('Python probe timeout is shared by fallbacks, with no retry after expiry', async (t) => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const budgets = [];
+  const exec = async (_cmd, _args, opts) => {
+    budgets.push(opts.timeout);
+    now += 60;
+    throw Error('slow launcher');
+  };
+  const result = await execPythonProbe({ exec, scriptPath: 'probe.py', appHomePath: 'C:/app', timeout: 100 });
+  assert.equal(result, null);
+  assert.deepEqual(budgets, [100, 40]);
+});

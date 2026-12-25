@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { updateHistory, resumeArgs, waitForTerminal, codexReconnectId, lookupCodexId, uniqueLaunchId } from '../mods/chat-layout/lib/session-history.js';
+import { updateHistory, resumeArgs, waitForTerminal, codexReconnectId, lookupCodexId, uniqueLaunchId, historyJobs } from '../mods/chat-layout/lib/session-history.js';
 
 const id = '12345678-1234-1234-1234-123456789abc';
 const binary = 'F:\\tools\\claude.exe';
@@ -149,4 +149,21 @@ test('the startup probe excludes stale sessions, noninteractive runs and other f
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('history work stays bounded and does not overlap repeated ticks for the same row', async () => {
+  const pending = [];
+  const cx = { spawn: fn => pending.push(fn) };
+  const schedule = historyJobs();
+  const noop = async () => {};
+  assert.ok(schedule(cx, 'a', noop));
+  assert.equal(schedule(cx, 'a', noop), false);
+  assert.ok(schedule(cx, 'b', async () => { throw Error('offline'); }));
+  assert.equal(schedule(cx, 'c', noop), false);
+  assert.equal(pending.length, 2);
+  await pending.shift()();
+  assert.ok(schedule(cx, 'a', noop));
+  await assert.rejects(pending.shift()(), /offline/);
+  assert.ok(schedule(cx, 'c', noop));
+  await Promise.all(pending.map(fn => fn()));
 });
