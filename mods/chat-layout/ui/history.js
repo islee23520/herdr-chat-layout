@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, home, readTextFile, closeOverlay, exec, hc, openOverlay, pickFolder, props, run, setShared, shared, terminals } from 'herdr';
-import { resumeArgs, updateHistory, validId, waitForTerminal } from '../lib/session-history.js';
+import { resumeArgs, updateHistory, validId, lookupCodexId, waitForTerminal } from '../lib/session-history.js';
 import { execPythonProbe } from '../lib/py-transport.js';
 
 const key = 'chat-layout.session-history.v1';
@@ -41,6 +41,20 @@ export function watchHistory(cx) {
             current[index] = updateHistory([current[index]], [tm])[0];
             setShared(key, current);
           } catch { /* Removed or unreachable. Keep the last observation. */ }
+        });
+      }
+      if (row.provider === 'codex' && row.state === 'finished' && !row.id && !checked.has('id:' + row.key)) {
+        checked.add('id:' + row.key);
+        cx.spawn(async () => {
+          try {
+            const id = await lookupCodexId(row, hc, probe);
+            if (!id) return;
+            const current = history();
+            const index = current.findIndex(x => x.key === row.key && !x.id && x.state === 'finished');
+            if (index < 0) return;
+            current[index] = { ...current[index], id };
+            setShared(key, current);
+          } catch { /* No reliable binding: leave manual conversation lookup available. */ }
         });
       }
       if (row.state !== 'live' || row.id || row.provider !== 'claude') continue;

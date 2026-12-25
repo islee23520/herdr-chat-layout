@@ -67,3 +67,32 @@ export async function waitForTerminal(address, list, delay) {
   }
   throw Error(address + ' 연결 대기 시간이 지났습니다. 세션 기록에서 실행 상태를 확인하세요.');
 }
+
+// Only accept the disconnected CLI footer, never a command in conversation text.
+export function codexReconnectId(text) {
+  const lines = String(text || '').trim().split(/\r?\n/).map(s => s.trim());
+  const usage = /^Token usage: total=[\d,]+/;
+  const disconnected = lines.length === 4 && lines[0] === 'Disconnected. No turn is running.' &&
+    lines[1] === 'To reconnect, run:' && usage.test(lines[3]);
+  const ended = usage.test(lines[0]) && lines[1] === 'To continue this session, run:' &&
+    (lines.length === 3 || (lines.length === 4 && lines[3].startsWith('Or run codex resume --all and select ')));
+  if (!disconnected && !ended) return '';
+  const id = /^codex resume (\S+)$/.exec(lines[2])?.[1];
+  return validId(id) ? id.toLowerCase() : '';
+}
+
+export async function lookupCodexId(row, hc, candidates) {
+  if (row.provider !== 'codex' || row.state !== 'finished' || row.id || !row.cwd) return '';
+  const info = await hc(['get', row.address, '--json']);
+  if (info.code !== 0) return '';
+  const tm = JSON.parse(info.stdout);
+  if (tm.created_ms !== row.created || tm.state !== 'finished' || tm.exit_code !== 0) return '';
+  const result = await hc(['read', row.address, '--json']);
+  if (result.code !== 0) return '';
+  const screen = JSON.parse(result.stdout);
+  const id = screen.complete && codexReconnectId(screen.text);
+  if (!id) return '';
+  // Check the UUID against the provider's own local metadata for this folder.
+  const entries = await candidates('codex', row.cwd);
+  return entries.some(entry => entry.id === id) ? id : '';
+}

@@ -219,3 +219,19 @@ Other installed mods can read shared storage.
 
 Resume and lookup require Python 3 and a native provider executable on PATH (the Windows
 Claude npm native binary is also detected). Remote machines are excluded.
+
+Fresh Codex conversations can also use **이어가기** after a normal exit. The mod checks
+the terminal creation time, reads the final HC screen for Codex's reconnect UUID and
+matches it to local session metadata for the original working directory. It does not
+pick the newest conversation. If the terminal was removed, the CLI printed a different
+footer or the metadata cannot be verified, **대화 찾기** remains available.
+
+### Windows hook exit code 127
+
+If a Codex plugin invokes `bash` with a Windows script path, check `where.exe bash`
+in the HC environment. The Windows Subsystem for Linux launcher may be selected
+instead of Git Bash. Verify the failing plugin and script in the Codex hook logs.
+For PowerShell-based hooks, use the full path to the installed Git Bash executable
+in the affected plugin command, preserving the script path and arguments. Review
+only those changes in Codex's hook manager. Plugin updates can replace local fixes.
+The chat layout does not edit plugins, change PATH or grant hook trust.

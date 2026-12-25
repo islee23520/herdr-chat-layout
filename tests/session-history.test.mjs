@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateHistory, resumeArgs, waitForTerminal } from '../mods/chat-layout/lib/session-history.js';
+import { updateHistory, resumeArgs, waitForTerminal, codexReconnectId, lookupCodexId } from '../mods/chat-layout/lib/session-history.js';
 
 const id = '12345678-1234-1234-1234-123456789abc';
 const binary = 'F:\\tools\\claude.exe';
@@ -58,4 +58,27 @@ test('wait for Herdr to observe the new HC terminal before attaching it', async 
   assert.equal(ticks, 3);
   await assert.rejects(waitForTerminal('ta', () => [{ ...tm, state: 'finished' }], delay));
   await assert.rejects(waitForTerminal('tb', () => [tm], delay));
+});
+
+test('match a fresh Codex session by exact HC reconnect ID and folder metadata', async () => {
+  const row = { provider: 'codex', address: 'ta', created: 99, state: 'finished', cwd: '/project' };
+  const terminal = { state: 'finished', created_ms: 99, exit_code: 0 };
+  const screen = { complete: true, text: 'Disconnected. No turn is running.\r\nTo reconnect, run:\r\n  codex resume ' + id + '\r\nToken usage: total=1,302 input=1,300 output=2' };
+  const hc = async ([op]) => ({ code: 0, stdout: JSON.stringify(op === 'get' ? terminal : screen) });
+  const find = async (_, cwd) => cwd === '/project' ? [{id:'different'}, {id}] : [];
+  assert.equal(await lookupCodexId(row, hc, find), id);
+  assert.equal(await lookupCodexId({ ...row, cwd: '/other' }, hc, find), '');
+  assert.equal(await lookupCodexId({ ...row, created: 20 }, hc, find), '');
+  assert.equal(await lookupCodexId({ ...row, state: 'live' }, hc, find), '');
+  assert.equal(codexReconnectId('User: codex resume ' + id), '');
+  assert.equal(codexReconnectId(screen.text.replace(id, '--last')), '');
+  screen.complete = false;
+  assert.equal(await lookupCodexId(row, hc, find), '');
+});
+
+test('recognize the normal exit summary with or without the session title', () => {
+  const text = 'Token usage: total=1,234 input=1,200 output=34\nTo continue this session, run:\n  codex resume ' + id;
+  assert.equal(codexReconnectId(text), id);
+  assert.equal(codexReconnectId(text + '\nOr run codex resume --all and select Reply OK.'), id);
+  assert.equal(codexReconnectId(text + '\ncodex resume ' + id), '');
 });
