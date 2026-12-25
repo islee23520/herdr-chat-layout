@@ -12,7 +12,8 @@ import { insertFileMention, moveFileSel, toggleFileMenu } from '../lib/file-ment
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
 import { insertMention, moveMentionSel } from '../lib/mentions.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
-import { toggleVoiceInput } from '../lib/voice.js';
+import { startOrToggleCallMode, triggerSmartVoiceDictate } from '../lib/voice-call-actions.js';
+import { renderVoiceCallControls, voiceCallDeps } from './voice-call-bar.js';
 import { insertPersonaMention, movePersonaMentionSel } from '../lib/room-actions.js';
 import { renderDoriReplyBanner } from './dori-bar.js';
 import { renderDoriHcTargetBanner } from './dori-hc-header.js';
@@ -158,7 +159,8 @@ export const renderComposer = (ctx) => {
             .on_action('chat_layout_send', (_e, cx) => view.send(cx))
             .on_action('chat_layout_blur', () => view.ta?.blur())
             .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps(target)))
-            .on_action('chat_layout_voice_toggle', (_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
+            .on_action('chat_layout_voice_toggle', (_e, cx) => triggerSmartVoiceDictate(view, target, provider, cx, voiceCallDeps()))
+            .on_action('chat_layout_voice_call', (_e, cx) => startOrToggleCallMode(view, target, provider, cx, voiceCallDeps()))
             .on_action('chat_layout_move_to', (_e, cx) => view.openMoveTo(cx))
             .on_action('chat_layout_slash_up', (_e, cx) => personaMentionOpen ? movePersonaMentionSel(view, personaMentionItems, -1, cx) : (fileOpen ? moveFileSel(view, fileItems, -1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, -1, cx) : view.moveSlashSel(-1, cx))))
             .on_action('chat_layout_slash_down', (_e, cx) => personaMentionOpen ? movePersonaMentionSel(view, personaMentionItems, 1, cx) : (fileOpen ? moveFileSel(view, fileItems, 1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, 1, cx) : view.moveSlashSel(1, cx))))
@@ -203,12 +205,7 @@ export const renderComposer = (ctx) => {
               .text_size(11).font_medium().text_color(t.muted)
               .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
               .child(uiIcon('image', 12, t.muted)).child('이미지'))
-            .child(h_flex().id('voice-btn').tooltip(isRec ? '음성 녹음 중지 및 변환' : '음성 입력 시작').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-              .bg(isRec ? alpha(sem.blocked, 0.16) : (isTr ? alpha(t.accent, 0.14) : '#00000000'))
-              .text_size(11).font_medium().text_color(isRec ? sem.blocked : (isTr ? t.accent : t.muted))
-              .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => toggleVoiceInput(view, cx, voiceDeps()))
-              .child(isRec ? dot('blocked', t) : (isTr ? uiSpinner(11, t.accent) : uiIcon('mic', 12, t.muted)))
-              .child(isRec ? '녹음 중' : (isTr ? '변환 중…' : '음성')))
+            .child(renderVoiceCallControls(ctx))
             .child(h_flex().id('file-mention-btn').tooltip(target?.isRoom ? '세션 @멘션' : '파일 경로 @첨부').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
               .bg((target?.isRoom ? personaMentionOpen : fileOpen) ? t.selected : '#00000000')
               .text_size(11).font_medium().text_color((target?.isRoom ? personaMentionOpen : fileOpen) ? t.foreground : t.muted)

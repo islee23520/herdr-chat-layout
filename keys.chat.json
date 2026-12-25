@@ -20,6 +20,7 @@
     "ctrl-tab": "chat-layout.tab-next",
     "ctrl-shift-i": "chat-layout.focus-input",
     "alt-v": "chat-layout.voice-toggle",
+    "alt-shift-v": "chat-layout.voice-call",
     "alt-m": "chat-layout.move-to"
   }
 }

@@ -38,7 +38,8 @@ import { hydrateVerboseMode, readSettingsState, saveAppearanceCAS, syncAppearanc
 import { SlashCatalog, detectSlashQuery, resolveCursorOffset, slashCacheKey } from './lib/slash.js';
 import { SHORTCUTS_KEY, applyComposerKeyBindings, defaultShortcutMap, hydrateChatShortcuts, syncComposerShortcuts } from './lib/shortcuts.js';
 import { nextStickyAfterWheel, shouldFollowBottom } from './lib/transcript.js';
-import { toggleVoiceInput } from './lib/voice.js';
+import { startOrToggleCallMode, syncVoiceCallOnTargetSwitch, triggerSmartVoiceDictate } from './lib/voice-call-actions.js';
+import { renderActiveCallBanner, voiceCallDeps } from './ui/voice-call-bar.js';
 import { detectProvider, probeSlashCommands } from './providers/index.js';
 import { renderComposer } from './ui/composer.js';
 import { initKeySettings } from './ui/keys-settings.js';
@@ -165,7 +166,8 @@ export default class Chat extends View {
         const cmd = await nextCommand(); if (!cmd) break;
         if (cmd === 'focus' || cmd === 'focus-input') this.focusComposer(cx);
         else if (cmd === 'preview') openPreview(this, cx);
-        else if (cmd === 'voice-toggle') toggleVoiceInput(this, cx, { appHome, checking, exec, readTextFile, notify });
+        else if (cmd === 'voice-toggle') { const cur = this.ownTarget(); triggerSmartVoiceDictate(this, cur, cur?.isDori || cur?.isRoom ? 'generic' : detectProvider(cur), cx, voiceCallDeps()); }
+        else if (cmd === 'voice-call') { const cur = this.ownTarget(); startOrToggleCallMode(this, cur, cur?.isDori || cur?.isRoom ? 'generic' : detectProvider(cur), cx, voiceCallDeps()); }
         else if (cmd === 'move-to') this.openMoveTo(cx);
         else if (cmd === 'toggle-reports') toggleReportsFilter(this, this.ownTarget());
         else if (cmd === 'open-mention') { this.personaMentionManualOpen = !this.personaMentionManualOpen; this.personaMentionDismissedAt = null; this.personaMentionSel = 0; this.personaMentionTop = 0; this.focusComposer(cx); }
@@ -240,12 +242,12 @@ export default class Chat extends View {
     const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
     const sp = buildFeedSplitProps(this, paneId, activeTarget, { layout, run, shared, setShared, allSpaces, allPanes, allAgents, liveTerminals });
     const feedCtx = { ...baseCtx, ...menus, ...sp.splitMeta, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, onSplitRight: sp.onSplitRight, onSplitDown: sp.onSplitDown, onClosePane: sp.onClosePane, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(roomSentKey(activeTarget)) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
-    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, splitOverlay = renderSplitDropOverlay({ view: this, paneId, drag: getSplitDrag({ shared }), t, onDrop: sp.onDrop, onCancel: sp.onCancel }), titleBar = renderFeedTitleBar(feedCtx);
+    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx), splitOverlay = renderSplitDropOverlay({ view: this, paneId, drag: getSplitDrag({ shared }), t, onDrop: sp.onDrop, onCancel: sp.onCancel }), titleBar = renderFeedTitleBar(feedCtx);
     return v_flex().id(`feed-root-${paneId}`).relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .when(sp.splitMeta.splitCount > 1, (e) => e.border(1).border_color(sp.splitMeta.isActivePane ? t.accent : t.border))
       .on_mouse_down('left', (_e, cx) => { if (sp.splitMeta.splitCount > 1 && !sp.splitMeta.isActivePane) { setShared(SPLIT_ACTIVE_PANE_KEY, paneId); if (activeTarget?.address) setShared(TARGET_KEY, activeTarget.address); cx.notify(); } })
       .on_mouse_up('left', (_e, cx) => { clearDrag(this, cx); clearSplitDrag({ setShared }); }).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(renderFeedHeader(feedCtx)).when(Boolean(titleBar), (el) => el.child(titleBar)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
+      .child(renderFeedHeader(feedCtx)).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(titleBar), (el) => el.child(titleBar)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
       .when(Boolean(activeTarget?.isRoom), (el) => el.child(renderRoomFilterBar(feedCtx)))
       .when(!activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx) || div()))
       .child(v_flex().id(`feed-scroll-${paneId}`).track_scroll(this.scroll)

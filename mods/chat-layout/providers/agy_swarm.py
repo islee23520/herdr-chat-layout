@@ -188,8 +188,13 @@ def collect_dags_summary(roots):
 
 def collect_statusline_prefs(agy_dir):
     doc = _read_swarm_json(os.path.join(agy_dir, "statusline-prefs.json")) if agy_dir else None
-    if not isinstance(doc, dict):
-        return None
-    keys = ("quota_window", "show_gemini", "show_3p", "show_codex", "show_claude", "show_reset", "show_ctx", "show_omo", "show_mem", "show_state")
-    return {k: doc[k] for k in keys if k in doc}
+    sett = _read_swarm_json(os.path.join(agy_dir, "settings.json")) if agy_dir else None
+    keys = ("quota_window", "show_gemini", "show_3p", "show_codex", "show_claude", "show_reset", "show_ctx", "show_omo", "show_mem", "show_state", "dedupe_native", "show_gui")
+    out = {k: doc[k] for k in keys if isinstance(doc, dict) and k in doc}
+    if isinstance(sett, dict):
+        inds = [str(x).strip().lower() for x in (sett.get("usageIndicators") or []) if str(x).strip()]
+        sl = sett.get("statusLine") if isinstance(sett.get("statusLine"), dict) else {}
+        out["nativeUsageIndicators"] = inds
+        out["stackWithDefault"] = bool(sl.get("stack_with_default"))
+    return out or None
 

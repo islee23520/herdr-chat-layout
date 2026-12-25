@@ -7,7 +7,7 @@ import { INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import {
-  estimateChipWidth, filterStatuslineQuotas, fitStatusChips, normalizeStatuslinePrefs,
+  estimateChipWidth, filterStatuslineQuotas, fitStatusChips, resolveComplementaryStatuslinePrefs,
 } from '../lib/statusline-prefs.js';
 import { uiIcon } from './primitives.js';
 
@@ -62,8 +62,8 @@ export const renderStatusInspector = (ctx) => {
     keywords: [], ulwArmed: false, mem: null, goal: null, plan: null, dags: [], todos: [],
     todoDone: 0, todoTotal: 0, liveSubagents: [], hcLanes: [], recentSubagents: [], artifacts: [], activeTodoPreview: '',
   };
-  const prefs = normalizeStatuslinePrefs(st.statuslinePrefs);
-  const visibleQuotas = filterStatuslineQuotas(st.quotas || [], st.statuslinePrefs);
+  const prefs = resolveComplementaryStatuslinePrefs(st.statuslinePrefs, { isTerminalBar, model: st.model, overrideDedupe: view.statusDedupeOverride ?? null });
+  const visibleQuotas = filterStatuslineQuotas(st.quotas || [], prefs);
   const interactive = Boolean(target.address && !target.isDori);
   const items = [];
 
@@ -178,6 +178,18 @@ export const renderStatusInspector = (ctx) => {
       render: () => h_flex().flex_1().min_w(60).overflow_hidden().items_center().gap(4).pl(4)
         .child(uiIcon(hasTodo ? 'list-checks' : 'sparkles', 10, hasTodo ? sem.working : t.accent))
         .child(div().min_w(0).truncate().text_size(10).text_color(t.muted).child(previewText)),
+    });
+  }
+  const hasNativeOverlap = isTerminalBar && prefs.nativeUsageIndicators.length > 0;
+  if (hasNativeOverlap) {
+    const dedupeOn = view.statusDedupeOverride == null ? prefs.dedupe_native : Boolean(view.statusDedupeOverride);
+    const lbl = dedupeOn ? '보완' : '전체';
+    items.push({
+      id: 'dedupe-toggle', priority: 2, width: estimateChipWidth(lbl, 22),
+      render: () => statusChip(t, {
+        id: 'insp-dedupe-toggle', bg: dedupeOn ? alpha(t.accent, 0.16) : t.raised, clickable: true,
+        onClick: (_e, cx) => { cx.stop_propagation(); view.statusDedupeOverride = !dedupeOn; cx.notify(); },
+      }).child(div().text_size(9.5).font_semibold().text_color(dedupeOn ? t.accent : t.muted).child(lbl)),
     });
   }
   if (items.length === 0) {

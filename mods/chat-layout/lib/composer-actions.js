@@ -1,4 +1,4 @@
-import { checking, exec, hc, notify, pickFiles, run, setShared, shared } from 'herdr';
+import { appHome, checking, exec, hc, notify, pickFiles, readTextFile, run, setShared, shared, terminals } from 'herdr';
 import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
 import { DORI_HC_SENT_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, isGuiConfigCommand } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
@@ -11,6 +11,8 @@ import { baseName, fmtQuotedPath, nowHHMM, parsePutPath } from './format.js';
 import { IMG_EXT_RE } from './media.js';
 import { PERSONAS_KEY, formatPersonaOutboundText, resolveSessionPersona } from './personas.js';
 import { sendRoomMessage } from './room-actions.js';
+import { handleVoiceSlashCommand } from './voice-call-actions.js';
+import { detectProvider } from '../providers/index.js';
 
 export const MAX_ATTACHMENTS = 10;
 
@@ -140,6 +142,9 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   view.fileDismissedAt = null;
   view.attachments = [];
   clearSessionDraft(view, target.address, { setShared });
+  if (!files.length && handleVoiceSlashCommand(text, view, target, target.isDori || target.isRoom ? 'generic' : detectProvider(target), cx, { appHome, checking, exec, hc, notify, readTextFile, setShared, shared, terminals })) {
+    return;
+  }
   if (!target.isDori && !files.length && isGuiConfigCommand(text)) {
     openConfigPanel(cx);
     return;

@@ -1,8 +1,11 @@
+import { parseAgyVoiceState } from '../lib/voice-call.js';
+
 export const parseAgyScreenFooter = (rawText) => {
   const result = {
     ctxPct: null,
     modeLine: '',
     agentState: '',
+    voiceState: parseAgyVoiceState(rawText),
     quotas: [],
     omoChips: [],
     activeTodo: '',

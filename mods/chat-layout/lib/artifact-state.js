@@ -12,6 +12,29 @@ export const resolveFocusedTarget = ({ channel, allItems, savedAddr, focusedTerm
   return resolveTargetItem(channel, allItems, savedAddr, focusedTerm);
 };
 
+export const artifactTimestampMs = (item) => {
+  const raw = item?.mtime ?? item?.updatedAt ?? item?.ts ?? 0;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw < 1e12 ? Math.round(raw * 1000) : Math.round(raw);
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  const n = /^\d+(?:\.\d+)?$/.test(s) ? Number(s) : Date.parse(s);
+  return Number.isFinite(n) && n > 0 ? (n < 1e12 ? Math.round(n * 1000) : Math.round(n)) : 0;
+};
+
+export const sortArtifactsNewestFirst = (items = []) =>
+  [...(Array.isArray(items) ? items : [])].sort((a, b) => artifactTimestampMs(b) - artifactTimestampMs(a));
+
+export const formatArtifactTimestamp = (rawOrMs, nowMs = Date.now()) => {
+  const ms = typeof rawOrMs === 'object' ? artifactTimestampMs(rawOrMs) : (Number(rawOrMs) > 0 && Number(rawOrMs) < 1e12 ? Math.round(Number(rawOrMs) * 1000) : Math.round(Number(rawOrMs) || 0));
+  if (!ms) return '';
+  const dt = new Date(ms), ref = new Date(nowMs), diffSec = Math.floor((nowMs - ms) / 1000);
+  const pad = (v) => String(v).padStart(2, '0');
+  if (diffSec >= 0 && diffSec < 60) return '방금';
+  if (diffSec >= 0 && diffSec < 3600) return `${Math.floor(diffSec / 60)}분 전`;
+  if (diffSec >= 0 && diffSec < 86400 && dt.getDate() === ref.getDate()) return `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  return `${pad(dt.getMonth() + 1)}/${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+};
+
 export const buildArtifactListBundle = ({ target, items = [], loading = false, provider = 'generic' }) => {
   if (!target?.address) {
     return { address: '', label: '', folder: '', machine: null, provider: 'generic', loading: false, items: [] };
@@ -24,7 +47,7 @@ export const buildArtifactListBundle = ({ target, items = [], loading = false, p
     machine,
     provider,
     loading: Boolean(loading),
-    items: Array.isArray(items) ? items : [],
+    items: sortArtifactsNewestFirst(items),
   };
 };
 

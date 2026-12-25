@@ -3,7 +3,7 @@ import { Input, InputState, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, closeOverlay, exec, hc, notify, props, readTextFile, run, setShared, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
-import { filterArtifactItems } from '../lib/artifact-state.js';
+import { filterArtifactItems, formatArtifactTimestamp, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
 import { parseSizeLine, parseSvgSize } from '../lib/image-zoom.js';
@@ -185,7 +185,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
       : modalHeader(t, { id: 'av-md-hdr', iconName: imgMode ? 'image' : 'file-text', title: name, subtitle: path, actions: actionEls, closeId: 'av-close', onClose: () => { if (overlayId) closeOverlay(overlayId); } }))
     .when(Boolean(reviewBar), (e) => e.child(reviewBar))
     .when(isSidebar && listItems.length > 0, (e) => {
-      const filtered = filterArtifactItems(listItems, view.artifactQuery, view.artifactKindFilter || 'all');
+      const filtered = sortArtifactsNewestFirst(filterArtifactItems(listItems, view.artifactQuery, view.artifactKindFilter || 'all'));
       const listH = filtered.length === 0 ? 44 : Math.min(188, filtered.length * 30 + 12);
       return e.child(v_flex().id('av-list-scroll')
         .when(Boolean(view.artifactListScroll), (x) => x.track_scroll(view.artifactListScroll))
@@ -194,16 +194,27 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
         .when(filtered.length === 0, (x) => x.child(div().px(6).py(6).text_size(11).text_color(sem.subtleText).child('일치하는 아티팩트가 없습니다.')))
         .children(filtered.map((item, idx) => {
           const active = item.path === path, img = isImgArt(item), itemCopied = view.copiedId === `av-li-cp-${idx}`;
+          const tsText = formatArtifactTimestamp(item);
           return h_flex().id(`av-li-${idx}`).h(27).flex_shrink(0).px(8).gap(6).items_center().rounded(6).cursor_pointer()
             .bg(active ? t.selected : '#00000000').border(1).border_color(active ? t.accent : '#00000000')
             .hover((st) => st.bg(active ? t.selected : t.hover))
-            .on_click(() => {
+            .on_click((_ev, nextCx) => {
               view.viewerZoom = 1;
+              const nextMachine = item.machine ?? listMachine ?? null;
+              const nextRef = { path: item.path, name: item.name, kind: item.kind, session: item.session || listBundle.address || '', machine: nextMachine, pinned: true };
               if (listBundle.address) view.selectedBySession?.set(listBundle.address, item.path);
-              setShared(ARTIFACT_KEY, { path: item.path, name: item.name, kind: item.kind, session: item.session || listBundle.address || '', machine: item.machine ?? listMachine ?? null, pinned: true });
+              setShared(ARTIFACT_KEY, nextRef);
+              if (img) {
+                const k = nextMachine ? 'remote' : 'local';
+                view.imgCache?.ensure?.(nextCx, { key: `${k}|${k === 'remote' ? nextMachine : ''}|${item.path}`, src: item.path, label: item.name, kind: k, machine: nextMachine, explicit: true });
+              } else {
+                view.loadArtifact?.(nextCx, nextRef, true);
+              }
+              nextCx?.notify?.();
             })
             .child(uiIcon(img ? 'image' : 'file-text', 11.5, img ? t.accent : t.muted))
             .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(active ? t.foreground : t.muted).child(item.name))
+            .when(Boolean(tsText), (x) => x.child(div().flex_shrink(0).text_size(9.5).text_color(sem.subtleText).child(tsText)))
             .when(Boolean(item.ownerName), (x) => x.child(badge(item.ownerName, t, false)))
             .child(h_flex().id(`av-li-cp-${idx}`).size(20).rounded(4).items_center().justify_center().cursor_pointer()
               .hover((st) => st.bg(t.selected))

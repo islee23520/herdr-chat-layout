@@ -9,11 +9,16 @@ export const DEFAULT_STATUSLINE_PREFS = Object.freeze({
   show_omo: true,
   show_mem: true,
   show_state: true,
+  dedupe_native: true,
+  show_gui: true,
+  nativeUsageIndicators: [],
+  stackWithDefault: false,
 });
 
 export const normalizeStatuslinePrefs = (raw) => {
   const p = raw && typeof raw === 'object' ? raw : {};
   const win = p.quota_window === '5h' || p.quota_window === 'both' || p.quota_window === 'all' ? p.quota_window : 'weekly';
+  const inds = Array.isArray(p.nativeUsageIndicators) ? p.nativeUsageIndicators.map((x) => String(x || '').toLowerCase()).filter(Boolean) : [];
   return {
     quota_window: win,
     show_gemini: p.show_gemini !== false,
@@ -25,6 +30,33 @@ export const normalizeStatuslinePrefs = (raw) => {
     show_omo: p.show_omo !== false,
     show_mem: p.show_mem !== false,
     show_state: p.show_state !== false,
+    dedupe_native: p.dedupe_native !== false,
+    show_gui: p.show_gui !== false,
+    nativeUsageIndicators: inds,
+    stackWithDefault: Boolean(p.stackWithDefault),
+  };
+};
+
+/**
+ * Complementary AGY statusbar filter: when in Terminal mode (where AGY's native CLI already
+ * renders `context` / `quota` / `reset`), suppress only the overlapping active-family items
+ * if `dedupe_native` is enabled; in Chat mode (terminal hidden), preserve everything.
+ */
+export const resolveComplementaryStatuslinePrefs = (raw, { isTerminalBar = false, model = '', overrideDedupe = null } = {}) => {
+  const base = normalizeStatuslinePrefs(raw);
+  const dedupe = overrideDedupe == null ? base.dedupe_native : Boolean(overrideDedupe);
+  if (!isTerminalBar || !dedupe || base.nativeUsageIndicators.length === 0) return { ...base, complementaryActive: false };
+  const inds = new Set(base.nativeUsageIndicators);
+  const is3pActive = /claude|opus|sonnet|haiku|3p/i.test(String(model || ''));
+  const supCtx = inds.has('context');
+  const supGem = base.stackWithDefault && inds.has('quota') && !is3pActive;
+  const sup3p = base.stackWithDefault && inds.has('quota') && is3pActive;
+  return {
+    ...base,
+    show_ctx: base.show_ctx && !supCtx,
+    show_gemini: base.show_gemini && !supGem,
+    show_3p: base.show_3p && !sup3p,
+    complementaryActive: supCtx || supGem || sup3p,
   };
 };
 
