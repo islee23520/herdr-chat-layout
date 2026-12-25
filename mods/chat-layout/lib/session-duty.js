@@ -109,19 +109,23 @@ const extractHeadingFromAgent = (turns = []) => {
   return '';
 };
 
-const pickUserIntentFromTurns = (turns = []) => {
+const collectUserIntents = (turns = [], { allowHc = false, max = 5 } = {}) => {
   const list = Array.isArray(turns) ? turns : [];
-  for (const tn of list) {
+  const out = [];
+  for (let i = list.length - 1; i >= 0 && out.length < max; i -= 1) {
+    const tn = list[i];
     if (tn?.role !== 'user') continue;
-    const intent = extractPromptIntent(tn.text, { allowHc: false });
-    if (intent && intent.length >= 6) return intent;
+    const intent = extractPromptIntent(tn.text, { allowHc });
+    if (intent && intent.length >= 6) out.push(intent);
   }
-  for (const tn of list) {
-    if (tn?.role !== 'user') continue;
-    const intent = extractPromptIntent(tn.text, { allowHc: true });
-    if (intent && intent.length >= 6) return intent;
-  }
-  return '';
+  return out;
+};
+
+const pickUserIntentFromTurns = (turns = []) => {
+  const direct = collectUserIntents(turns, { allowHc: false, max: 1 });
+  if (direct.length) return direct[0];
+  const relayed = collectUserIntents(turns, { allowHc: true, max: 1 });
+  return relayed[0] || '';
 };
 
 const pickActiveTodo = (nativeState) => {
@@ -156,9 +160,10 @@ export const inferSessionDuty = ({ session = null, nativeState = null, transcrip
     branchClean,
   ].filter(Boolean);
 
+  const recentIntents = collectUserIntents(turns, { allowHc: false, max: 5 });
   const primary = candidates[0] || '';
   const secondary = (primary.length < 24 && candidates.find((c) => c !== primary && c.length > primary.length)) || primary;
-  const jobTitle = inferJobTitle([primary, secondary, branchClean, pickActiveTodo(nativeState)]);
+  const jobTitle = inferJobTitle([primary, secondary, ...recentIntents, branchClean, pickActiveTodo(nativeState)]);
   if (!primary && !jobTitle) {
     const folder = shortPath(session?.cwd || '');
     const sp = String(session?.spaceName || '').trim();

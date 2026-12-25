@@ -115,6 +115,20 @@ test('inferJobTitle classifies crisp job titles and inferSessionDuty pairs jobTi
   });
   assert.equal(fromEmojiPrompt.role, '');
   assert.equal(fromEmojiPrompt.sessionTitle.startsWith('나의 연간 회고'), true);
+
+  const shiftedMission = inferSessionDuty({
+    session: { address: 't7', name: 'Antigravity', title: '' },
+    nativeState: {
+      turns: [
+        { role: 'user', text: '깃허브 로그인 인증 확인 좀 해줘' },
+        { role: 'user', text: '중복 레이아웃 정리하고 사이드바 테마 디자인 고치자' },
+        { role: 'user', text: '챗 레이아웃 헤더 UI 디자인도 같이 정리해줘' },
+        { role: 'user', text: '응' },
+      ],
+    },
+  });
+  assert.equal(shiftedMission.role, 'UI Design');
+  assert.equal(shiftedMission.sessionTitle.includes('챗 레이아웃'), true);
 });
 
 test('mergeDutyIntoMap and publishSessionDuty avoid redundant writes and cap entries', () => {
