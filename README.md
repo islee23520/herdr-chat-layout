@@ -266,3 +266,46 @@ avoid extra shell and app-alias launches. Verify dependencies, preserve hook
 arguments, input and output encoding, and review any plugin changes in Codex.
 Codex may enforce shorter limits for session teardown. The layout does not
 modify hook commands, timeout settings or trust decisions.
+
+### Measuring Codex Companion shutdown on Windows
+
+A terminal can exit before its Codex thread unloads. In app-server 0.180.0
+the default [unload delay](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/config/mod.rs#L4493)
+is 60 seconds. The [timing filter](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/dispatcher.rs#L261-L289)
+omits successful runs under 2 seconds. Neither a missing row nor an HC exit
+code proves the hook completed. The [3 second maximum](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/events/session_end.rs#L20-L23)
+applies to SessionEnd execution, excluding the wait for unload.
+
+For optional diagnostics with PowerShell 7 and Codex Companion 1.0.6,
+review and copy [Measure-SessionEnd.ps1](windows-preview/Measure-SessionEnd.ps1)
+to a stable directory writable only by your account. Save the original
+SessionEnd command. If it runs the Node lifecycle script directly, replace
+only that command with the following (adapt the paths and JSON escaping).
+
+```powershell
+& 'D:/Tools/Measure-SessionEnd.ps1' -Node 'C:/Program Files/nodejs/node.exe' -Hook "${CLAUDE_PLUGIN_ROOT}/scripts/session-lifecycle-hook.mjs"
+```
+
+Keep the timeout at 3 seconds. Inspect changed hooks before trusting them.
+To undo, restore the saved command and review again. Plugin upgrades can
+replace local edits. No changes are applied by the layout installer.
+
+Run four Claude terminals and one Codex terminal in separate test folders.
+Wait for a reply in each, send /exit concurrently, and check each terminal
+status. For immediate teardown testing use a supported Codex CLI with
+`--no-daemon`. Also test the normal shared server after its unload delay.
+
+Match the Codex thread ID in the adjacent `logs/end-*.jsonl` files.
+Check for a start and finish, exit_code 0, elapsed_ms below 3000 and no
+server timeout. Elapsed time starts at PowerShell process creation and
+ends after the Node command returns. Server dispatch and shell teardown
+can add time. A start alone means completion is unconfirmed. A missing
+file can also mean the shell never reached the script. The helper forwards
+stdin unchanged and logs only timing, process and session IDs, event,
+phase and exit code. Delete old logs manually when no longer needed.
+
+The helper requests AboveNormal scheduling only for its own short-lived
+PowerShell host and Node child. It starts Node before decoding the session
+identifier. A finish record describes the child. If PowerShell exits late,
+Codex can still time out. Severe load can also exhaust the budget before
+PowerShell executes any script. No timeout is increased.
