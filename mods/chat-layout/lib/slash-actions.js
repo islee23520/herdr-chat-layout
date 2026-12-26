@@ -102,10 +102,7 @@ export const moveSlashSel = (view, target, delta, cx) => {
 
 export const confirmSlashSel = (view, target, cx, runNow) => {
   const cmd = currentSlashList(view, target)[view.slashSel];
-  if (!cmd) {
-    if (runNow) view.send(cx);
-    return;
-  }
+  if (!cmd) return;
   const cursor = resolveCursorOffset(view.ta, view.draft);
   const det = detectSlashQuery(view.draft, view.slashManualOpen, view.slashDismissedAt, cursor);
   if (runNow && det.isStandalone) runSlashSend(view, cmd.name, target, cx);

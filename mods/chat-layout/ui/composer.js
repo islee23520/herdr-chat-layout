@@ -2,9 +2,10 @@ import { canPreview, openPreview } from './preview.js';
 import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { Textarea, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, notify, readTextFile, setShared, shared } from 'herdr';
+import { appHome, checking, exec, hc, notify, readTextFile, setShared, shared } from 'herdr';
 import { handlePasteAction, pasteClipboardImage } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
+import { openLauncherOverlay } from './launcher.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { resolveEffectiveDoriReplyTarget } from '../lib/dori-threads.js';
 import { extractTerminalDraft, updateActiveAttachments, updateActiveDraft } from '../lib/draft-sync.js';
@@ -22,12 +23,12 @@ import { renderMentionMenu } from './mention-menu.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { renderPersonaMentionMenu, renderRoomComposerBar } from './persona-mention-menu.js';
 import { badge, botAvatar, dot, icon, uiIcon, uiSpinner } from './primitives.js';
+import { SHORTCUTS_KEY, composerContextName, formatKeystroke } from '../lib/shortcuts.js';
 import { renderSlashMenu } from './slash-menu.js';
 
 const pasteDeps = (target) => ({
   appHome, checking, exec, fs, notify, shared, appendAttachments, getTargetAddress: () => target?.address || '',
 });
-const voiceDeps = () => ({ appHome, checking, exec, readTextFile, notify });
 
 export const renderComposer = (ctx) => {
   const {
@@ -38,6 +39,9 @@ export const renderComposer = (ctx) => {
   } = ctx;
   const sem = semanticTokens(t);
   const anyMenu = Boolean(slashOpen || mentionOpen || personaMentionOpen || fileOpen);
+  const hasMenuItems = Boolean((personaMentionOpen && personaMentionItems.length > 0) || (fileOpen && fileItems.length > 0) || (mentionOpen && mentionItems.length > 0) || (slashOpen && Array.isArray(ctx.slashItems) && ctx.slashItems.length > 0));
+  const sendChords = shared(SHORTCUTS_KEY)?.map?.['chat-layout.send'] ?? ['enter'];
+  const sendTooltip = sendChords.length ? `메시지 전송 (${sendChords.map(formatKeystroke).join(' / ')})` : '메시지 전송 (버튼 클릭)';
   const showTargetBar = !target || Boolean(!target.isRoom && target.isSubAgent);
   const pCol = activePersona ? personaAccentColor(activePersona.colorIdx, t) : t.foreground;
   let lastUserText = '';
@@ -88,9 +92,6 @@ export const renderComposer = (ctx) => {
             .child(removeBtn);
         }))
     : null;
-
-  const isRec = view.voiceState === 'recording';
-  const isTr = view.voiceState === 'transcribing';
 
   return v_flex().w_full().min_w(0)
     .when(Boolean(view.activeSel?.text), (e) => e.child(
@@ -155,7 +156,7 @@ export const renderComposer = (ctx) => {
         .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
         .child(
           div().id('composer-box').w_full().min_w(0).overflow_hidden()
-            .key_context(anyMenu ? 'ChatLayoutSlashMenu' : 'ChatLayoutComposer')
+            .key_context(composerContextName(view, hasMenuItems))
             .on_action('chat_layout_send', (_e, cx) => view.send(cx))
             .on_action('chat_layout_blur', () => view.ta?.blur())
             .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps(target)))
@@ -166,10 +167,10 @@ export const renderComposer = (ctx) => {
             .on_action('chat_layout_slash_down', (_e, cx) => personaMentionOpen ? movePersonaMentionSel(view, personaMentionItems, 1, cx) : (fileOpen ? moveFileSel(view, fileItems, 1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, 1, cx) : view.moveSlashSel(1, cx))))
             .on_action('chat_layout_slash_tab', (_e, cx) => personaMentionOpen ? insertPersonaMention(view, personaMentionDet, personaMentionItems[view.personaMentionSel || 0], cx, { updateActiveDraft, setShared }) : (fileOpen ? insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx) : (mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, false))))
             .on_action('chat_layout_slash_enter', (_e, cx) => {
-              if (personaMentionOpen) { if (personaMentionItems.length) insertPersonaMention(view, personaMentionDet, personaMentionItems[view.personaMentionSel || 0], cx, { updateActiveDraft, setShared }); else view.send(cx); return; }
-              if (fileOpen) { if (fileItems.length) insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx); else view.send(cx); return; }
-              if (mentionOpen) { if (mentionItems.length) insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx); else view.send(cx); return; }
-              view.confirmSlashSel(cx, true);
+              if (personaMentionOpen && personaMentionItems.length) { insertPersonaMention(view, personaMentionDet, personaMentionItems[view.personaMentionSel || 0], cx, { updateActiveDraft, setShared }); return; }
+              if (fileOpen && fileItems.length) { insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx); return; }
+              if (mentionOpen && mentionItems.length) { insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx); return; }
+              if (slashOpen) view.confirmSlashSel(cx, true);
             })
             .on_action('chat_layout_slash_esc', (_e, cx) => {
               if (personaMentionOpen) { view.personaMentionManualOpen = false; view.personaMentionDismissedAt = view.draft; cx.notify(); }
@@ -193,6 +194,10 @@ export const renderComposer = (ctx) => {
             .on_action('chat_layout_space_prev', (_e, cx) => view.stepSpace(cx, -1))
             .on_action('chat_layout_space_next', (_e, cx) => view.stepSpace(cx, 1))
             .on_action('chat_layout_toggle_thread', (_e, cx) => view.toggleChatTerminal(cx))
+            .on_action('chat_layout_cycle_mode', (_e, cx) => { if (target?.address && !target.isDori && !target.isRoom) { hc(['keys', target.address, 'shift-tab']).catch(() => {}); cx.notify(); } })
+            .on_action('chat_layout_resume', () => openLauncherOverlay(target && !target.isRoom ? target : channel, { mode: 'resume', activeAddress: target && !target.isRoom ? (target.address || '') : '', activeProvider: provider || '' }))
+            .on_action('chat_layout_latest', (_e, cx) => { view.scrollToBottom(cx, true); cx.notify(); })
+            .on_action('chat_layout_new_chat', () => openLauncherOverlay(channel))
             .child(Textarea.new(view.ta).w_full().min_w(0).px(15).pt(13).pb(10).text_size(13.5).text_color(t.foreground).bg('#00000000'))
         )
         .child(
@@ -236,7 +241,7 @@ export const renderComposer = (ctx) => {
                 .on_click((_e, cx) => { view.mentionManualOpen = !view.mentionManualOpen; view.mentionSel = 0; view.mentionTop = 0; cx.notify(); }).child('#')
             ))
             .child(div().flex_1())
-            .child(h_flex().id('send-btn').tooltip('메시지 전송 (Enter)').size(28).flex_shrink(0).rounded(14).items_center().justify_center().cursor_pointer()
+            .child(h_flex().id('send-btn').tooltip(sendTooltip).size(28).flex_shrink(0).rounded(14).items_center().justify_center().cursor_pointer()
               .bg(canSend ? t.solid : t.raised)
               .when(canSend, (e) => e.hover((st) => st.opacity(0.86)))
               .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); view.send(cx); })

@@ -1,6 +1,12 @@
 import { shortPath } from './format.js';
 
 export const TARGET_KEY = 'chat-layout.target';
+export const TARGET_SET_AT_KEY = 'chat-layout.target-set-at';
+export const markExplicitTarget = (addr, setSharedFn) => {
+  if (addr && typeof setSharedFn === 'function') setSharedFn(TARGET_SET_AT_KEY, { addr: String(addr), at: Date.now() });
+};
+export const isExplicitTargetFresh = (meta, addr, now = Date.now()) =>
+  Boolean(addr && meta?.addr === addr && (now - (Number(meta.at) || 0)) < 2500);
 export const APPEARANCE_KEY = 'chat-layout.appearance';
 export const VIEW_MODE_KEY = 'chat-layout.view-mode';
 export const ARTIFACT_KEY = 'chat-layout.artifact';
@@ -227,12 +233,12 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals) =
   return { tabItems, subItems, allItems: [...tabItems, ...subItems] };
 };
 
-export const resolveTargetItem = (channel, allItems, savedAddr, focusedTerm) => {
+export const resolveTargetItem = (channel, allItems, savedAddr, focusedTerm, opts = {}) => {
   if (!channel || allItems.length === 0) return null;
   const activeTab = (channel.tabs || []).find((tb) => tb.active);
   if (typeof savedAddr === 'string') {
     const picked = allItems.find((it) => it.address === savedAddr);
-    if (picked && (picked.isSubAgent || !activeTab || picked.tabId === activeTab.id)) return picked;
+    if (picked && (opts?.preferSaved || picked.isSubAgent || !activeTab || picked.tabId === activeTab.id)) return picked;
   }
   if (focusedTerm) {
     const focusedItem = allItems.find((it) => it.address === focusedTerm);
@@ -247,17 +253,17 @@ export const resolveTargetItem = (channel, allItems, savedAddr, focusedTerm) => 
     || allItems[0];
 };
 
-export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, savedAddr, doriInfo, focusedTerm, makeDoriFn, liveTerminals = [], roomResolver = null) => {
+export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, savedAddr, doriInfo, focusedTerm, makeDoriFn, liveTerminals = [], roomResolver = null, opts = {}) => {
   if (typeof savedAddr === 'string' && savedAddr.startsWith('dori://') && doriInfo?.detected && makeDoriFn) return makeDoriFn(doriInfo);
   if (typeof savedAddr === 'string' && savedAddr.startsWith('room://') && typeof roomResolver === 'function') { const rm = roomResolver(savedAddr); if (rm) return rm; }
   if (typeof savedAddr === 'string' && savedAddr && !allItems.some((it) => it.address === savedAddr)) {
     const liveTm = (liveTerminals || []).find((tm) => tm?.address === savedAddr && tm.state === 'live') || null;
-    const orphan = (allAgents || []).filter(isRealAgent).find((a) => a.address === savedAddr);
-    if (orphan && !orphan.space && (!orphan.pane || !paneMap?.has(orphan.pane))) {
-      const base = describeAgent(orphan, paneMap || new Map()), cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
-      return { ...base, paneId: paneMap?.has(orphan.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, fgArgv: Array.isArray(liveTm?.foreground?.argv) ? liveTm.foreground.argv : (Array.isArray(liveTm?.argv) ? liveTm.argv : null), createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };
+    const matchedAgent = (allAgents || []).filter(isRealAgent).find((a) => a.address === savedAddr);
+    if (matchedAgent && (opts?.preferSaved || (!matchedAgent.space && (!matchedAgent.pane || !paneMap?.has(matchedAgent.pane))))) {
+      const base = describeAgent(matchedAgent, paneMap || new Map()), cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
+      return { ...base, paneId: paneMap?.has(matchedAgent.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, fgArgv: Array.isArray(liveTm?.foreground?.argv) ? liveTm.foreground.argv : (Array.isArray(liveTm?.argv) ? liveTm.argv : null), createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };
     }
     if (liveTm) return describeSubTerminal(liveTm, null);
   }
-  return resolveTargetItem(channel, allItems, savedAddr, focusedTerm);
+  return resolveTargetItem(channel, allItems, savedAddr, focusedTerm, opts);
 };

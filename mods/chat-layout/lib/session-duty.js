@@ -146,8 +146,10 @@ export const inferSessionDuty = ({ session = null, nativeState = null, transcrip
   const branchClean = session?.branch && !DEFAULT_BRANCH_RE.test(String(session.branch).trim())
     ? String(session.branch).trim().replace(/^(?:feat|fix|chore|refactor)\//i, '')
     : '';
+  const nativeTitle = cleanTitleCandidate(nativeState?.convTitle, addr);
   const candidates = [
     cleanTitleCandidate(session?.hcLaneTitle, addr),
+    nativeTitle,
     cleanTitleCandidate(session?.title, addr),
     pickUserIntentFromTurns(turns),
     cleanTitleCandidate(nativeState?.goal?.title, addr),
@@ -162,7 +164,9 @@ export const inferSessionDuty = ({ session = null, nativeState = null, transcrip
 
   const recentIntents = collectUserIntents(turns, { allowHc: false, max: 5 });
   const primary = candidates[0] || '';
-  const secondary = (primary.length < 24 && candidates.find((c) => c !== primary && c.length > primary.length)) || primary;
+  const secondary = nativeTitle
+    ? nativeTitle
+    : ((primary.length < 24 && candidates.find((c) => c !== primary && c.length > primary.length)) || primary);
   const jobTitle = inferJobTitle([primary, secondary, ...recentIntents, branchClean, pickActiveTodo(nativeState)]);
   if (!primary && !jobTitle) {
     const folder = shortPath(session?.cwd || '');

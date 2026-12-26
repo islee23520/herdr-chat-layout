@@ -76,7 +76,7 @@ def _agy_candidates(cwd, created=None):
         return
     conn = None
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.6)
+        conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=0.6)
         rows = conn.execute(
             "SELECT conversation_id, title, workspace_uris, last_modified_time "
             "FROM conversation_summaries "
@@ -114,6 +114,52 @@ def _agy_candidates(cwd, created=None):
         yield {"id": str(cid), "time": ts_ms, "title": str(title or "").strip()[:120], "cwd": ws_path, "provider": "agy"}
 
 
+def _codex_title_map():
+    ch = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
+    titles = {}
+    idx = ch / "session_index.jsonl"
+    if idx.is_file():
+        try:
+            with idx.open("rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                start = max(0, fh.tell() - 262144)
+                fh.seek(start)
+                lines = fh.read().decode("utf-8", "replace").splitlines()
+                if start > 0 and lines:
+                    lines = lines[1:]
+            for ln in lines:
+                try:
+                    obj = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("id") and (obj.get("thread_name") or obj.get("title")):
+                    titles[str(obj["id"])] = str(obj.get("thread_name") or obj.get("title")).strip()[:120]
+        except OSError:
+            pass
+    return titles
+
+
+def _claude_title(path):
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - 65536))
+            lines = fh.read().decode("utf-8", "replace").splitlines()
+        for ln in reversed(lines):
+            if '"custom-title"' not in ln and '"summary"' not in ln:
+                continue
+            obj = json.loads(ln)
+            if not isinstance(obj, dict):
+                continue
+            if obj.get("type") == "custom-title" and obj.get("customTitle"):
+                return str(obj["customTitle"]).strip()[:120]
+            if obj.get("type") == "summary" and obj.get("summary"):
+                return str(obj["summary"]).strip()[:120]
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
 def candidates(provider, cwd, created=None):
     if provider == "agy":
         yield from _agy_candidates(cwd, created)
@@ -130,6 +176,7 @@ def candidates(provider, cwd, created=None):
         day = datetime.fromtimestamp(created / 1000)
         paths = (f for n in (-1, 0, 1) for f in
                  (root / (day + timedelta(days=n)).strftime("%Y/%m/%d")).glob("rollout-*.jsonl"))
+    codex_titles = _codex_title_map() if provider == "codex" else {}
     for path in paths:
         try:
             if created is not None and path.stat().st_mtime * 1000 < created:
@@ -156,7 +203,8 @@ def candidates(provider, cwd, created=None):
                         if not created <= ts <= created + 15000:
                             break
                     if (not cwd or same(obj["cwd"], cwd)) and path.stem.endswith(sid):
-                        yield {"id": sid, "time": int(path.stat().st_mtime * 1000), "cwd": obj["cwd"], "provider": provider}
+                        title = codex_titles.get(sid, "") if provider == "codex" else _claude_title(path)
+                        yield {"id": sid, "time": int(path.stat().st_mtime * 1000), "title": title, "cwd": obj["cwd"], "provider": provider}
                     break
         except (OSError, ValueError, AttributeError, KeyError, TypeError):
             continue

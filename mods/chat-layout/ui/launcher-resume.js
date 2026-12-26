@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, closeOverlay, exec, hc, notify, panes, props, run, setShared, terminals } from 'herdr';
+import { appHome, checking, closeOverlay, exec, hc, notify, panes, props, readTextFile, run, setShared, terminals } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { buildLaunchCommand } from '../lib/launcher.js';
@@ -14,7 +14,7 @@ const fmtTime = (ms) => {
   return `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-export const loadResumeCandidates = (view, cx, cwd, machine, force = false) => {
+export const loadResumeCandidates = (view, cx, cwd, machine, force = false, { notifyStart = true } = {}) => {
   if (checking() || !cx?.spawn) return;
   const scopeCwd = view.launcherResumeAllFolders ? '' : String(cwd || '').trim();
   const key = `${machine || 'local'}|${scopeCwd}`;
@@ -22,12 +22,13 @@ export const loadResumeCandidates = (view, cx, cwd, machine, force = false) => {
   view.launcherResumeKey = key;
   view.launcherResumeLoading = true;
   view.launcherResumeError = '';
-  cx.notify();
+  if (notifyStart) cx.notify();
   cx.spawn(async (nextCx) => {
     try {
       const appHomePath = appHome();
       const scriptPath = `${appHomePath}/mods/chat-layout/providers/history_probe.py`;
-      const res = await execPythonProbe({ exec, args: ['recent', scopeCwd], appHomePath, scriptPath, machine: machine || null, timeout: 12000 });
+      const scriptSource = machine ? await readTextFile(scriptPath).catch(() => '') : '';
+      const res = await execPythonProbe({ exec, args: ['recent', scopeCwd], appHomePath, scriptPath, source: scriptSource, machine: machine || null, timeout: 12000 });
       if (view.launcherResumeKey !== key) return;
       const parsed = res?.stdout ? JSON.parse(res.stdout) : [];
       view.launcherResumeItems = Array.isArray(parsed) ? parsed : [];
@@ -47,7 +48,7 @@ export const renderLauncherResumeTab = ({ view, t, selectedNorm, activeSpaceObj,
   const effFolder = String(folder || activeSpaceObj?.folder || '').trim();
   const activeAddress = String(props()?.activeAddress || '').trim();
   const activeProvider = String(props()?.activeProvider || '').trim().toLowerCase();
-  if (cx) loadResumeCandidates(view, cx, effFolder, selectedNorm, false);
+  if (cx) loadResumeCandidates(view, cx, effFolder, selectedNorm, false, { notifyStart: false });
 
   const items = Array.isArray(view.launcherResumeItems) ? view.launcherResumeItems : [];
   const liveRows = terminals().filter((tm) => tm.state === 'live' && (!selectedNorm ? !tm.machine : tm.machine === selectedNorm)).slice(0, 8);

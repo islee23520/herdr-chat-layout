@@ -76,7 +76,16 @@ test('buildChannelItems and resolveTargetItem handle sub-agents and external tab
   assert.equal(subItems[0].address, 't3');
 
   assert.equal(resolveTargetItem(ch, allItems, 't1', null)?.address, 't2');
+  assert.equal(resolveTargetItem(ch, allItems, 't1', null, { preferSaved: true })?.address, 't1');
   assert.equal(resolveTargetItem(ch, allItems, 't3', null)?.address, 't3');
+
+  // Cross-space transition with preferSaved keeps real Agent metadata instead of fake sub-agent
+  const otherAgent = { address: 't9', pane: 'p9', space: 'sp2', space_name: 'other', tab: 'tb9', tab_index: 1, tab_name: 'worker', status: 'idle', program: allPanes[0].program };
+  const paneMap = new Map([...allPanes.map((p) => [p.pane, p]), ['p9', { pane: 'p9', tab: 'tb9', terminal: 't9', cwd: '/other', program: allPanes[0].program }]]);
+  const cross = resolveActiveTarget(ch, allItems, [...allAgents, otherAgent], paneMap, 't9', null, null, null, [...liveTerms, { address: 't9', state: 'live' }], null, { preferSaved: true });
+  assert.equal(cross?.address, 't9');
+  assert.equal(cross?.isSubAgent, false);
+  assert.equal(cross?.spaceId, 'sp2');
 });
 
 test('shouldTriggerTargetSync detects switches and refresh pulses without loops', () => {

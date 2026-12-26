@@ -8,16 +8,14 @@ import { DEFAULT_AGENT_KEY, TARGET_KEY } from '../lib/channels.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { buildLaunchCommand } from '../lib/launcher.js';
-import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { isPinned, makeItemPin, makeSpacePin } from '../lib/pins.js';
 import { makeRoomAddress } from '../lib/project-room.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
-import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { toggleArchiveAndSave, unarchiveAndSave } from '../lib/sidebar-archive.js';
-import { isCollapsed, partitionSubItems, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
-import { pinBtn, renderPersonaSidebarRow, renderSubRow } from './sidebar-pins.js';
+import { pinBtn } from './sidebar-pins.js';
 
 export const SEARCH_PLACEHOLDER = '워크스페이스 · 세션 검색…';
 
@@ -116,11 +114,10 @@ export const buildProjectRows = ({
   }
   for (const { project, item } of flatItems) {
     const sessions = item.sessions;
+    const mainCount = sessions.filter((s) => !s?.isSubAgent).length;
     const roomAddr = item.space?.id ? makeRoomAddress(item.space.id, item.kind === 'workspace' ? item.folder : '') : '';
     const active = Boolean(!doriSelected && activeTarget && (sessions.some((s) => s.address === activeTarget.address)
       || (activeTarget.isRoom && roomAddr && activeTarget.address === roomAddr)));
-    const memKey = `pj-mem:${item.key}`;
-    const memOpen = sessions.length > 1 && !isCollapsed(col, memKey, !active);
     const pin = itemPin(item);
     const rawName = item.isWorktree ? (item.branch || item.label) : item.label;
     const name = String(rawName || 'workspace').replace(/^#+\s*/, '');
@@ -134,36 +131,16 @@ export const buildProjectRows = ({
           if (item.space?.id) { cx.stop_propagation(); view.openMenu('space', { id: item.space.id }, cx); }
         })
         .on_click((_e, cx) => { openItem(view, item, cx); })
-        .when(sessions.length > 1, (e) => e.child(iconBtn(`pj-tog-${item.key}`, memOpen ? 'chevron-down' : 'chevron-right', t,
-          (cx) => { toggleCollapsed(col, memKey, !active); cx.notify(); })))
         .child(dot(item.status, t))
         .child(div().flex_shrink(0).text_size(12).font_semibold().text_color(active ? t.accent : t.dim).child('#'))
         .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(active ? t.foreground : t.muted).child(name))
+        .when(!narrow && mainCount > 1, (e) => e.child(badge(String(mainCount), t, false)))
         .when(item.isWorktree && !narrow, (e) => e.child(badge('wt', t, false)))
         .when(showMachine, (e) => e.child(badge(project.machineLabel, t, false).max_w(58).truncate()))
         .when(!narrow && Boolean(miniStatusTag(item.status, t)), (e) => e.child(miniStatusTag(item.status, t)))
         .when(Boolean(pin && (!narrow || isPinned(pins, pin.key))), (e) => e.child(pinBtn(`pin-pj-${item.key}`, pin, isPinned(pins, pin.key), t)))
         .when(!narrow, (e) => e.child(archiveBtn(`arch-pj-${item.key}`, item.archiveEntry, t, archivedSet.has(item.key))))
     );
-    if (!memOpen) continue;
-    const pMap = resolveProjectPersonas(sessions, shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));
-    const mainList = sessions.filter((s) => !s?.isSubAgent), subList = sessions.filter((s) => s?.isSubAgent);
-    const { byParent, ungrouped } = partitionSubItems(mainList, subList);
-    for (const s of mainList.slice(0, 8)) {
-      const kids = byParent.get(s.address) || [];
-      const subKey = `pj-sub:${s.address}`;
-      const kidActive = kids.some((k) => k.address === activeTarget?.address || k.status === 'working' || k.status === 'blocked');
-      const subOpen = kids.length > 0 && !isCollapsed(col, subKey, !kidActive);
-      rows.push(renderPersonaSidebarRow(s, pMap.get(s.address), {
-        activeTarget, doriSelected, view, t, openOverlay,
-        subCount: kids.length, subOpen,
-        onToggleSubs: (cx) => { toggleCollapsed(col, subKey, !kidActive); cx.notify(); },
-      }));
-      if (subOpen) {
-        for (const kid of kids.slice(0, 6)) rows.push(renderSubRow(kid, activeTarget, 'pj', view, t, pins));
-      }
-    }
-    for (const orphanSub of ungrouped.slice(0, 4)) rows.push(renderSubRow(orphanSub, activeTarget, 'pj', view, t, pins));
   }
   return rows;
 };

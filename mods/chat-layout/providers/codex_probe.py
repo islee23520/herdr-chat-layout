@@ -2,6 +2,7 @@ import datetime
 import glob
 import json
 import os
+import sqlite3
 import sys
 import time
 
@@ -76,6 +77,7 @@ def find_rollout(codex_home, cwd_norm, created_s=0.0, home_norm="", space_hint="
                     return fp, pl, str(pl.get("cwd") or "")
                 except IO_ERR:
                     continue
+        return "", {}, ""
     if str(screen_hint or "").strip() == "__BLANK__":
         return "", {}, ""
     for fp in files:
@@ -114,6 +116,59 @@ def find_rollout(codex_home, cwd_norm, created_s=0.0, home_norm="", space_hint="
         except IO_ERR:
             continue
     return "", {}, ""
+
+
+def lookup_codex_title(codex_home, conv_id):
+    cid = str(conv_id or "").strip()
+    if not cid or not codex_home:
+        return ""
+    idx_fp = os.path.join(codex_home, "session_index.jsonl")
+    if os.path.isfile(idx_fp):
+        try:
+            with open(idx_fp, "rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                sz = fh.tell()
+                start = max(0, sz - 262144)
+                fh.seek(start)
+                lines = fh.read().decode("utf-8", "replace").splitlines()
+                if start > 0 and lines:
+                    lines = lines[1:]
+            for ln in reversed(lines):
+                if cid not in ln:
+                    continue
+                try:
+                    obj = json.loads(ln)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and str(obj.get("id") or "").strip() == cid:
+                    nm = str(obj.get("thread_name") or obj.get("title") or "").strip()
+                    if nm:
+                        return nm[:120]
+        except OSError:
+            pass
+    for db_fp in sorted(glob.glob(os.path.join(codex_home, "state_*.sqlite")), reverse=True)[:2]:
+        conn = None
+        try:
+            from pathlib import Path
+            conn = sqlite3.connect(f"{Path(db_fp).resolve().as_uri()}?mode=ro", uri=True, timeout=0.4)
+            row = conn.execute("SELECT name, title FROM threads WHERE id = ? LIMIT 1", (cid,)).fetchone()
+            if row:
+                nm = str(row[0] or "").strip()
+                if nm:
+                    return nm[:120]
+                t_raw = str(row[1] or "").strip()
+                t = (t_raw.splitlines() or [""])[0].strip() if t_raw else ""
+                if t and not t.startswith("<hc "):
+                    return t[:120]
+        except (sqlite3.Error, OSError):
+            continue
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+    return ""
 
 
 def collect_codex_artifacts(cwd_arg, art_paths):
@@ -163,11 +218,14 @@ def main():
                 ra = w.get("resets_at")
                 quotas.append({"label": "codex 7d", "pct": max(0, min(100, int(round(100 - float(w["used_percent"]))))), "reset": codex_fmt_dur(float(ra) - now) if isinstance(ra, (int, float)) and float(ra) > now else ""})
     todos = res["todos"]
+    conv_id = str(meta.get("session_id") or meta.get("id") or os.path.basename(fp))
+    conv_title = lookup_codex_title(codex_home, conv_id)
     print(json.dumps({
         "provider": "codex",
         "resolvedCwd": eff_cwd,
-        "convId": str(meta.get("session_id") or meta.get("id") or os.path.basename(fp)),
+        "convId": conv_id,
         "convSource": "codex_rollout",
+        "convTitle": conv_title,
         "model": res["model"] or str(meta.get("model") or "codex"),
         "agentState": "",
         "cycleMode": res["cycle_mode"],

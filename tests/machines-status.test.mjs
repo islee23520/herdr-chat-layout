@@ -108,5 +108,6 @@ test('sidebar uses flat # workspace rows with no Machines tab or Chat-mode split
   assert.equal(fb.includes('좌우 분할'), false);
   const pins = fs.readFileSync(new URL('../mods/chat-layout/ui/sidebar-pins.js', import.meta.url), 'utf8');
   assert.equal(pins.includes('sp-split-'), false);
-  assert.equal(sp.includes('partitionSubItems'), true);
+  assert.equal(sp.includes('renderPersonaSidebarRow'), false);
+  assert.equal(sp.includes('renderSubRow'), false);
 });

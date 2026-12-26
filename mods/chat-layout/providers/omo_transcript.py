@@ -151,7 +151,7 @@ def omo_apply_todo_op(todos, args):
 
 
 def reduce_omo_session(fp):
-    conv_id, model_name, thinking_level, ctx_pct = "", "", "", None
+    conv_id, conv_title, model_name, thinking_level, ctx_pct = "", "", "", "", None
     todos, subagents, art_paths, turns, cur_asst = None, [], [], [], None
     pending_ask, pending_ask_ids = None, set()
 
@@ -176,6 +176,9 @@ def reduce_omo_session(fp):
         t, ts = obj.get("type"), str(obj.get("timestamp") or "")
         if t == "session":
             conv_id = str(obj.get("id") or conv_id)
+            conv_title = str(obj.get("title") or obj.get("name") or conv_title).strip()
+        elif t in ("session_info", "session_title", "session-title"):
+            conv_title = str(obj.get("title") or obj.get("name") or conv_title).strip()
         elif t == "model_change":
             model_name = str(obj.get("modelId") or model_name)
         elif t == "thinking_level_change":
@@ -259,4 +262,4 @@ def reduce_omo_session(fp):
                             art_paths.append(ap)
     flush()
     pending_prompt = {"kind": "questions", "source": "omo_session", "questions": pending_ask} if pending_ask else None
-    return {"conv_id": conv_id, "model": model_name, "cycle_mode": thinking_level, "ctx_pct": ctx_pct, "turns": turns[-20:], "todos": todos, "subagents": subagents[-8:], "art_paths": art_paths, "pending_prompt": pending_prompt}
+    return {"conv_id": conv_id, "conv_title": conv_title[:120], "model": model_name, "cycle_mode": thinking_level, "ctx_pct": ctx_pct, "turns": turns[-20:], "todos": todos, "subagents": subagents[-8:], "art_paths": art_paths, "pending_prompt": pending_prompt}

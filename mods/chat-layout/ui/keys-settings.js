@@ -1,3 +1,4 @@
+import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, readTextFile, setShared, writeTextFile } from 'herdr';
@@ -8,7 +9,7 @@ import {
 } from '../lib/shortcuts.js';
 import { badge, uiIcon } from './primitives.js';
 
-const keyDeps = () => ({ appHome, checking, readTextFile, setShared, writeTextFile });
+const keyDeps = () => ({ appHome, checking, fs, readTextFile, setShared, writeTextFile });
 
 const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -26,7 +27,12 @@ const applyMapUpdate = (view, nextMap, okText, cx) => {
     const res = await saveChatShortcutsCAS(nextMap, keyDeps());
     if (res.ok) {
       view.shortcutMap = res.map;
-      setMsg(view, okText, 'ok', cx);
+      if (res.conflicts?.length) {
+        const list = res.conflicts.map((c) => `${formatKeystroke(c.chord)} (${c.first})`).join(', ');
+        setMsg(view, `충돌 키 제외됨: ${list}`, 'error', cx);
+      } else {
+        setMsg(view, okText, 'ok', cx);
+      }
     } else {
       setMsg(view, res.error || 'keys.json 저장 실패', 'error', cx);
     }
@@ -117,9 +123,16 @@ export const renderKeysSettings = ({ view, t }) => {
       }
     });
 
+  const sendChords = Array.isArray(map['chat-layout.send']) ? map['chat-layout.send'] : [];
+  const sendIsEnter = sendChords.includes('enter');
+  const sendModeLabel = sendIsEnter ? 'Enter 전송' : (sendChords.length ? `${sendChords.map(formatKeystroke).join('/')} 전송` : '전송 키 미지정');
   return root
     .child(h_flex().px(12).py(8).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.7))
-      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child('keys.json (layout:chat) · 즉시 적용'))
+      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child('keys.json · composer-keys.json · 즉시 적용'))
+      .child(smallBtn('keys-send-mode', sendModeLabel, (_e, cx) => {
+        const next = { ...map, 'chat-layout.send': sendIsEnter ? ['ctrl-enter'] : ['enter'] };
+        applyMapUpdate(view, next, sendIsEnter ? '전송: Ctrl+Enter (Enter는 줄바꿈)' : '전송: Enter (Shift+Enter는 줄바꿈)', cx);
+      }, !sendIsEnter, 'corner-up-right'))
       .child(smallBtn('keys-reset-all', '기본값 복원', (_e, cx) => {
         applyMapUpdate(view, defaultShortcutMap(), '모든 단축키가 기본값으로 복원되었습니다.', cx);
       }, false, 'rotate')))

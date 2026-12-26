@@ -182,7 +182,7 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
         else notify({ title: `${target.name || 'Dori'} 전송 실패`, body: entry.error, level: 'error' });
       }
       if (res.restore) {
-        if (shared(TARGET_KEY) === target.address) {
+        if (shared(TARGET_KEY) === target.address && !String(view.draft || '').trim()) {
           view.syncingDraft = true;
           try { view.ta?.set_value(text); } finally { view.syncingDraft = false; }
           view.draft = text;
@@ -190,7 +190,7 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
         }
         if (!(view.draftsByAddr instanceof Map)) view.draftsByAddr = new Map();
         if (!(view.attachmentsByAddr instanceof Map)) view.attachmentsByAddr = new Map();
-        saveSessionDraft(view.draftsByAddr, target.address, text);
+        if (!String(view.draftsByAddr.get(target.address) || '').trim()) saveSessionDraft(view.draftsByAddr, target.address, text);
         saveSessionAttachments(view.attachmentsByAddr, target.address, files);
         publishDraftMap(view.draftsByAddr, setShared);
       }
@@ -205,9 +205,10 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
       }
     } finally {
       view.sending = false;
-      view.focusComposer(cx, true);
+      const stillSame = shared(TARGET_KEY) === target.address;
+      if (stillSame) view.focusComposer(cx, true);
       cx.notify();
-      view.scrollToBottom(cx, true);
+      if (stillSame) view.scrollToBottom(cx, true);
     }
   });
 };

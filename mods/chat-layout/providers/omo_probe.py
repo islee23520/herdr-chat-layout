@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 
@@ -169,6 +170,30 @@ def collect_omo_artifacts(root, plan, art_paths):
     return artifacts[:40]
 
 
+def lookup_opencode_title(home, conv_id, cwd):
+    db_fp = os.path.join(home, ".local", "share", "opencode", "opencode.db")
+    if not os.path.isfile(db_fp):
+        return ""
+    conn = None
+    try:
+        from pathlib import Path
+        conn = sqlite3.connect(f"{Path(db_fp).resolve().as_uri()}?mode=ro", uri=True, timeout=0.4)
+        row = None
+        if conv_id:
+            row = conn.execute("SELECT title FROM session WHERE id = ? LIMIT 1", (conv_id,)).fetchone()
+        if not row and cwd:
+            row = conn.execute("SELECT title FROM session WHERE directory = ? ORDER BY time_updated DESC LIMIT 1", (cwd,)).fetchone()
+        return str(row[0] or "").strip()[:120] if row else ""
+    except (sqlite3.Error, OSError):
+        return ""
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
 def main():
     cwd_arg = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
@@ -210,11 +235,14 @@ def main():
         print("null")
         return
     todos = sess.get("todos") if sess.get("todos") is not None else goal_todos
+    conv_id = sess.get("conv_id") or (goal["id"] if goal else "")
+    conv_title = str(sess.get("conv_title") or "").strip() or lookup_opencode_title(home, conv_id, root or cwd_arg)
     print(json.dumps({
         "provider": "omo",
         "resolvedCwd": root or cwd_arg,
-        "convId": sess.get("conv_id") or (goal["id"] if goal else ""),
+        "convId": conv_id,
         "convSource": "omo_session" if sess_fp else "omo_state",
+        "convTitle": conv_title,
         "model": sess.get("model") or "OmO",
         "agentState": "",
         "cycleMode": sess.get("cycle_mode") or "",

@@ -1,7 +1,7 @@
 import { agents, appHome, checking, exec, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, spaces, terminals, window as appWindow } from 'herdr';
 import { collectRoomArtifacts } from './artifact-review.js';
 import { getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync } from './artifact-sync.js';
-import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, TARGET_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
@@ -51,7 +51,7 @@ export const runRoomRefresh = (view, cx, sessions, force = false) => {
 export const getCurrentTarget = () => {
   const saved = shared(TARGET_KEY), dori = shared(DORI_INFO_KEY), channel = activeSpace();
   const allP = panes(), allA = agents(), live = liveTerms(), { allItems } = buildChannelItems(channel, allP, allA, live);
-  const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live, (a) => resolveRoomForAddr(a, allP, allA, live));
+  const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live, (a) => resolveRoomForAddr(a, allP, allA, live), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), saved) });
   return enrichDoriHcTarget(resolved, shared(DORI_FEED_KEY)?.hc, live, dori?.machine || null);
 };
 

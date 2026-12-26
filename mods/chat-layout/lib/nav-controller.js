@@ -1,6 +1,6 @@
 import { agents, focused, layout, panes, run, setShared, shared, spaces, terminals } from 'herdr';
 import {
-  DORI_FEED_KEY, TARGET_KEY, buildChannelItems, describeAgent, filterNavigableAgents, resolveTargetItem,
+  DORI_FEED_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, describeAgent, filterNavigableAgents, isExplicitTargetFresh, markExplicitTarget, resolveTargetItem,
 } from './channels.js';
 import { DORI_INFO_KEY, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
 import { collectDoriManagedAddresses } from './dori-visibility.js';
@@ -19,6 +19,7 @@ export const stepAgentTarget = (view, cx, delta, applyTargetView, getCurrentTarg
   const item = pickNextAgentTarget(agentItems, doriTarget, getCurrentTarget()?.address, delta);
   if (!item) return;
   setShared(TARGET_KEY, item.address);
+  markExplicitTarget(item.address, setShared);
   if (!item.isDori) {
     if (item.spaceId) run('space.select', { id: item.spaceId });
     if (item.tabId) run('tab.select', { id: item.tabId });
@@ -50,6 +51,7 @@ export const stepTabTarget = (view, cx, delta, applyTargetView) => {
   const idx = cur ? allItems.findIndex((it) => it.address === cur.address) : -1;
   const next = allItems[idx === -1 ? 0 : (idx + delta + allItems.length) % allItems.length];
   setShared(TARGET_KEY, next.address);
+  markExplicitTarget(next.address, setShared);
   if (next.tabId) run('tab.select', { id: next.tabId });
   applyTargetView(view, next, cx);
   cx.notify();
@@ -68,6 +70,7 @@ export const selectTabByIndex = (view, cx, index1Based, applyTargetView) => {
     return;
   }
   setShared(TARGET_KEY, item.address);
+  markExplicitTarget(item.address, setShared);
   if (item.tabId) run('tab.select', { id: item.tabId });
   if (item.paneId) run('pane.focus', { pane: item.paneId });
   applyTargetView(view, item, cx);
@@ -81,13 +84,19 @@ export const syncExternalSpaceTab = (view, cx, applyTargetView) => {
   const key = `${spaceId}|${activeTabId}`;
   if (!view.lastSpaceTabKey) { view.lastSpaceTabKey = key; return; }
   if (view.lastSpaceTabKey === key) return;
-  view.lastSpaceTabKey = key;
   const curSaved = shared(TARGET_KEY);
+  if (isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), curSaved)) return;
+  view.lastSpaceTabKey = key;
   if (isRoomAddress(curSaved) && roomSpaceIdFromAddress(curSaved) === spaceId) return;
   const { tabItems, allItems } = buildChannelItems(ch, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
-  const item = (activeTabId && tabItems.find((it) => it.tabId === activeTabId)) || tabItems[0] || allItems[0];
+  if (curSaved && activeTabId && allItems.some((it) => it.address === curSaved && (it.tabId === activeTabId || it.isSubAgent))) return;
+  const focTerm = focused()?.terminal || '';
+  const item = (activeTabId && focTerm && tabItems.find((it) => it.tabId === activeTabId && it.address === focTerm))
+    || (activeTabId && tabItems.find((it) => it.tabId === activeTabId))
+    || tabItems[0] || allItems[0];
   if (item && shared(TARGET_KEY) !== item.address) {
     setShared(TARGET_KEY, item.address);
+    setShared(TARGET_SET_AT_KEY, null);
     applyTargetView(view, item, cx);
   }
 };
