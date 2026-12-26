@@ -187,7 +187,10 @@ export const renderFeedTitleBar = (ctx) => {
     .child(machPill)
     .when(Boolean(meta), (e) => e.child(div().flex_shrink(1).min_w(0).max_w(140).truncate().text_size(10).text_color(t.muted).child(meta)))
     .when(Boolean(target.address), (e) => e.child(qBtn('edit', 'pencil', '', '세션 이름 · 역할 편집', (_ev, cx) => { cx.stop_propagation(); openPersonaEditor(target, activePersona, { openOverlay }); })))
-    .when(Boolean(target.address), (e) => e.child(pinBtn(`ft-pin-${pid}`, makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t)))
+    .when(Boolean(target.address), (e) => e.child(
+      h_flex().h(20).rounded(5).flex_shrink(0).items_center().justify_center().bg(t.raised).border(1).border_color(alpha(t.border, 0.7))
+        .child(pinBtn(`ft-pin-${pid}`, makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t))
+    ))
     .when(canMove, (e) => e.child(qBtn('move', 'arrow-left-right', '', '다른 워크스페이스/머신으로 이동 (Alt+M)', (_ev, cx) => { cx.stop_propagation(); view.openMoveTo(cx, target); })))
     .when(Boolean(target.isDoriHc && !target.paneId && target.address), (e) => e.child(miniBtn(`ft-keep-${pid}`, '탭으로 승격', false, t, (_ev, cx) => { cx.stop_propagation(); run('terminal.keep', { terminal: target.address }); }, 'HC 세션을 고정 탭으로 승격')))
     .child(qBtn('git', 'git-branch', compact ? '' : 'Git', 'Git 변경(Diff) · 브랜치 · 워크트리 · PR 보기', openPanel('git')))

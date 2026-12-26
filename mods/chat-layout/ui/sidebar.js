@@ -115,6 +115,7 @@ export const renderSidebar = (ctx) => {
       .child('완료 정리')
     : null;
   const aggStatus = blockedAgents.length > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
+  const tightSb = (view.sidebarWidth || 220) < 215;
 
   return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
@@ -126,13 +127,13 @@ export const renderSidebar = (ctx) => {
     .child(h_flex().h(40).flex_shrink(0).px(8).items_center().gap(3).min_w(0).overflow_hidden().border_b(1).border_color(t.border)
       .child(h_flex().flex_1().min_w(0).gap(4).items_center().overflow_hidden()
         .child(div().flex_shrink(0).text_size(12.5).font_semibold().text_color(t.accent).child('#'))
-        .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child('워크스페이스')))
-      .child(h_flex().id('sidebar-machines-btn').tooltip('머신 · 메시 연결 상태 (Doriterm)').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+        .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(tightSb ? '스페이스' : '워크스페이스')))
+      .when(!tightSb, (e) => e.child(h_flex().id('sidebar-machines-btn').tooltip('머신 · 메시 연결 상태 (Doriterm)').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
         .hover((st) => st.bg(t.hover)).on_click(() => openMachinesOverlay())
-        .child(uiIcon('globe', 11.5, t.muted)))
-      .child(h_flex().id('sidebar-history').tooltip('이전 세션 이어가기 · 이동 (AGY · Codex · Claude)').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+        .child(uiIcon('globe', 11.5, t.muted))))
+      .when(!tightSb, (e) => e.child(h_flex().id('sidebar-history').tooltip('이전 세션 이어가기 · 이동 (AGY · Codex · Claude)').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
         .hover((st) => st.bg(t.hover)).on_click(() => openLauncherOverlay(channel, { mode: 'resume' }))
-        .child(uiIcon('clock', 11.5, t.muted)))
+        .child(uiIcon('clock', 11.5, t.muted))))
       .child(h_flex().id('sidebar-search-btn').tooltip('워크스페이스 · 세션 검색').size(22).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
         .bg(searchOpen ? t.selected : '#00000000').hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => toggleSearch(view, cx))
@@ -179,7 +180,7 @@ export const renderSidebar = (ctx) => {
               .hover((st) => st.bg(t.hover))
               .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc); cx.notify(); })
               .child(uiIcon(doriHcOpen ? 'chevron-down' : 'chevron-right', 9, doriHcColor))
-              .child(`HC ${doriHcText}`)
+              .child(tightSb ? String(doriHc?.counts?.activeCount || doriHcText) : `HC ${doriHcText}`)
           ))
           .when(doriTarget.status === 'working', (e) => e.child(dot('working', t))))
         .when(!directHidden && doriHcOpen, (x) => x.children(doriHcList.slice(0, 12).map((s) => {
@@ -235,12 +236,12 @@ export const renderSidebar = (ctx) => {
       .when(!mainHidden, (x) => x.children(mainRows))
       .when(sidebarState.archived.length > 0, (x) => x.children(
         renderArchivedSection({ view, t, col, entries: sidebarState.archived, liveItems: [...archivedItems, ...projects.flatMap((p) => p.items).filter((i) => archivedSet.has(i.key) || archivedSet.has(i.spaceKey))] }))))
-    .child(h_flex().id('sidebar-machines-footer').tooltip('머신 · 메시 연결 상태 페이지 열기').h(32).flex_shrink(0).px(10).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
+    .child(h_flex().id('sidebar-machines-footer').tooltip('머신 · 메시 연결 상태 페이지 열기').h(32).flex_shrink(0).px(8).gap(4).items_center().min_w(0).overflow_hidden().cursor_pointer()
       .border_t(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .on_click(() => openMachinesOverlay())
       .child(dot(aggStatus, t))
       .child(uiIcon('globe', 11, t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`머신 ${allMachineGroups.length} · 에이전트 ${chatAgents.length}`))
-      .when(workingCount > 0, (e) => e.child(footerBadge(`${workingCount} 응답 중`, sem.working)))
+      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(tightSb ? `머신 ${allMachineGroups.length} · ${chatAgents.length}` : `머신 ${allMachineGroups.length} · 에이전트 ${chatAgents.length}`))
+      .when(workingCount > 0, (e) => e.child(footerBadge(tightSb ? `${workingCount} 활성` : `${workingCount} 응답 중`, sem.working)))
       .when(blockedAgents.length > 0, (e) => e.child(footerBadge(`${blockedAgents.length} 대기`, sem.blocked))));
 };

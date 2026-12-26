@@ -69,7 +69,7 @@ export const renderOverviewDagCard = (view, dagSum, swarmSum, insp, t, onOpenWor
     setShared(SIDEBAR_PANEL_KEY, 'dag');
     nextCx.notify();
   };
-  return v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(dagSum.activeCount > 0 || swLive > 0 ? t.accent : t.border)
+  return v_flex().w_full().min_w(0).overflow_hidden().p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(dagSum.activeCount > 0 || swLive > 0 ? t.accent : t.border)
     .child(h_flex().id('ov-sec-dag').w_full().min_w(0).gap(5).items_center().flex_wrap().cursor_pointer()
       .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'dag'); nextCx.notify(); })
       .child(uiIcon(collapsed ? 'chevron-right' : 'chevron-down', 11, t.muted))

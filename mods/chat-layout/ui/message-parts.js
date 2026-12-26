@@ -68,11 +68,13 @@ export const renderImageStrip = (view, refs, keyPrefix, t) => {
     }
     if (!entry) return;
     if (entry.status === 'ready' && entry.rel) {
+      const cardW = Math.min(240, Math.max(140, Math.floor((view.feedWidth || 640) - 96)));
+      const cardH = Math.round(cardW * 0.625);
       nodes.push(
-        v_flex().id(`${keyPrefix}-img-${i}`).w(240).rounded(8).overflow_hidden().cursor_pointer()
+        v_flex().id(`${keyPrefix}-img-${i}`).w(cardW).max_w_full().rounded(8).overflow_hidden().cursor_pointer()
           .border(1).border_color(t.border).bg(t.raised).hover((st) => st.border_color(t.accent))
           .on_click(() => view.openImageViewer(entry, ref))
-          .child(image(entry.rel).w(240).h(150))
+          .child(image(entry.rel).w(cardW).h(cardH))
           .when(canPreview() && ref.kind === 'local', (e) => e.child(
             div().id(`${keyPrefix}-pen-${i}`).px(8).py(5).text_size(11).text_color(t.accent)
               .on_click((_ev, cx) => { cx.stop_propagation(); openPreview(view, cx, ref.src); })
@@ -175,7 +177,8 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
     const runningLine = cleanLiveLine(liveAct.running);
     const cleanActions = (liveAct.actions || []).map(cleanLiveLine).filter(Boolean).slice(-6);
     const streamText = cleanLiveStream(liveAct.streamingText);
-    const label = streamText ? `${who} 답변 작성 중…` : `${who} 응답하는 중…`;
+    const hasStreamText = streamText.replace(/[\s\u200B-\u200D\uFEFF]+/g, '').length > 0;
+    const label = hasStreamText ? `${who} 답변 작성 중…` : `${who} 응답하는 중…`;
     const avatarEl = target?.avatarRel
       ? botAvatar(target.avatarRel, 28, null, t)
       : (ctx.activePersona ? personaAvatar(ctx.activePersona, 'working', t, { size: 28, showPresence: false }) : icon(target?.program, t, 28));
@@ -195,7 +198,7 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
               .child(uiIcon('square', 9, t.dim))
               .child('중단')
           )))
-        .when(Boolean(streamText), (e) => e.child(
+        .when(hasStreamText, (e) => e.child(
           div().w_full().min_w(0).overflow_hidden().px(12).py(9).rounded(8).bg(t.surface).border(1).border_color(t.border)
             .text_size(12.5).text_color(t.foreground)
             .on_mouse_down('right', onRightCopy(`live-${addr}`, streamText, view))

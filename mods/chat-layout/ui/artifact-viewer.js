@@ -10,7 +10,6 @@ import { parseSizeLine, parseSvgSize } from '../lib/image-zoom.js';
 import { isImgArt } from '../lib/media.js';
 import { buildPythonCandidates } from '../lib/py-transport.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
-import { openImageModal } from './image-viewer.js';
 import { badge, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
 
@@ -129,8 +128,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
     imgMode ? div().px(3).text_size(10).font_semibold().text_color(t.muted).child(`${Math.round(zoom * 100)}%`) : null,
     imgMode ? toolBtn('av-zp', 'plus', '', false, t, (_e, nextCx) => { view.viewerZoom = Math.min(4, Math.round((zoom + 0.25) * 100) / 100); nextCx.notify(); }) : null,
     isSidebar && path ? toolBtn('av-popout', 'maximize', '', false, t, () => {
-      if (imgMode && Boolean(rel)) openImageModal({ rel, label: name, src: path, machine: artMachine });
-      else view.openArtifactModal({ ...art, session: reviewSession, machine: artMachine });
+      view.openArtifactViewer({ ...art, rel: rel || art.rel || '', session: reviewSession, machine: artMachine });
     }) : null,
     !isSidebar && path ? toolBtn('av-dock', 'panel-right', '사이드바', false, t, () => {
       setShared(ARTIFACT_KEY, { path, name, kind: art.kind || '', session: reviewSession, machine: artMachine, rel: rel || '', pinned: true });
@@ -202,10 +200,13 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
             .on_click((_ev, nextCx) => {
               view.viewerZoom = 1;
               const nextMachine = item.machine ?? listMachine ?? null;
-              const nextRef = { path: item.path, name: item.name, kind: item.kind, session: item.session || listBundle.address || '', machine: nextMachine, pinned: true };
+              const cachedImg = img ? view.imgCache?.get?.(`${nextMachine ? 'remote' : 'local'}|${nextMachine || ''}|${item.path}`) : null;
+              const nextRef = { path: item.path, name: item.name, kind: item.kind || (img ? 'image' : ''), session: item.session || listBundle.address || '', machine: nextMachine, rel: cachedImg?.status === 'ready' ? cachedImg.rel : '', pinned: true };
               if (listBundle.address) view.selectedBySession?.set(listBundle.address, item.path);
               setShared(ARTIFACT_KEY, nextRef);
-              if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, { ...nextRef, ownerAddr: listBundle.address || shared(TARGET_KEY) || '', seq: Date.now() });
+              setShared(FEED_ARTIFACT_KEY, { ...nextRef, ownerAddr: listBundle.address || shared(TARGET_KEY) || '', seq: Date.now() });
+              run('layout.show', { id: 'feed' });
+              run('layout.hide', { id: 'thread' });
               if (img) {
                 const k = nextMachine ? 'remote' : 'local';
                 view.imgCache?.ensure?.(nextCx, { key: `${k}|${k === 'remote' ? nextMachine : ''}|${item.path}`, src: item.path, label: item.name, kind: k, machine: nextMachine, explicit: true });
@@ -230,9 +231,9 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
       .when(imgMode && Boolean(rel), (e) => e.child(
         v_flex().id('av-img-open').w_full().min_w(0).gap(6).p(8).rounded(8).cursor_pointer()
           .bg(t.surface).border(1).border_color(t.border).hover((st) => st.border_color(t.accent))
-          .on_click(() => openImageModal({ rel, label: name, src: path, machine: artMachine }))
+          .on_click(() => view.openArtifactViewer({ ...art, rel, session: reviewSession, machine: artMachine }))
           .child(div().id('av-img-wrap').w_full().min_w(0).overflow_x_scroll().flex().items_center().justify_center().child(image(rel).w(drawW).h(drawH).rounded(4)))
-          .child(div().text_size(10).text_color(sem.subtleText).text_center().child('클릭하여 확대 모달 열기 (스크롤 확대 · 드래그 패닝)'))
+          .child(div().text_size(10).text_color(sem.subtleText).text_center().child('클릭하여 메인 패널 뎁스로 크게 보기'))
       ))
       .when(imgMode && !rel, (e) => e.child(h_flex().gap(6).items_center()
         .when(cached?.status !== 'error', (x) => x.child(uiSpinner(12, t.accent)))

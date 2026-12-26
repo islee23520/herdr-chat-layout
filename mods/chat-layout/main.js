@@ -58,7 +58,7 @@ import { renderSlashOverlay } from './ui/slash-menu.js';
 import { renderSlotHeader } from './ui/slot-header.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
-import { isToastOverlayProps, maybeSuppressToast, openImageModal, renderArtifactViewer, renderChatToast, renderFeedArtifactDepth, renderImageViewer } from './ui/viewers.js';
+import { isToastOverlayProps, maybeSuppressToast, renderArtifactViewer, renderChatToast, renderFeedArtifactDepth, renderImageViewer } from './ui/viewers.js';
 
 export default class Chat extends View {
   init(_props, cx) {
@@ -129,7 +129,7 @@ export default class Chat extends View {
   moveSlashSel(delta, cx) { moveSlashSel(this, this.ownTarget(), delta, cx); } confirmSlashSel(cx, runNow) { confirmSlashSel(this, this.ownTarget(), cx, runNow); }
   setViewMode(mode, cx) { setExplicitView(this, mode, cx); } toggleChatTerminal(cx) { toggleExclusiveView(this, cx); } stepAgent(cx, delta) { stepAgentTarget(this, cx, delta); } stepSpace(cx, delta) { stepSpaceTarget(this, cx, delta); } stepTab(cx, delta) { stepTabTarget(this, cx, delta); } selectTabNum(cx, n) { selectTabByIndex(this, cx, n); }
   openMoveTo(cx, target = null) { openMoveDialog(target || this.ownTarget(), cx, { appHome, checking, openOverlay, readTextFile, notify }); } openMenu(kind, targetObj, cx) { openContextMenu(kind, targetObj, cx, { appHome, checking, openOverlay, readTextFile }); }
-  openImageViewer(entry, ref) { openSessionImageViewer(entry, ref, this.ownTarget()?.address, openImageModal); } openArtifactViewer(art) { openSessionArtifactViewer(art, this.ownTarget()?.address); } openArtifactModal(art) { openSessionArtifactModal(art, this.ownTarget()?.address); } startArtifactSync(cx) { runStartArtifactSync(this, cx); }
+  openImageViewer(entry, ref) { openSessionImageViewer(entry, ref, this.ownTarget()?.address); } openArtifactViewer(art) { openSessionArtifactViewer(art, this.ownTarget()?.address); } openArtifactModal(art) { openSessionArtifactModal(art, this.ownTarget()?.address); } startArtifactSync(cx) { runStartArtifactSync(this, cx); }
 
   selectItem(item, openTerminal, cx) {
     const role = props()?.role, split = hasFeedSplits(layout());

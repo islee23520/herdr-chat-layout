@@ -1,17 +1,41 @@
 import { div, image } from 'gpui-kit';
 import { Input, InputState, h_flex, v_flex } from 'gpui-base';
-import { checking, hc, notify, run, setShared, shared } from 'herdr';
+import { appHome, checking, exec, hc, notify, readTextFile, run, setShared, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
 import {
   ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY,
 } from '../lib/channels.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
+import { parseSizeLine, parseSvgSize } from '../lib/image-zoom.js';
 import { isImgArt } from '../lib/media.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
-import { openImageModal } from './image-viewer.js';
+import { buildPythonCandidates } from '../lib/py-transport.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
+
+const DEPTH_DIM_PY = 'import struct,sys\ndef sz(f):\n h=f.read(32)\n if h.startswith(b"\\x89PNG\\r\\n\\x1a\\n") and len(h)>=24: return struct.unpack(">II",h[16:24])\n if h[:6] in (b"GIF87a",b"GIF89a") and len(h)>=10: return struct.unpack("<HH",h[6:10])\n if h[:4]==b"RIFF" and h[8:12]==b"WEBP" and len(h)>=30:\n  ck=h[12:16]\n  if ck==b"VP8X": return (1+int.from_bytes(h[24:27],"little"),1+int.from_bytes(h[27:30],"little"))\n  if ck==b"VP8L": b=int.from_bytes(h[21:25],"little"); return ((b&0x3fff)+1,((b>>14)&0x3fff)+1)\n  if ck==b"VP8 ": return (struct.unpack("<H",h[26:28])[0]&0x3fff,struct.unpack("<H",h[28:30])[0]&0x3fff)\n if h[:2]==b"\\xff\\xd8":\n  f.seek(2)\n  while True:\n   b=f.read(1)\n   while b and b!=b"\\xff": b=f.read(1)\n   while b==b"\\xff": b=f.read(1)\n   if not b: break\n   m=b[0]\n   if m in (0xD8,0xD9): continue\n   lb=f.read(2)\n   if len(lb)<2: break\n   ln=struct.unpack(">H",lb)[0]\n   if m in (0xC0,0xC1,0xC2,0xC3,0xC5,0xC6,0xC7,0xC9,0xCA,0xCB,0xCD,0xCE,0xCF):\n    d=f.read(5); return (struct.unpack(">HH",d[1:5])[1],struct.unpack(">HH",d[1:5])[0]) if len(d)==5 else None\n   f.seek(ln-2,1)\ntry:\n with open(sys.argv[1],"rb") as fp: r=sz(fp)\n if r and r[0]>0 and r[1]>0: sys.stdout.write("%d %d"%r)\nexcept Exception: pass';
+
+const ensureDepthImgSize = (view, rel, cx) => {
+  if (!rel) return null;
+  const sizes = view.artImgSizes || (view.artImgSizes = new Map());
+  if (sizes.has(rel)) return sizes.get(rel);
+  if (!cx || checking()) return null;
+  sizes.set(rel, null);
+  const abs = `${appHome().replace(/[\\/]+$/, '')}/${rel}`;
+  cx.spawn(async (nextCx) => {
+    let sz = null;
+    if (/\.svg$/i.test(rel)) sz = parseSvgSize(await readTextFile(abs).catch(() => null));
+    else {
+      for (const [py, pre] of buildPythonCandidates(null, appHome())) {
+        const res = await exec(py, [...pre, '-B', '-c', DEPTH_DIM_PY, abs], { timeout: 4000 }).catch(() => null);
+        if (res?.code === 0 && (sz = parseSizeLine(res.stdout))) break;
+      }
+    }
+    if (sz) { sizes.set(rel, sz); nextCx.notify(); }
+  });
+  return null;
+};
 
 const ensureDepthReviewInput = (view) => {
   if (view.artifactReviewInput) return view.artifactReviewInput;
@@ -31,17 +55,17 @@ const ensureDepthReviewInput = (view) => {
 
 const depthBtn = (id, iconName, label, active, t, onClick, iconColor = null, tip = '') =>
   h_flex().id(id).when(Boolean(tip), (e) => e.tooltip(tip))
-    .h(26).px(label ? 8 : 6).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    .h(25).px(label ? 7 : 6).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
     .bg(active ? alpha(t.accent, 0.2) : t.raised)
     .border(1).border_color(active ? t.accent : alpha(t.border, 0.8))
-    .text_size(10.5).font_medium().text_color(active ? t.accent : t.muted)
+    .text_size(10).font_medium().text_color(active ? t.accent : t.muted)
     .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
     .on_click(onClick)
-    .child(uiIcon(iconName, 11.5, iconColor || (active ? t.accent : t.muted)))
+    .child(uiIcon(iconName, 11, iconColor || (active ? t.accent : t.muted)))
     .when(Boolean(label), (e) => e.child(label));
 
 export const closeFeedArtifactDepth = (view, cx) => {
-  if (view) view.artReviewOpen = false;
+  if (view) { view.artReviewOpen = false; view.depthZoom = 1; }
   setShared(FEED_ARTIFACT_KEY, null);
   cx?.notify?.();
 };
@@ -58,6 +82,7 @@ export const renderFeedArtifactDepth = (ctx) => {
   const imgMode = isImgArt(art);
   const artMachine = art.machine ?? ctx.targetMachine ?? null;
   const loadKey = `${path}|${artMachine || ''}`;
+  if (view._depthArtSeq !== (art.seq || loadKey)) { view._depthArtSeq = art.seq || loadKey; view.depthZoom = 1; }
 
   if (!checking() && cx) {
     if (imgMode) {
@@ -104,44 +129,54 @@ export const renderFeedArtifactDepth = (ctx) => {
   const cpId = 'feed-art-copy-path';
   const copied = view.copiedId === cpId;
   const bodyText = /\.json$/i.test(name) && view.artifactContent ? `\`\`\`json\n${view.artifactContent}\n\`\`\`` : view.artifactContent;
-  const availW = Math.max(420, Math.round((view.feedWidth || 860) - 56));
+  const feedW = view.feedWidth || 720, compact = feedW < 620;
+  const availW = Math.max(260, Math.round(feedW - 44));
+  const nat = imgMode && rel ? (ensureDepthImgSize(view, rel, cx) || { w: 1200, h: 800 }) : { w: 1200, h: 800 };
+  const zoom = view.depthZoom || 1;
+  const fitScale = Math.min(availW / nat.w, 640 / nat.h, 1);
+  const drawW = Math.max(80, Math.round(nat.w * fitScale * zoom));
+  const drawH = Math.max(60, Math.round(nat.h * fitScale * zoom));
+  const setZoom = (z, nextCx) => { view.depthZoom = Math.max(0.25, Math.min(4, Math.round(z * 100) / 100)); nextCx.notify(); };
   const mdId = `feed-art-md-${fnvHash(loadKey)}`;
 
   return v_flex().id('feed-artifact-depth').flex_1().w_full().min_w(0).min_h(0).bg(t.background).text_color(t.foreground).overflow_hidden()
     .on_key_down((ev, nextCx) => {
-      if (String(ev.key || '').toLowerCase() !== 'escape') return;
-      nextCx.stop_propagation();
-      if (view.artReviewOpen) { view.artReviewOpen = false; nextCx.notify(); return; }
-      closeFeedArtifactDepth(view, nextCx);
+      const k = String(ev.key || '').toLowerCase();
+      if (k === 'escape') {
+        nextCx.stop_propagation();
+        if (view.artReviewOpen) { view.artReviewOpen = false; nextCx.notify(); return; }
+        closeFeedArtifactDepth(view, nextCx);
+      } else if (imgMode && (k === '+' || k === '=')) { nextCx.stop_propagation(); setZoom(zoom + 0.25, nextCx); }
+      else if (imgMode && (k === '-' || k === '_')) { nextCx.stop_propagation(); setZoom(zoom - 0.25, nextCx); }
+      else if (imgMode && k === '0') { nextCx.stop_propagation(); setZoom(1, nextCx); }
     })
     .child(
-      h_flex().id('feed-art-bar').w_full().min_w(0).min_h(40).flex_shrink(0).px(14).py(6).gap(8).items_center()
+      h_flex().id('feed-art-bar').w_full().min_w(0).overflow_hidden().min_h(40).flex_shrink(0).px(12).py(6).gap(6).items_center()
         .bg(t.chrome).border_b(1).border_color(t.border)
-        .child(depthBtn('feed-art-back', 'chevron-left', '대화', false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx), t.foreground, '대화로 돌아가기 (Esc)'))
-        .child(div().w(1).h(16).flex_shrink(0).bg(t.border))
+        .child(depthBtn('feed-art-back', 'chevron-left', compact ? '' : '대화', false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx), t.foreground, '대화로 돌아가기 (Esc)'))
         .child(uiIcon(imgMode ? 'image' : 'file-text', 13, imgMode ? t.accent : t.muted))
         .child(
           v_flex().flex_1().min_w(0).gap(1)
-            .child(h_flex().w_full().min_w(0).gap(6).items_center()
-              .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(name))
-              .when(Boolean(artMachine), (e) => e.child(badge(artMachine, t, false))))
+            .child(h_flex().w_full().min_w(0).gap(5).items_center()
+              .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(name))
+              .when(Boolean(artMachine && !compact), (e) => e.child(badge(artMachine, t, false))))
             .child(div().id('feed-art-path-sub').min_w(0).truncate().text_size(9.5).text_color(sem.subtleText).cursor_pointer()
               .hover((s) => s.text_color(t.accent))
               .on_click((_e, nextCx) => copyArtifactAddress(view, cpId, path, nextCx, notify))
               .child(path))
         )
-        .when(canApprove, (e) => e.child(depthBtn('feed-art-approve', 'check', '승인', true, t, onReview('approve'))))
-        .when(canApprove, (e) => e.child(depthBtn('feed-art-review', 'pencil', '리뷰', Boolean(view.artReviewOpen), t, onReview('review-toggle'))))
-        .when(canApprove, (e) => e.child(depthBtn('feed-art-reject', 'x', '거절', false, t, onReview('reject'), sem.blocked)))
-        .child(depthBtn(cpId, copied ? 'check' : 'copy', copied ? '복사됨' : '주소', copied, t, (_e, nextCx) => copyArtifactAddress(view, cpId, path, nextCx, notify), copied ? sem.done : t.muted, '파일 경로 복사'))
-        .when(imgMode && Boolean(rel), (e) => e.child(depthBtn('feed-art-img-zoom', 'maximize', '확대', false, t, () => openImageModal({ rel, label: name, src: path, machine: artMachine }), t.muted, '이미지 확대 라이트박스 열기')))
+        .when(canApprove, (e) => e.child(depthBtn('feed-art-approve', 'check', compact ? '' : '승인', true, t, onReview('approve'), null, '승인')))
+        .when(canApprove, (e) => e.child(depthBtn('feed-art-review', 'pencil', compact ? '' : '리뷰', Boolean(view.artReviewOpen), t, onReview('review-toggle'), null, '리뷰')))
+        .when(canApprove, (e) => e.child(depthBtn('feed-art-reject', 'x', compact ? '' : '거절', false, t, onReview('reject'), sem.blocked, '거절')))
+        .when(imgMode && Boolean(rel), (e) => e
+          .child(depthBtn('feed-art-zm', 'minus', '', false, t, (_ev, nextCx) => setZoom(zoom - 0.25, nextCx), t.muted, '축소 (-)'))
+          .child(h_flex().id('feed-art-zfit').tooltip('화면 맞춤 (0)').h(25).px(5).rounded(5).flex_shrink(0).items_center().cursor_pointer()
+            .bg(t.raised).border(1).border_color(alpha(t.border, 0.7)).text_size(9.5).font_semibold().text_color(t.muted)
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .on_click((_ev, nextCx) => setZoom(1, nextCx)).child(`${Math.round(zoom * 100)}%`))
+          .child(depthBtn('feed-art-zp', 'plus', '', false, t, (_ev, nextCx) => setZoom(zoom + 0.25, nextCx), t.muted, '확대 (+)')))
+        .child(depthBtn(cpId, copied ? 'check' : 'copy', compact ? '' : (copied ? '복사됨' : '주소'), copied, t, (_e, nextCx) => copyArtifactAddress(view, cpId, path, nextCx, notify), copied ? sem.done : t.muted, '파일 경로 복사'))
         .when(!imgMode, (e) => e.child(reloadBtn('feed-art-reload', Boolean(view.artifactLoading), t, (_e, nextCx) => view.loadArtifact(nextCx, { ...art, machine: artMachine }, true))))
-        .child(depthBtn('feed-art-pin-side', 'panel-right', '', false, t, (_e, nextCx) => {
-          setShared(ARTIFACT_KEY, { path, name, kind: art.kind || '', session: reviewSession, machine: artMachine, rel: rel || '', pinned: true });
-          setShared(SIDEBAR_PANEL_KEY, 'artifacts');
-          run('layout.show', { id: 'artifact-pane' });
-          closeFeedArtifactDepth(view, nextCx);
-        }, t.muted, '우측 사이드바에서 보기'))
         .child(depthBtn('feed-art-close', 'x', '', false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx), t.muted, '닫기 (Esc)'))
     )
     .when(Boolean(reviewInput), (e) => e.child(
@@ -152,13 +187,13 @@ export const renderFeedArtifactDepth = (ctx) => {
     ))
     .child(
       v_flex().id('feed-art-scroll').track_scroll(view.artifactScroll).flex_1().w_full().min_w(0).min_h(0)
-        .overflow_y_scrollbar().px(22).pt(16).pb(28).bg(t.background)
+        .overflow_y_scrollbar().px(18).pt(14).pb(24).bg(t.background)
         .when(imgMode && Boolean(rel), (e) => e.child(
-          v_flex().w_full().min_w(0).gap(8).p(10).rounded(10).cursor_pointer().bg(t.surface).border(1).border_color(t.border)
-            .hover((s) => s.border_color(t.accent))
-            .on_click(() => openImageModal({ rel, label: name, src: path, machine: artMachine }))
-            .child(div().w_full().flex().items_center().justify_center().child(image(rel).max_w(Math.min(availW, 920)).rounded(6)))
-            .child(div().text_size(10.5).text_color(sem.subtleText).text_center().child('클릭하여 확대/패닝 뷰어 열기'))
+          v_flex().w_full().min_w(0).gap(8).p(10).rounded(10).bg(t.surface).border(1).border_color(t.border)
+            .child(div().id('feed-art-img-scroll').w_full().min_w(0).overflow_x_scroll().flex().items_center().justify_center().cursor_pointer()
+              .on_click((_ev, nextCx) => setZoom(zoom > 1.1 ? 1 : 1.75, nextCx))
+              .child(image(rel).w(drawW).h(drawH).rounded(6)))
+            .child(div().text_size(10).text_color(sem.subtleText).text_center().child(`${nat.w}×${nat.h} · 클릭 또는 +/- 로 확대 · 0으로 맞춤 · Esc로 대화 복귀`))
         ))
         .when(imgMode && !rel, (e) => e.child(h_flex().gap(6).items_center()
           .when(imgCached?.status !== 'error', (x) => x.child(uiSpinner(12, t.accent)))

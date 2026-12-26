@@ -111,9 +111,10 @@ export const renderRightSidebar = (ctx) => {
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
   const TAB_TIPS = { overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트 (Todo)', subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git 변경(Diff) · 그래프 · 워크트리 · PR · 이슈', config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록' };
   const workSubTabs = new Set(['overview', 'todos', 'subagents', 'dag', 'members']);
+  const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
     const on = activeTab === id || (id === 'overview' && !isDori && workSubTabs.has(activeTab));
-    return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(26).px(7).gap(4).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
+    return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(26).px(rsCompact ? 5 : 7).gap(rsCompact ? 3 : 4).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
       .bg(on ? t.selected : '#00000000')
       .border(1).border_color(on ? t.accent : '#00000000')
       .text_size(9.5).font_semibold().text_color(on ? t.foreground : t.muted)
@@ -158,7 +159,7 @@ export const renderRightSidebar = (ctx) => {
     .when(!isDori, (e) => e
       .child(tabBtn('overview', cntTab('작업', workBadge), 'sparkles'))
       .child(tabBtn('git', 'Git', 'git-branch'))
-      .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
+      .child(tabBtn('artifacts', cntTab(rsCompact ? '파일' : '아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
       .child(tabBtn('config', '설정', 'wrench')));
 
   const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)

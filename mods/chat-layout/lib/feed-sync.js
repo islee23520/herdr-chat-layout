@@ -73,13 +73,16 @@ export const releaseChatViewResources = (view, releaseExtra = null) => {
   seen.forEach((x) => x?.release?.());
 };
 
-export const openSessionImageViewer = (entry, ref, currentAddr, openImageModalFn) => {
+export const openSessionImageViewer = (entry, ref, currentAddr) => {
   const p = entry?.src || ref?.src || '';
   if (!p && !entry?.rel) return;
-  if (entry?.rel) return openImageModalFn({ rel: entry.rel, label: entry?.label || ref?.label || 'Image', src: p || entry.rel, machine: ref?.machine || null });
-  setShared(ARTIFACT_KEY, { path: p, name: entry?.label || ref?.label || 'Image', kind: 'image', session: currentAddr || '', machine: ref?.machine || null, rel: '', pinned: true });
-  setShared(SIDEBAR_PANEL_KEY, 'artifacts');
-  run('layout.show', { id: 'artifact-pane' });
+  pushFeedArtifactDepth({
+    path: p || entry.rel,
+    name: entry?.label || ref?.label || 'Image',
+    kind: 'image',
+    machine: ref?.machine || entry?.machine || null,
+    rel: entry?.rel || '',
+  }, currentAddr);
 };
 
 const pushFeedArtifactDepth = (art, currentAddr = '') => {

@@ -12,7 +12,6 @@ import { ensureWorkspaceDagsLoaded, renderOverviewDagCard } from './dag-panel.js
 import { ensureWorkspaceGitLoaded, renderOverviewGitCard } from './git-panel.js';
 import { badge, dot, miniBtn, uiIcon } from './primitives.js';
 import { ensureWorkerLoaded } from './swarm-worker-view.js';
-import { openImageModal } from './viewers.js';
 
 const jumpBtn = (id, label, tab, t) =>
   miniBtn(id, h_flex().gap(3).items_center().child(label).child(uiIcon('chevron-right', 10, t.accent)), true, t, (_ev, nextCx) => {
@@ -76,7 +75,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
 
   const todosCard = summary.todos.visible
     ? (todosActive
-      ? v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
+      ? v_flex().w_full().min_w(0).overflow_hidden().p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
           .child(secHeader(view, 'todos', todosCollapsed, 'ov-jump-todos', '목표 · 플랜 · TODO', summary.todos.allTotal > 0 ? `${summary.todos.done}/${summary.todos.allTotal}` : '', 'todos', 'Todo', t, 'list-checks'))
           .when(!todosCollapsed && Boolean(summary.todos.goal), (x) => x.child(
             h_flex().px(7).py(5).rounded(6).bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.35)).gap(6).items_center()
@@ -106,7 +105,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
 
   const subsCard = summary.subagents.visible
     ? (subsActive
-      ? v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
+      ? v_flex().w_full().min_w(0).overflow_hidden().p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
           .child(secHeader(view, 'subs', subsCollapsed, 'ov-jump-subs', '서브에이전트 & HC 레인', summary.subagents.allLiveTotal > 0 ? `${summary.subagents.allLiveTotal} live` : '', 'subagents', 'Sub', t, 'cpu'))
           .when(!subsCollapsed, (x) => x
             .children(summary.subagents.live.map((sub, i) => {
@@ -156,7 +155,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
 
   const artsCard = summary.artifacts.visible
     ? (artsActive
-      ? v_flex().w_full().min_w(0).p(9).gap(4).rounded(8).bg(t.surface).border(1).border_color(t.border)
+      ? v_flex().w_full().min_w(0).overflow_hidden().p(9).gap(4).rounded(8).bg(t.surface).border(1).border_color(t.border)
           .child(secHeader(view, 'arts', artsCollapsed, 'ov-jump-arts', '아티팩트 & 이미지', `${summary.artifacts.total}`, 'artifacts', 'Art', t, 'file-text'))
           .when(!artsCollapsed, (x) => x
             .children(summary.artifacts.items.map((item, idx) => {
@@ -168,8 +167,12 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
                 .on_click((_ev, nextCx) => {
                   view.viewerZoom = 1;
                   if (insp?.address) view.selectedBySession?.set(insp.address, item.path);
-                  setShared(ARTIFACT_KEY, { path: item.path, name: item.name, kind: item.kind, session: insp?.address || '', machine: insp?.machine || null, pinned: true });
-                  setShared(SIDEBAR_PANEL_KEY, 'artifacts');
+                  const cached = img ? view.imgCache?.get?.(`${insp?.machine ? 'remote' : 'local'}|${insp?.machine || ''}|${item.path}`) : null;
+                  view.openArtifactViewer({
+                    path: item.path, name: item.name, kind: item.kind || (img ? 'image' : ''),
+                    session: insp?.address || '', machine: insp?.machine || null,
+                    rel: cached?.status === 'ready' ? cached.rel : '',
+                  });
                   nextCx.notify();
                 })
                 .child(uiIcon(img ? 'image' : 'file-text', 12, img ? t.accent : t.muted))
@@ -182,11 +185,13 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
                   .hover((s) => s.bg(t.selected))
                   .on_click((_ev, nextCx) => {
                     nextCx.stop_propagation();
-                    if (img) {
-                      const cached = view.imgCache?.get?.(`${insp?.machine ? 'remote' : 'local'}|${insp?.machine || ''}|${item.path}`);
-                      if (cached?.status === 'ready' && cached.rel) { openImageModal({ rel: cached.rel, label: item.name, src: item.path, machine: insp?.machine || null }); return; }
-                    }
-                    view.openArtifactModal({ path: item.path, name: item.name, kind: item.kind, machine: insp?.machine || null });
+                    const cached = img ? view.imgCache?.get?.(`${insp?.machine ? 'remote' : 'local'}|${insp?.machine || ''}|${item.path}`) : null;
+                    view.openArtifactViewer({
+                      path: item.path, name: item.name, kind: item.kind || (img ? 'image' : ''),
+                      session: insp?.address || '', machine: insp?.machine || null,
+                      rel: cached?.status === 'ready' ? cached.rel : '',
+                    });
+                    nextCx.notify();
                   }).child(uiIcon('maximize', 11, t.muted)));
             }))
             .when(summary.artifacts.total > summary.artifacts.items.length, (el) => el.child(

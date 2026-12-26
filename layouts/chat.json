@@ -11,7 +11,7 @@
   "children": [
     { "id": "top", "type": "block", "size": { "px": 39 }, "window_drag": true, "content": { "mod": "chat-layout", "props": { "role": "top" } } },
     { "id": "body", "type": "row", "resizable": true, "children": [
-      { "id": "sidebar", "type": "block", "size": { "px": 232 }, "min": 56, "max": 360, "content": { "mod": "chat-layout", "props": { "role": "sidebar" } } },
+      { "id": "sidebar", "type": "block", "size": { "px": 264 }, "min": 56, "max": 360, "content": { "mod": "chat-layout", "props": { "role": "sidebar" } } },
       { "id": "feed", "type": "block", "size": { "weight": 1 }, "min": 340, "content": { "mod": "chat-layout", "props": { "role": "feed" } } },
       { "id": "thread", "type": "column", "hidden": true, "size": { "weight": 1 }, "min": 320, "children": [
         { "id": "thread-title", "type": "block", "size": { "px": 68 }, "content": { "mod": "chat-layout", "props": { "role": "thread" } } },
