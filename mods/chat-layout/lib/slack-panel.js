@@ -82,7 +82,7 @@ export const syncSlackCoViewForTarget = (target, deps = {}) => {
   if (!hasSlackPane(tree)) return 'unavailable';
   const pref = readSlackPref(shared);
   if (target?.isDori) {
-    if (!pref.autoOpenWithDori) return 'kept-dori-pref';
+    if (!pref.autoOpenWithDori || !readSlackSummary({ shared, layout }).live) return 'kept-dori-pref';
     openSlackPane({ shared, setShared, run, closeOverlay, layout }, { manual: false, isDori: true });
     return 'opened-dori';
   }

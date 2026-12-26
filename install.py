@@ -102,34 +102,20 @@ def merge_keys(keys_path: Path, patch_path: Path) -> None:
         fh.write("\n")
 
 
-def apply_optional_slack_blocks(layout_data: dict, app_home: Path) -> bool:
+def apply_optional_slack_blocks(layout_data: dict, app_home: Path, force: bool = False) -> bool:
     if not (app_home / "mods" / "slack" / "mod.json").is_file():
         return False
-    children = layout_data.get("children")
-    if not isinstance(children, list):
+    if not force and not (app_home / "data" / "slack" / "app-token").is_file():
         return False
-    body = next((c for c in children if isinstance(c, dict) and c.get("id") == "body"), None)
-    body_children = body.get("children") if isinstance(body, dict) else None
-    if not isinstance(body_children, list):
+    body = next((c for c in layout_data.get("children", []) if isinstance(c, dict) and c.get("id") == "body"), None)
+    kids = body.get("children") if isinstance(body, dict) else None
+    if not isinstance(kids, list):
         return False
-    existing_ids = {c.get("id") for c in body_children if isinstance(c, dict)}
-    if "slack-pane" not in existing_ids:
-        body_children.append({
-            "id": "slack-pane",
-            "type": "block",
-            "hidden": True,
-            "size": {"px": 380},
-            "min": 300,
-            "max": 640,
-            "content": {"mod": "slack", "props": {"panel": True}},
-        })
-    if "slack-bg" not in existing_ids:
-        body_children.append({
-            "id": "slack-bg",
-            "type": "block",
-            "size": {"px": 0},
-            "content": {"mod": "slack", "props": {"bg": True}},
-        })
+    ids = {c.get("id") for c in kids if isinstance(c, dict)}
+    if "slack-pane" not in ids:
+        kids.append({"id": "slack-pane", "type": "block", "hidden": True, "size": {"px": 380}, "min": 300, "max": 640, "content": {"mod": "slack", "props": {"panel": True}}})
+    if "slack-bg" not in ids:
+        kids.append({"id": "slack-bg", "type": "block", "size": {"px": 0}, "content": {"mod": "slack", "props": {"bg": True}}})
     return True
 
 

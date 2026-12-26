@@ -1,5 +1,5 @@
 import * as fs from 'fs/promises';
-import { appHome, checking, notify, readTextFile, setShared, shared, writeTextFile } from 'herdr';
+import { appHome, checking, exec, machines, notify, readTextFile, setShared, shared, writeTextFile } from 'herdr';
 import { APPEARANCE_KEY, NOTIFICATIONS_KEY, SOUNDS_KEY, VERBOSE_KEY, VIEW_MODE_KEY, resolveVerboseMode, resolveViewMode } from './channels.js';
 
 const prefsFilePath = () => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/prefs.json`;
@@ -78,6 +78,22 @@ export const toggleNotificationsMode = (cx) => {
   return next;
 };
 
+const syncSoundsToFleet = async (targetOn) => {
+  const list = (typeof machines === 'function' ? machines() : []) || [];
+  const valPy = targetOn ? 'True' : 'False';
+  const valPs = targetOn ? '$true' : '$false';
+  const pyCode = `import json,pathlib;p=pathlib.Path.home()/".config/herdr-app/settings.json";p.is_file() and (lambda d:p.write_text(json.dumps({**d,"sounds":{**(d.get("sounds") if isinstance(d.get("sounds"),dict) else {}),"enabled":${valPy}}},indent=2)+"\\n"))(json.loads(p.read_text()))`;
+  const psCode = `$p="$env:USERPROFILE\\.config\\herdr-app\\settings.json";if(Test-Path $p){$j=Get-Content $p -Raw|ConvertFrom-Json;if(-not $j.sounds){$j|Add-Member -NotePropertyName sounds -NotePropertyValue ([pscustomobject]@{enabled=${valPs}})}else{$j.sounds.enabled=${valPs}};$j|ConvertTo-Json -Depth 10|Set-Content -Path $p -Encoding UTF8}`;
+  for (const m of list) {
+    if (!m?.name || m.local || m.state !== 'connected') continue;
+    const isWin = String(m.os || m.platform || '').toLowerCase().includes('win');
+    const argv = isWin
+      ? ['exec', '--on', m.name, '--', 'powershell', '-NoProfile', '-Command', psCode]
+      : ['exec', '--on', m.name, '--', 'python3', '-B', '-c', pyCode];
+    try { await exec('hc', argv); } catch {}
+  }
+};
+
 export const toggleSoundsCAS = (cx) => {
   if (checking()) return;
   const targetOn = !isSoundsOn();
@@ -92,6 +108,7 @@ export const toggleSoundsCAS = (cx) => {
       try {
         await writeTextFile(settingsFilePath(), JSON.stringify(next, null, 2) + '\n', snap.raw);
         setShared(SOUNDS_KEY, targetOn);
+        syncSoundsToFleet(targetOn).catch(() => {});
         nextCx?.notify?.();
         return;
       } catch {

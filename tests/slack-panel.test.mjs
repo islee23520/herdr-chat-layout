@@ -54,10 +54,14 @@ test('readSlackSummary reports live status, workspace name, and unread counts', 
   assert.equal(s.unread, 7);
 });
 
-test('syncSlackCoViewForTarget opens Slack side-by-side with Dori Direct and auto-hides on agent switch', () => {
-  const { deps } = makeEnv({ withSlack: true, slackHidden: true, artHidden: false });
+test('syncSlackCoViewForTarget opens Slack side-by-side with Dori Direct only when live and auto-hides on agent switch', () => {
+  const { store, deps } = makeEnv({ withSlack: true, slackHidden: true, artHidden: false });
   assert.equal(hasSlackPane(deps.layout()), true);
 
+  assert.equal(syncSlackCoViewForTarget({ isDori: true, address: 'dori://local' }, deps), 'kept-dori-pref');
+  assert.equal(isSlackPaneOpen(deps.layout()), false);
+
+  store.set(SLACK_STATE_KEY, { status: 'live', team: 'AcmeHQ' });
   assert.equal(syncSlackCoViewForTarget({ isDori: true, address: 'dori://local' }, deps), 'opened-dori');
   assert.equal(isSlackPaneOpen(deps.layout()), true);
   assert.equal(deps.layout().children[0].children.find((b) => b.id === 'artifact-pane').hidden, true);
@@ -67,7 +71,8 @@ test('syncSlackCoViewForTarget opens Slack side-by-side with Dori Direct and aut
 });
 
 test('manual close in Dori Direct disables auto-open until manually reopened; manual open outside Dori stays pinned', () => {
-  const { deps } = makeEnv({ withSlack: true, slackHidden: true });
+  const { store, deps } = makeEnv({ withSlack: true, slackHidden: true });
+  store.set(SLACK_STATE_KEY, { status: 'live', team: 'AcmeHQ' });
   syncSlackCoViewForTarget({ isDori: true, address: 'dori://local' }, deps);
   assert.equal(toggleSlackPane(deps, { isDori: true }), 'closed');
   assert.equal(syncSlackCoViewForTarget({ isDori: true, address: 'dori://local' }, deps), 'kept-dori-pref');
@@ -81,7 +86,7 @@ test('manual close in Dori Direct disables auto-open until manually reopened; ma
   assert.equal(isSlackPaneOpen(deps.layout()), false);
 });
 
-test('install.py injects slack-pane & slack-bg only when mods/slack exists', () => {
+test('install.py injects slack-pane & slack-bg only when mods/slack and configured token exist', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hcl-slack-install-'));
   try {
     const py = `
@@ -94,12 +99,16 @@ r1 = install.apply_optional_slack_blocks(base, h)
 (h / "mods/slack").mkdir(parents=True)
 (h / "mods/slack/mod.json").write_text('{"place":"none"}')
 r2 = install.apply_optional_slack_blocks(base, h)
+(h / "data/slack").mkdir(parents=True)
+(h / "data/slack/app-token").write_text('xapp-test')
+r3 = install.apply_optional_slack_blocks(base, h)
 ids = [c["id"] for c in base["children"][1]["children"]]
-print(json.dumps({"withoutMod": r1, "withMod": r2, "ids": ids}))
+print(json.dumps({"withoutMod": r1, "modOnly": r2, "withToken": r3, "ids": ids}))
 `;
     const out = JSON.parse(execFileSync('python3', ['-B', '-c', py], { encoding: 'utf8' }));
     assert.equal(out.withoutMod, false);
-    assert.equal(out.withMod, true);
+    assert.equal(out.modOnly, false);
+    assert.equal(out.withToken, true);
     assert.ok(out.ids.includes('slack-pane'));
     assert.ok(out.ids.includes('slack-bg'));
   } finally {

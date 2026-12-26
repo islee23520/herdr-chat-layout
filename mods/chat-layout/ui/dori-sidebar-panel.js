@@ -1,8 +1,8 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, layout, notify, run, setShared, shared } from 'herdr';
+import { appHome, exec, notify, setShared, shared, window as appWindow } from 'herdr';
 import { ARTIFACT_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
-import { openSlackPane, hasSlackPane } from '../lib/slack-panel.js';
+import { launchWebMessengerDock } from '../lib/web-messenger.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha, semanticTokens } from '../lib/format.js';
@@ -58,11 +58,13 @@ export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx 
             sendDoriFeedAction({ kind: 'open-all' }); nextCx.notify();
           }, 'list-checks')
         ))
-        .when(hasSlackPane(layout()), (e) => e.child(
-          miniAct('dori-ov-slack-app', 'Slack 앱 나란히 보기', true, t, (_ev, nextCx) => {
-            openSlackPane({ shared, setShared, run, closeOverlay, layout }, { manual: true, isDori: true }); nextCx.notify();
-          }, 'message')
-        ))))
+        .child(miniAct('dori-ov-slack-app', '웹 메신저 열기', true, t, (_ev, nextCx) => {
+          const c = nextCx || cx;
+          c?.spawn?.(async () => {
+            await launchWebMessengerDock('slack', { appHome, exec, platform: appWindow()?.platform || 'linux', setShared, shared, notify });
+            c.notify();
+          });
+        }, 'globe'))))
     .when(Boolean(hcState), (e) => e.child(renderDoriOverviewHcCard(view, insp, hcState, t)))
     .child(v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
       .child(h_flex().id('ov-sec-dori-threads').w_full().min_w(0).gap(6).items_center().cursor_pointer()
