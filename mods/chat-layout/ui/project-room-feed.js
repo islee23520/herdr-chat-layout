@@ -1,12 +1,13 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, openOverlay, run, setShared } from 'herdr';
+import { closeOverlay, hc, layout, notify, openOverlay, run, setShared, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
-import { COMPOSER_INSERT_KEY, SIDEBAR_PANEL_KEY, resolveTargetMachine } from '../lib/channels.js';
+import { COMPOSER_INSERT_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { MEGA_MSG_CHARS, expandTurnLimit, isMsgExpanded, prepareMessageDisplay, resolveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
 import { alpha, bareAddr, semanticTokens, shortTimeHHMM } from '../lib/format.js';
 import { ROOM_WINDOW_INIT, ROOM_WINDOW_STEP, buildProjectRoomFeed } from '../lib/project-room.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
+import { openRightPanel } from '../lib/right-drawer.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderWorkBlock } from './message-parts.js';
 import { badge, dot, uiIcon } from './primitives.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
@@ -93,10 +94,8 @@ export const renderRoomFilterBar = (ctx) => {
           .child(div().max_w(60).truncate().text_size(10.5).font_semibold().text_color(active ? acc : t.foreground).child(label))
           .when(Boolean(roleSub), (r) => r.child(div().max_w(54).truncate().text_size(9.5).text_color(t.muted).child(roleSub)));
       })))
-    .child(h_flex().id('room-members-btn').h(24).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center()
-      .bg(t.raised).border(1).border_color(alpha(t.border, 0.75)).text_size(10).font_semibold().text_color(t.muted)
-      .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-      .on_click((_e, cx) => { cx.stop_propagation(); setShared(SIDEBAR_PANEL_KEY, 'members'); run('layout.show', { id: 'artifact-pane' }); cx.notify(); })
+    .child(h_flex().id('room-members-btn').h(24).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().bg(t.raised).border(1).border_color(alpha(t.border, 0.75)).text_size(10).font_semibold().text_color(t.muted).hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
+      .on_click((_e, cx) => { cx.stop_propagation(); openRightPanel('members', { shared, setShared, run, openOverlay, closeOverlay, layout }); cx.notify(); })
       .child(uiIcon('bot', 11, t.accent)).child(`멤버 ${roomSessions.length}`));
 };
 

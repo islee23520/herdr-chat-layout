@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
-import { layout, run, setShared, shared } from 'herdr';
-import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { closeOverlay, layout, openOverlay, run, setShared, shared } from 'herdr';
+import { openRightPanel } from '../lib/right-drawer.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { makeRoomAddress } from '../lib/project-room.js';
 import { PRIMARY_FEED_ID } from '../lib/split-layout.js';
@@ -76,7 +76,7 @@ export const renderWorkspaceTabBar = (ctx) => {
       h_flex().id(`room-members-btn-${paneId}`).tooltip('워크스페이스 멤버 목록').h(22).px(7).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center()
         .bg(t.raised).border(1).border_color(alpha(t.border, 0.75)).text_size(9.5).font_semibold().text_color(t.muted)
         .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-        .on_click((_e, cx) => { cx.stop_propagation(); setShared(SIDEBAR_PANEL_KEY, 'members'); run('layout.show', { id: 'artifact-pane' }); cx.notify(); })
+        .on_click((_e, cx) => { cx.stop_propagation(); openRightPanel('members', { shared, setShared, run, openOverlay, closeOverlay, layout }); cx.notify(); })
         .child(uiIcon('bot', 10, t.accent)).child(`${mainSessions.length}`)
     ));
 };

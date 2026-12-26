@@ -78,7 +78,7 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
 };
 
 export const renderRightSidebar = (ctx) => {
-  const { view, t, cx } = ctx;
+  const { view, t, cx, isDrawerOverlay = false, onCloseDrawer = null } = ctx;
   const insp = shared(INSPECTOR_DATA_KEY) || {};
   const rawTab = shared(SIDEBAR_PANEL_KEY) || (insp.isRoom ? 'members' : DEFAULT_SIDEBAR_TAB);
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
@@ -187,7 +187,7 @@ export const renderRightSidebar = (ctx) => {
       .child(uiIcon('search', 12, searchOpen ? t.accent : t.muted)))
     .child(h_flex().id('rs-close').tooltip('오른쪽 패널 닫기').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
-      .on_click(() => run('layout.hide', { id: 'artifact-pane' }))
+      .on_click(() => (isDrawerOverlay && onCloseDrawer ? onCloseDrawer() : run('layout.hide', { id: 'artifact-pane' })))
       .child(uiIcon('x', 12, t.muted)));
 
   const searchBar = activeSearchInput

@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
-import { openOverlay, run, setShared, shared } from 'herdr';
+import { closeOverlay, layout, openOverlay, run, setShared, shared } from 'herdr';
 import { DORI_FEED_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
@@ -9,6 +9,7 @@ import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas, resolveSessionPersona } from '../lib/personas.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { openPersonaEditor, selectProjectRoom } from '../lib/room-actions.js';
+import { openRightPanel } from '../lib/right-drawer.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { deriveSessionTitle, formatSessionDisplayLabel } from '../lib/session-title.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
@@ -55,7 +56,7 @@ export const renderFeedHeader = (ctx) => {
         h_flex().id('dori-hdr-panel-btn').tooltip('오른쪽 패널 열기').h(26).px(7).gap(4).items_center().rounded(6).cursor_pointer().flex_shrink(0)
           .bg(t.raised).border(1).border_color(hcDot ? alpha(t.accent, 0.6) : alpha(t.border, 0.8))
           .hover((s) => s.bg(t.hover).border_color(t.accent))
-          .on_click((_ev, cx) => { cx.stop_propagation(); setShared(SIDEBAR_PANEL_KEY, hcCounts?.activeCount > 0 ? 'hc' : 'overview'); run('layout.show', { id: 'artifact-pane' }); cx.notify(); })
+          .on_click((_ev, cx) => { cx.stop_propagation(); openRightPanel(hcCounts?.activeCount > 0 ? 'hc' : 'overview', { shared, setShared, run, openOverlay, closeOverlay, layout }); cx.notify(); })
           .when(Boolean(hcDot), (x) => x.child(dot(hcDot, t)))
           .when(!hcDot, (x) => x.child(uiIcon('panel-right', 11, t.muted)))
           .child(div().text_size(10).font_medium().text_color(t.muted).child(hcCounts?.activeCount > 0 ? `HC ${hcCounts.activeCount}` : '패널'))
@@ -173,7 +174,7 @@ export const renderFeedTitleBar = (ctx) => {
   const meta = showMeta ? [spaceTag ? `#${spaceTag}` : '', target.branch].filter(Boolean).join(' · ') : '';
   const todoTotal = nativeState?.todoTotal || nativeState?.todos?.length || 0, todoDone = nativeState?.todoDone || 0;
   const canMove = !target.isSubAgent && Boolean(target.paneId || target.tabId);
-  const openPanel = (tab) => (_e, cx) => { cx.stop_propagation(); setShared(SIDEBAR_PANEL_KEY, tab); run('layout.show', { id: 'artifact-pane' }); cx.notify(); };
+  const openPanel = (tab) => (_e, cx) => { cx.stop_propagation(); openRightPanel(tab, { shared, setShared, run, openOverlay, closeOverlay, layout }); cx.notify(); };
   const qBtn = (id, iconName, text, tip, onClick) => h_flex().id(`ft-${id}-${pid}`).tooltip(tip).h(20).px(text ? 6 : 5).gap(3).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
     .bg(t.raised).border(1).border_color(alpha(t.border, 0.7)).text_size(9.5).font_medium().text_color(t.muted)
     .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground)).on_click(onClick).child(uiIcon(iconName, 10, t.muted)).when(Boolean(text), (e) => e.child(text));

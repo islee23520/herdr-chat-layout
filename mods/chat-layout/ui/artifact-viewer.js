@@ -1,6 +1,6 @@
 import { div, image } from 'gpui-kit';
 import { Input, InputState, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, closeOverlay, exec, hc, notify, props, readTextFile, run, setShared, shared } from 'herdr';
+import { appHome, checking, closeOverlay, exec, hc, layout, notify, openOverlay, props, readTextFile, run, setShared, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
 import { filterArtifactItems, formatArtifactTimestamp, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
@@ -9,6 +9,7 @@ import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
 import { parseSizeLine, parseSvgSize } from '../lib/image-zoom.js';
 import { isImgArt } from '../lib/media.js';
 import { buildPythonCandidates } from '../lib/py-transport.js';
+import { openRightPanel } from '../lib/right-drawer.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
 import { badge, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
@@ -132,9 +133,8 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
     }) : null,
     !isSidebar && path ? toolBtn('av-dock', 'panel-right', '사이드바', false, t, () => {
       setShared(ARTIFACT_KEY, { path, name, kind: art.kind || '', session: reviewSession, machine: artMachine, rel: rel || '', pinned: true });
-      setShared(SIDEBAR_PANEL_KEY, 'artifacts');
-      run('layout.show', { id: 'artifact-pane' });
       if (overlayId) closeOverlay(overlayId);
+      openRightPanel('artifacts', { shared, setShared, run, openOverlay, closeOverlay, layout });
     }) : null,
     path && !imgMode ? reloadBtn('av-reload', Boolean(view.artifactLoading), t, (_e, nextCx) => view.loadArtifact(nextCx, { ...art, machine: artMachine }, true)) : null,
   ].filter(Boolean);

@@ -12,13 +12,13 @@
     { "id": "top", "type": "block", "size": { "px": 39 }, "window_drag": true, "content": { "mod": "chat-layout", "props": { "role": "top" } } },
     { "id": "body", "type": "row", "resizable": true, "children": [
       { "id": "sidebar", "type": "block", "size": { "px": 264 }, "min": 56, "max": 360, "content": { "mod": "chat-layout", "props": { "role": "sidebar" } } },
-      { "id": "feed", "type": "block", "size": { "weight": 1 }, "min": 340, "content": { "mod": "chat-layout", "props": { "role": "feed" } } },
-      { "id": "thread", "type": "column", "hidden": true, "size": { "weight": 1 }, "min": 320, "children": [
+      { "id": "feed", "type": "block", "size": { "weight": 1 }, "min": 420, "content": { "mod": "chat-layout", "props": { "role": "feed" } } },
+      { "id": "thread", "type": "column", "hidden": true, "size": { "weight": 1 }, "min": 400, "children": [
         { "id": "thread-title", "type": "block", "size": { "px": 68 }, "content": { "mod": "chat-layout", "props": { "role": "thread" } } },
         { "id": "terminals", "type": "block", "content": { "tab": "active", "pane": { "gap": 5, "radius": 0, "background": "background", "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "accent" }, "header": { "content": { "mod": "chat-layout", "props": { "role": "pane" } }, "height": 32, "position": "top", "reveal": "always" } } } },
         { "id": "thread-status", "type": "block", "size": { "px": 32 }, "content": { "mod": "chat-layout", "props": { "role": "statusbar" } } }
       ] },
-      { "id": "artifact-pane", "type": "block", "hidden": true, "size": { "px": 460 }, "min": 300, "max": 840, "content": { "mod": "chat-layout", "props": { "role": "artifact-sidebar" } } }
+      { "id": "artifact-pane", "type": "block", "hidden": true, "size": { "px": 400 }, "min": 320, "max": 760, "content": { "mod": "chat-layout", "props": { "role": "artifact-sidebar" } } }
     ] }
   ]
 }

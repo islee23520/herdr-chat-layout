@@ -1,8 +1,9 @@
-import { checking, hc, notify, run, setShared } from 'herdr';
+import { checking, closeOverlay, hc, layout, notify, openOverlay, run, setShared, shared } from 'herdr';
 import { sendWithForceRetry } from './answer-dispatch.js';
 import { SIDEBAR_PANEL_KEY, TARGET_KEY } from './channels.js';
 import { cleanHcScreenTail } from './dori-hc-sessions.js';
 import { emitFeedPulse } from './feed-sync.js';
+import { openRightPanel } from './right-drawer.js';
 import { nowHHMM } from './format.js';
 
 const SCREEN_TTL_MS = 3000;
@@ -64,8 +65,7 @@ export const openHcSessionInChat = (address) => {
 export const openDoriHcSidebarDetail = (view, session, cx) => {
   if (!session) return;
   view.doriHcSelectedAddr = session.address || session.id;
-  setShared(SIDEBAR_PANEL_KEY, 'hc');
-  run('layout.show', { id: 'artifact-pane' });
+  openRightPanel('hc', { shared, setShared, run, openOverlay, closeOverlay, layout });
   if (session.live && session.address) ensureDoriHcScreenLoaded(view, session.address, cx, false);
   cx?.notify?.();
 };

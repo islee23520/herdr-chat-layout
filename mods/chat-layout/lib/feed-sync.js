@@ -1,4 +1,4 @@
-import { checking, run, setShared, shared } from 'herdr';
+import { checking, closeOverlay, layout, openOverlay, run, setShared, shared } from 'herdr';
 import { isRealReviewSession } from './artifact-review.js';
 import { publishSessionArtifacts } from './artifact-sync.js';
 import { ARTIFACT_KEY, COMPOSER_INSERT_KEY, DORI_ACTION_KEY, DORI_FEED_KEY, FEED_ARTIFACT_KEY, REFRESH_PULSE_KEY, SIDEBAR_PANEL_KEY, shouldTriggerTargetSync } from './channels.js';
@@ -8,6 +8,7 @@ import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear, updateActiveD
 import { baseName } from './format.js';
 import { PERSONAS_KEY, resolveProjectPersonas, resolveSessionPersona } from './personas.js';
 import { collectProjectSessions } from './project-room.js';
+import { openRightPanel } from './right-drawer.js';
 import { SESSION_DUTIES_KEY } from './session-duty.js';
 import { SUB_VIEW_KEY } from './subagent-feed.js';
 import { detectProvider } from '../providers/index.js';
@@ -57,8 +58,7 @@ const applyPendingComposerInsert = (view, cx, activeTarget, req) => {
 };
 
 export const openConfigPanel = (cx = null) => {
-  setShared(SIDEBAR_PANEL_KEY, 'config');
-  run('layout.show', { id: 'artifact-pane' });
+  openRightPanel('config', { shared, setShared, run, openOverlay, closeOverlay, layout });
   cx?.notify?.();
 };
 

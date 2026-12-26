@@ -1,10 +1,11 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, run, setShared, settings, shared } from 'herdr';
+import { closeOverlay, hc, layout, notify, openOverlay, run, setShared, settings, shared } from 'herdr';
 import { sendLiveKey } from '../lib/answer-dispatch.js';
 import { publishSessionArtifacts } from '../lib/artifact-sync.js';
 import { INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
+import { openRightPanel } from '../lib/right-drawer.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import {
   estimateChipWidth, filterStatuslineQuotas, fitStatusChips, resolveComplementaryStatuslinePrefs,
@@ -13,8 +14,7 @@ import { uiIcon } from './primitives.js';
 
 const openRightTab = (target, st, tab, cx) => {
   publishSessionArtifacts(target, st, { loading: false, guardCurrent: true });
-  setShared(SIDEBAR_PANEL_KEY, tab);
-  run('layout.show', { id: 'artifact-pane' });
+  openRightPanel(tab, { shared, setShared, run, openOverlay, closeOverlay, layout });
   cx.notify();
 };
 

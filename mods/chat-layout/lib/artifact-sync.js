@@ -9,6 +9,7 @@ import { IMG_EXT_RE, normalizeFilePath } from './media.js';
 import { collectProjectSessions, isRoomAddress, makeRoomTarget, parseRoomAddress } from './project-room.js';
 import { sameArtifactBundle, sameInspectorBundle } from './perf-memo.js';
 import { buildPythonCandidates } from './py-transport.js';
+import { getActiveDrawerOverlayId } from './right-drawer.js';
 import { needsPanelRefresh, startWorkspaceWatcher } from './workspace-sync.js';
 import { detectProvider, probeProvider } from '../providers/index.js';
 
@@ -156,7 +157,7 @@ export const runStartArtifactSync = (view, cx) => {
   cx.timer.every(1000, (cx) => {
     if (checking() || appWindow()?.visible === false) return;
     const tree = layout();
-    const sidebarHidden = Boolean(findNode(tree, 'artifact-pane')?.hidden);
+    const sidebarHidden = Boolean(findNode(tree, 'artifact-pane')?.hidden) && !getActiveDrawerOverlayId(shared);
     const terminalMode = Boolean(findNode(tree, 'feed')?.hidden) && !Boolean(findNode(tree, 'thread')?.hidden);
     const focusedTerm = focused()?.terminal || null;
     if (terminalMode && focusedTerm && focusedTerm !== view.lastFocusedTerm) {

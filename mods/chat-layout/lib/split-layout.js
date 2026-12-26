@@ -45,7 +45,7 @@ export const makeFeedBlockNode = (paneId, size = { weight: 1 }) => ({
   id: paneId,
   type: 'block',
   size: size || { weight: 1 },
-  min: paneId === PRIMARY_FEED_ID ? 340 : 260,
+  min: paneId === PRIMARY_FEED_ID ? 420 : 260,
   content: paneId === PRIMARY_FEED_ID
     ? { mod: 'chat-layout', props: { role: 'feed' } }
     : { mod: 'chat-layout', props: { role: 'feed', paneId } },
@@ -190,7 +190,7 @@ const promoteToPrimary = (node) => {
   }
   if (isFeedBlockNode(node)) {
     node.id = PRIMARY_FEED_ID;
-    node.min = 340;
+    node.min = 420;
     delete node.content.props?.paneId;
     return;
   }

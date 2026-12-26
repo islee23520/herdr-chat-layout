@@ -6,6 +6,7 @@ import { APPEARANCE_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } 
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
+import { WINDOW_WIDTH_KEY, isRightPanelOpen, reconcileRightPanelForResize, toggleRightPanel } from '../lib/right-drawer.js';
 import { PERSONAS_KEY } from '../lib/personas.js';
 import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
@@ -49,17 +50,27 @@ export const renderTopBar = (ctx) => {
   const quickStrip = sidebarHidden ? renderTopQuickStrip({ view, t, stopDrag }) : null;
   const customTitle = String(shared(PERSONAS_KEY)?.byAddress?.[insp?.address]?.bio || '').trim();
   const sessionTitle = customTitle || getSessionTitle(insp?.address, { shared }) || deriveSessionTitle({ target: insp }) || insp?.name || '';
-  const topW = view.topWidth || 900, compactTop = topW < 780, tightTop = topW < 640;
+  const topW = view.topWidth || 900, compactTop = topW < 920, tightTop = topW < 760;
   const sessionMeta = !compactTop ? [insp?.spaceName ? `#${insp.spaceName}` : '', insp?.branch || ''].filter(Boolean).join(' · ') : '';
+  const panelOpen = isRightPanelOpen({ shared, layout });
+  const panelDeps = { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth: topW };
   return h_flex().size_full().min_w(0).overflow_hidden().items_center().bg(t.canvas).text_color(t.foreground)
-    .on_size_change((sz, cx) => syncMeasuredWidth(view, 'topWidth', sz?.width, settings()?.zoom, cx))
+    .on_size_change((sz, cx) => {
+      if (syncMeasuredWidth(view, 'topWidth', sz?.width, settings()?.zoom, cx)) {
+        setShared(WINDOW_WIDTH_KEY, view.topWidth);
+        reconcileRightPanelForResize({ windowWidth: view.topWidth }, panelDeps);
+      }
+    })
     .pl(chrome.padLeft).pr(chrome.padRight).gap(compactTop ? 5 : 8)
     .border_b(1).border_color(t.border)
     .child(own(h_flex().id('top-sidebar-btn').tooltip(sidebarHidden ? '사이드바 열기' : '사이드바 숨기기').h(26).px(7).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(sidebarHidden ? t.selected : '#00000000')
       .text_size(12).text_color(sidebarHidden ? t.foreground : t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
-      .on_click(() => run('layout.toggle', { id: 'sidebar' }))
+      .on_click(() => {
+        run('layout.toggle', { id: 'sidebar' });
+        reconcileRightPanelForResize({ windowWidth: view.topWidth, sidebarHidden: !sidebarHidden }, panelDeps);
+      })
       .child(uiIcon('panel', 13, sidebarHidden ? t.foreground : t.muted))))
     .when(Boolean(quickStrip), (el) => el
       .child(quickStrip)
@@ -100,15 +111,12 @@ export const renderTopBar = (ctx) => {
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 }))
       .child(uiIcon('panel', 12, t.muted))
       .when(!tightTop, (e) => e.child(div().text_size(11.5).font_medium().text_color(t.muted).child(currentLayout)))))
-    .child(own(h_flex().id('top-right-sidebar-btn').tooltip(artifactHidden ? '오른쪽 패널 열기 (Diff · Git · Todo · 아티팩트)' : '오른쪽 패널 닫기').relative().h(26).px(compactTop ? 6 : 8).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
-      .bg(!artifactHidden ? t.selected : '#00000000')
-      .text_size(11.5).font_medium().text_color(!artifactHidden ? t.foreground : t.muted)
+    .child(own(h_flex().id('top-right-sidebar-btn').tooltip(panelOpen ? '오른쪽 패널 닫기' : '오른쪽 패널 열기 (Diff · Git · Todo · 아티팩트)').relative().h(26).px(compactTop ? 6 : 8).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+      .bg(panelOpen ? t.selected : '#00000000')
+      .text_size(11.5).font_medium().text_color(panelOpen ? t.foreground : t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
-      .on_click(() => {
-        if (artifactHidden) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
-        run('layout.toggle', { id: 'artifact-pane' });
-      })
-      .child(uiIcon('panel-right', 12, !artifactHidden ? t.foreground : t.muted))
+      .on_click(() => toggleRightPanel(DEFAULT_SIDEBAR_TAB, panelDeps))
+      .child(uiIcon('panel-right', 12, panelOpen ? t.foreground : t.muted))
       .when(!compactTop, (e) => e.child('패널'))
       .when(Boolean(sideDotColor), (e) => e.child(div().absolute().top(3).right(3).size(6).rounded(99).bg(sideDotColor)))))
     .when(chrome.showWindowButtons, (el) => el.child(

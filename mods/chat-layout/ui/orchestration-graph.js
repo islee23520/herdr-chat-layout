@@ -15,7 +15,7 @@ const renderTreeRow = ({ isLast, spineColor, child }) =>
   h_flex().w_full().min_w(0).items_stretch()
     .child(v_flex().w(14).flex_shrink(0).items_center()
       .child(div().w(1.5).h(12).bg(spineColor))
-      .child(div().w(1.5).flex_1().bg(isLast ? 'transparent' : spineColor)))
+      .child(div().w(1.5).flex_1().when(!isLast, (e) => e.bg(spineColor))))
     .child(v_flex().w(7).flex_shrink(0).pt(11)
       .child(div().w_full().h(1.5).bg(spineColor)))
     .child(div().flex_1().min_w(0).pb(isLast ? 0 : 6).child(child));

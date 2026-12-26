@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { run, setShared } from 'herdr';
-import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { closeOverlay, layout, openOverlay, run, setShared, shared } from 'herdr';
+import { openRightPanel } from '../lib/right-drawer.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { collectDoriThreads, doriTurnThreadKey, resolveEffectiveDoriReplyTarget } from '../lib/dori-threads.js';
 import { alpha, semanticTokens } from '../lib/format.js';
@@ -43,8 +43,7 @@ export const renderDoriSourceBar = (ctx) => {
     .when(Boolean(ctx.artifactHidden), (e) => e.child(
       pill('dori-open-sb', '패널', '', false, t, (_ev, cx) => {
         cx.stop_propagation();
-        setShared(SIDEBAR_PANEL_KEY, 'slack');
-        run('layout.show', { id: 'artifact-pane' });
+        openRightPanel('slack', { shared, setShared, run, openOverlay, closeOverlay, layout });
         cx.notify();
       }, 'panel-right')
     ));
