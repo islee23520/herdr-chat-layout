@@ -22,6 +22,8 @@ import { renderMentionMenu } from './mention-menu.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { renderPersonaMentionMenu, renderRoomComposerBar } from './persona-mention-menu.js';
 import { badge, botAvatar, dot, icon, uiIcon, uiSpinner } from './primitives.js';
+import { setComposerQuote } from '../lib/quote-reply.js';
+import { renderQuoteReplyBanner } from './quote-banner.js';
 import { SHORTCUTS_KEY, composerContextName, formatKeystroke } from '../lib/shortcuts.js';
 import { renderComposerMagicStrip } from './rainbow-text.js';
 import { renderSlashMenu } from './slash-menu.js';
@@ -110,6 +112,18 @@ export const renderComposer = (ctx) => {
           })
           .child(uiIcon('copy', 11, t.foreground))
           .child('선택 복사'))
+        .when(Boolean(target?.address), (q) => q.child(
+          h_flex().id('sel-quote-btn').h(26).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+            .bg(t.raised).border(1).border_color(alpha(t.accent, 0.55)).text_size(10.5).font_semibold().text_color(t.accent)
+            .hover((st) => st.bg(alpha(t.accent, 0.2)))
+            .on_click((_e, cx) => {
+              const txt = view.activeSel?.text || '';
+              if (txt && target?.address) setComposerQuote(view, target.address, { sender: activePersona?.displayName || target.name || '선택 인용', text: txt, address: target.address, msgKey: view.activeSel?.msgKey || 'sel' }, cx);
+              view.activeSel = null;
+            })
+            .child(uiIcon('corner-up-right', 11, t.accent))
+            .child('선택 인용')
+        ))
         .child(h_flex().id('sel-clear-btn').h(26).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
           .bg(t.raised).border(1).border_color(t.border).text_size(10.5).text_color(t.muted)
           .hover((st) => st.bg(t.hover).text_color(t.foreground))
@@ -159,6 +173,7 @@ export const renderComposer = (ctx) => {
             .when(!target, (e) => e.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child('현재 채널에 활성 터미널 없음')))
         ))
         .when(Boolean(magicStrip), (e) => e.child(magicStrip))
+        .when(Boolean(renderQuoteReplyBanner({ view, target, t })), (e) => e.child(renderQuoteReplyBanner({ view, target, t })))
         .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
         .child(
           div().id('composer-box').w_full().min_w(0).overflow_hidden()

@@ -12,6 +12,7 @@ import { PERSONAS_KEY } from '../lib/personas.js';
 import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import { renderAlertsSettings, renderTopAlertsBtn } from './alerts-settings.js';
 import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot, uiIcon } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
@@ -21,10 +22,7 @@ import { renderTopQuickStrip } from './topbar-strip.js';
 export const renderTopBar = (ctx) => {
   const { view, t, sidebarHidden, artifactHidden } = ctx;
   const sem = semanticTokens(t);
-  const currentTheme = String(settings()?.theme || 'theme');
-  const currentLayout = String(shared('layout') || 'chat');
-  const apMode = shared(APPEARANCE_KEY);
-  const insp = shared(INSPECTOR_DATA_KEY);
+  const currentTheme = String(settings()?.theme || 'theme'), currentLayout = String(shared('layout') || 'chat'), apMode = shared(APPEARANCE_KEY), insp = shared(INSPECTOR_DATA_KEY);
   const doriHcCounts = insp?.isDori
     ? buildDoriHcSessionsState({ hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals: terminals().filter((tm) => tm.state === 'live'), doriMachine: insp?.machine || null }).counts
     : null;
@@ -33,12 +31,7 @@ export const renderTopBar = (ctx) => {
     : (((insp?.swarm?.counts?.working || 0) > 0 || (doriHcCounts?.workingCount || 0) > 0) ? sem.working : '');
   const stopDrag = (_e, cx) => cx.stop_propagation();
   const own = (el) => el.on_mouse_down('left', stopDrag).on_mouse_down('right', stopDrag);
-  const chrome = computeTopBarChrome({
-    win: appWindow(),
-    trafficLights: layout()?.traffic_lights,
-    zoom: settings()?.zoom,
-    basePad: 12,
-  });
+  const chrome = computeTopBarChrome({ win: appWindow(), trafficLights: layout()?.traffic_lights, zoom: settings()?.zoom, basePad: 12 });
   const winBtn = (id, iconName, cmd, tip, isClose = false) =>
     own(h_flex().id(id).tooltip(tip).w(chrome.isWindows ? 32 : 26).h(26).flex_shrink(0).items_center().justify_center()
       .rounded(chrome.isWindows ? 5 : 99).cursor_pointer()
@@ -104,6 +97,7 @@ export const renderTopBar = (ctx) => {
         .on_click((_e, cx) => { cx.spawn(async () => { await applyDesktopUpdate({ exec, shared, setShared, run, notify, isWin: chrome.isWindows }); cx.notify(); }); })
         .child(upd?.updating ? '업데이트 중…' : `↑ v${upd?.latestVersion}`)
     )))
+    .child(renderTopAlertsBtn({ t, compact: compactTop, tight: tightTop, own }))
     .child(own(h_flex().id('top-theme-btn').tooltip(`테마 변경 (${currentTheme})`).h(26).px(compactTop ? 6 : 8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 480 }))
@@ -206,6 +200,8 @@ export const renderSwitcher = (ctx) => {
   const moveKey = formatKeystroke(shared(SHORTCUTS_KEY)?.map?.['chat-layout.move-to']?.[0] || 'alt-m');
   const body = view.switcherTab === 'keys'
     ? renderKeysSettings({ view, t })
+    : view.switcherTab === 'alerts'
+    ? renderAlertsSettings({ t })
     : view.switcherTab === 'theme'
     ? v_flex().id('sw-theme-scroll').flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(4)
         .child(div().px(4).pt(2).pb(2).text_size(10).font_semibold().text_color(t.muted).child('APPEARANCE'))
@@ -248,6 +244,7 @@ export const renderSwitcher = (ctx) => {
       .child(tabBtn('theme', 'Theme'))
       .child(tabBtn('mode', 'Layout'))
       .child(tabBtn('keys', 'Keys'))
+      .child(tabBtn('alerts', '알림'))
       .child(h_flex().id('sw-close').size(26).rounded(6).items_center().justify_center().cursor_pointer()
         .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => { if (overlayId) closeOverlay(overlayId); })

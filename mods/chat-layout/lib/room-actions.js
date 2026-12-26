@@ -2,6 +2,7 @@ import { TARGET_KEY } from './channels.js';
 import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSessionDraft, updateActiveDraft } from './draft-sync.js';
 import { nowHHMM } from './format.js';
 import { formatPersonaOutboundText } from './personas.js';
+import { consumeComposerQuote, setComposerQuote } from './quote-reply.js';
 import { makeRoomAddress, resolveRoomRecipients, roomSentKey, splicePersonaMention } from './project-room.js';
 import { publishSessionDuty } from './session-duty.js';
 import { parseScreenTranscript } from './transcript.js';
@@ -103,16 +104,17 @@ export const sendRoomMessage = (view, roomTarget, sessions = [], personaMap = ne
   const files = [...(view.attachments || [])];
   if (files.some((a) => a?.pending)) return false;
   const rawVal = typeof view.ta?.value === 'function' ? view.ta.value() : view.draft;
-  const text = String(rawVal || '').trim();
-  if (!text && !files.length) return false;
-
-  const res = resolveRoomRecipients({ text, sessions, personaMap, replyTargetAddr: view.roomReplyTarget?.address || '', defaultTargetAddr: view.roomDefaultTargetAddr || '' });
+  const rawText = String(rawVal || '').trim();
+  if (!rawText && !files.length) return false;
+  const res = resolveRoomRecipients({ text: rawText, sessions, personaMap, replyTargetAddr: view.roomReplyTarget?.address || '', defaultTargetAddr: view.roomDefaultTargetAddr || '' });
   if (res.mode === 'none' || res.targets.length === 0) {
     deps.notify?.({ title: '수신자 선택 필요', body: '상단에서 에이전트 탭을 선택하거나 메시지에 @이름 / @all을 입력하세요.', level: 'warning' });
     view.roomNeedRecipientHint = true;
     cx?.notify?.();
     return false;
   }
+  const { quote: activeQuote, text: quotedPayload } = consumeComposerQuote(view, roomTarget.address, res.cleanText || rawText);
+  const text = activeQuote ? quotedPayload : rawText;
 
   setComposerValue(view, '');
   Object.assign(view, { draft: '', attachments: [], roomNeedRecipientHint: false, slashManualOpen: false, slashDismissedAt: null, mentionManualOpen: false, personaMentionManualOpen: false, personaMentionDismissedAt: null, fileManualOpen: false, fileDismissedAt: null });
@@ -123,7 +125,7 @@ export const sendRoomMessage = (view, roomTarget, sessions = [], personaMap = ne
   view.forceRefreshUntil = Date.now() + 8000;
   const sentMap = ensureMap(view, 'roomSentBySpace');
   if (!Number.isInteger(view.nextMsgId)) view.nextMsgId = 1;
-  const payloadText = res.cleanText || text;
+  const payloadText = activeQuote ? quotedPayload : (res.cleanText || rawText);
   const entry = {
     id: view.nextMsgId++, spaceId: roomTarget.spaceId, text, cleanText: payloadText,
     recipients: res.targets.map((s) => s.address),
@@ -156,9 +158,10 @@ export const sendRoomMessage = (view, roomTarget, sessions = [], personaMap = ne
       else {
         entry.deliveryStatus = 'error';
         entry.error = errMsg || '전송 실패';
-        setComposerValue(view, text);
-        Object.assign(view, { draft: text, attachments: files });
-        (deps.saveSessionDraft || saveSessionDraft)(ensureMap(view, 'draftsByAddr'), roomTarget.address, text);
+        if (activeQuote) setComposerQuote(view, roomTarget.address, activeQuote);
+        setComposerValue(view, rawText);
+        Object.assign(view, { draft: rawText, attachments: files });
+        (deps.saveSessionDraft || saveSessionDraft)(ensureMap(view, 'draftsByAddr'), roomTarget.address, rawText);
         (deps.saveSessionAttachments || saveSessionAttachments)(ensureMap(view, 'attachmentsByAddr'), roomTarget.address, files);
         (deps.publishDraftMap || publishDraftMap)(view.draftsByAddr, deps.setShared);
         deps.notify?.({ title: '메시지 전송 실패', body: entry.error, level: 'error' });

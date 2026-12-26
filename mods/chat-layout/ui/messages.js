@@ -24,6 +24,7 @@ import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStri
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
 import { badge, botAvatar, icon, uiIcon } from './primitives.js';
 import { buildProjectRoomChildren } from './project-room-feed.js';
+import { quoteBtn } from './quote-banner.js';
 import { renderMessageMagicStrip, renderRainbowInlineBody } from './rainbow-text.js';
 import { renderSubordinateReportCard } from './subagent-feed-cards.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
@@ -171,6 +172,7 @@ export const buildFeedChildren = (ctx) => {
             .when(Boolean(turn.model), (e) => e.child(div().text_size(10).text_color(t.dim).child(`· ${turn.model}`)))
             .when(Boolean(turnTime), (e) => e.child(div().text_size(10).text_color(t.dim).child(turnTime)))
             .when(turn.role === 'output', (e) => e.child(div().text_size(9.5).text_color(sem.working).child('● live')))
+            .when(Boolean(text), (e) => e.child(quoteBtn(msgKey, { sender: senderLabel, role: roleLabel, text }, view, addr, t)))
             .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t))))
           .when(isReport, (e) => e.child(renderEmbedFrame({
             id: `dm-emb-${idx}`, accentColor: accent, badgeLabel: cls.badgeLabel, title: cls.title,

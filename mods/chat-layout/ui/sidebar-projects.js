@@ -21,6 +21,7 @@ import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
 import { personaAvatar } from './persona-avatar.js';
 import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
+import { renderPaneExpandToggle, renderStackedAvatars, renderWorkspacePaneSubRows, summarizeMultiPaneMeta } from './sidebar-pane-rows.js';
 import { pinBtn } from './sidebar-pins.js';
 
 export const SEARCH_PLACEHOLDER = '워크스페이스 · 세션 검색…';
@@ -126,7 +127,10 @@ export const buildProjectRows = ({
   }
   for (const { project, item } of flatItems) {
     const sessions = item.sessions;
-    const mainCount = sessions.filter((s) => !s?.isSubAgent).length;
+    const mainSessions = sessions.filter((s) => s?.address && !s.isSubAgent);
+    const mainCount = mainSessions.length;
+    const multiPane = mainCount >= 2;
+    const panesExpanded = multiPane && !isCollapsed(col, `sp-panes:${item.key}`, !active);
     const roomAddr = item.space?.id ? makeRoomAddress(item.space.id, item.kind === 'workspace' ? item.folder : '') : '';
     const active = Boolean(!doriSelected && activeTarget && (sessions.some((s) => s.address === activeTarget.address)
       || (activeTarget.isRoom && roomAddr && activeTarget.address === roomAddr)));
@@ -137,15 +141,20 @@ export const buildProjectRows = ({
     const machineTag = item.machine ? (project.machineLabel || item.machine) : 'local';
     const showMachine = Boolean(machineTag && ((view?.sidebarWidth || 232) >= 160 || dupName));
     const sid = item.space?.id || '';
-    const leadSess = item.primaryItem || sessions.find((s) => s && !s.isSubAgent) || sessions[0] || { address: item.key, spaceName: name };
-    const leadPersona = resolveSessionPersona(leadSess, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY));
+    const personaStore = shared(PERSONAS_KEY);
+    const dutyMap = shared(SESSION_DUTIES_KEY);
+    const leadSess = item.primaryItem || mainSessions[0] || sessions[0] || { address: item.key, spaceName: name };
+    const leadPersona = resolveSessionPersona(leadSess, personaStore, null, null, dutyMap);
     const leadTm = resolveTeammateForSession(leadPersona);
-    const subMeta = [leadTm?.name, leadPersona?.role && leadPersona.role !== leadTm?.name ? leadPersona.role : leadTm?.role].filter(Boolean).join(' · ');
+    const subMeta = multiPane
+      ? summarizeMultiPaneMeta(mainSessions, personaStore, dutyMap)
+      : [leadTm?.name, leadPersona?.role && leadPersona.role !== leadTm?.name ? leadPersona.role : leadTm?.role].filter(Boolean).join(' · ');
+    const cutout = active ? t.selected : t.chrome;
     const dir = sid && spDrag ? dragDirection(spIds, spDrag.fromId, sid) : null;
     const isDragged = Boolean(sid && spDrag && spDrag.fromId === sid && spDrag.overId && spDrag.overId !== sid);
     const showLine = Boolean(sid && spDrag && spDrag.overId === sid && spDrag.fromId !== sid && dir);
     rows.push(
-      h_flex().id(`pj-item-${item.key}`).relative().h(44).mx(6).mb(2).px(7).gap(7).items_center().min_w(0).overflow_hidden().rounded(8).cursor_pointer()
+      h_flex().id(`pj-item-${item.key}`).relative().h(44).mx(6).mb(panesExpanded ? 1 : 2).px(7).gap(7).items_center().min_w(0).overflow_hidden().rounded(8).cursor_pointer()
         .bg(active ? t.selected : '#00000000')
         .border(1).border_color(active ? alpha(t.accent, 0.55) : '#00000000')
         .when(isDragged, (e) => e.opacity(0.5))
@@ -174,11 +183,16 @@ export const buildProjectRows = ({
           }
           openItem(view, item, cx);
         })
-        .child(personaAvatar(leadPersona, item.status, t, { size: 26, showTool: false, bgCutout: active ? t.selected : t.chrome }))
+        .child(multiPane
+          ? renderStackedAvatars(mainSessions, t, cutout)
+          : personaAvatar(leadPersona, item.status, t, { size: 26, showTool: false, bgCutout: cutout }))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().w_full().min_w(0).gap(4).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(active ? t.foreground : t.muted).child(name))
-            .when(!narrow && mainCount > 1, (e) => e.child(badge(String(mainCount), t, false)))
+            .when(multiPane, (e) => e.child(renderPaneExpandToggle({
+              id: `pj-exp-${item.key}`, count: mainCount, expanded: panesExpanded, active, t,
+              onToggle: (cx) => { toggleCollapsed(col, `sp-panes:${item.key}`, !active); cx.notify(); },
+            })))
             .when(showMachine, (e) => e.child(badge(machineTag, t, Boolean(item.machine)).max_w(58).truncate())))
           .child(h_flex().w_full().min_w(0).gap(4).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.dim).child(subMeta || (item.isWorktree ? 'worktree' : 'session')))
@@ -186,6 +200,9 @@ export const buildProjectRows = ({
         .when(Boolean(pin && (!narrow || isPinned(pins, pin.key))), (e) => e.child(pinBtn(`pin-pj-${item.key}`, pin, isPinned(pins, pin.key), t)))
         .when(!narrow, (e) => e.child(archiveBtn(`arch-pj-${item.key}`, item.archiveEntry, t, archivedSet.has(item.key))))
     );
+    if (panesExpanded) {
+      rows.push(...renderWorkspacePaneSubRows({ view, item, mainSessions, activeTarget, doriSelected, t, narrow }));
+    }
   }
   return rows;
 };

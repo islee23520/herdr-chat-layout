@@ -12,6 +12,7 @@ import { openConfigPanel } from './feed-sync.js';
 import { baseName, fmtQuotedPath, nowHHMM, parsePutPath } from './format.js';
 import { IMG_EXT_RE } from './media.js';
 import { PERSONAS_KEY, formatPersonaOutboundText, resolveSessionPersona } from './personas.js';
+import { consumeComposerQuote, setComposerQuote } from './quote-reply.js';
 import { sendRoomMessage } from './room-actions.js';
 import { handleVoiceSlashCommand } from './voice-call-actions.js';
 import { detectProvider } from '../providers/index.js';
@@ -127,13 +128,14 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
     });
     return;
   }
-  const text = view.ta.value().trim();
+  const rawText = view.ta.value().trim();
   const files = [...view.attachments];
-  if (!text && !files.length) return;
+  if (!rawText && !files.length) return;
   if (!target) {
     notify({ title: '전송할 대상 없음', body: '현재 채널에 열려 있는 에이전트가 없습니다.', level: 'warning' });
     return;
   }
+  const { quote: activeQuote, text } = consumeComposerQuote(view, target.address, rawText);
   const directHc = target.isDori && view.doriHcTarget?.address ? view.doriHcTarget : null;
   const doriFeed = target.isDori ? view.transcripts.get(target.address) : null;
   const doriRoom = target.isDori ? (doriFeed?.agentRoom || shared(DORI_FEED_KEY)?.agentRoom || null) : null;
@@ -208,14 +210,15 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
         } else notify({ title: isDirectAgent ? '에이전트 발신 실패' : `${target.name || 'Dori'} 전송 실패`, body: entry.error, level: 'error' });
       }
       if (res.restore) {
+        if (activeQuote) setComposerQuote(view, target.address, activeQuote);
         if (shared(TARGET_KEY) === target.address && !String(view.draft || '').trim()) {
           view.syncingDraft = true;
-          try { view.ta?.set_value(text); } finally { view.syncingDraft = false; }
-          view.draft = text; view.attachments = files;
+          try { view.ta?.set_value(rawText); } finally { view.syncingDraft = false; }
+          view.draft = rawText; view.attachments = files;
         }
         if (!(view.draftsByAddr instanceof Map)) view.draftsByAddr = new Map();
         if (!(view.attachmentsByAddr instanceof Map)) view.attachmentsByAddr = new Map();
-        if (!String(view.draftsByAddr.get(target.address) || '').trim()) saveSessionDraft(view.draftsByAddr, target.address, text);
+        if (!String(view.draftsByAddr.get(target.address) || '').trim()) saveSessionDraft(view.draftsByAddr, target.address, rawText);
         saveSessionAttachments(view.attachmentsByAddr, target.address, files);
         publishDraftMap(view.draftsByAddr, setShared);
       }

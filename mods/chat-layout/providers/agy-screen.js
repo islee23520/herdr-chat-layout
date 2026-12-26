@@ -1,9 +1,33 @@
+import { sanitizeStatusText } from '../lib/statusline-prefs.js';
 import { parseAgyVoiceState } from '../lib/voice-call.js';
+
+const CYCLE_MODE_RE = /\b(accept-edits|plan-mode|auto-approve|default|bypass-permissions)\b/i;
+
+const parseAgyModeAndModel = (rawLine) => {
+  const cleaned = sanitizeStatusText(rawLine)
+    .replace(/^(?:Press\s+[^·]+?|(?:\?\s*)?for\s+shortcuts|esc\s+to\s+interrupt)\s*/i, '')
+    .trim();
+  if (!cleaned) return { cycleMode: '', model: '' };
+  let cycleMode = '';
+  const cm = cleaned.match(CYCLE_MODE_RE);
+  if (cm) cycleMode = cm[1].toLowerCase();
+  const rest = cleaned
+    .replace(CYCLE_MODE_RE, '')
+    .replace(/^\s*[·•|/-]+\s*/, '')
+    .replace(/\s*[·•|/-]+\s*$/, '')
+    .trim();
+  const tierM = rest.match(/^(.+?)\s*[·•]\s*(xhigh|high|medium|low)\s*$/i);
+  const model = tierM
+    ? `${tierM[1].trim()} (${tierM[2].toLowerCase() === 'xhigh' ? 'XHigh' : tierM[2][0].toUpperCase() + tierM[2].slice(1).toLowerCase()})`
+    : rest;
+  return { cycleMode, model };
+};
 
 export const parseAgyScreenFooter = (rawText) => {
   const result = {
     ctxPct: null,
     modeLine: '',
+    cycleMode: '',
     agentState: '',
     voiceState: parseAgyVoiceState(rawText),
     quotas: [],
@@ -45,8 +69,10 @@ export const parseAgyScreenFooter = (rawText) => {
       continue;
     }
 
-    if (/accept-edits|Orchestrator|Gemini\s+\w+|plan-mode/i.test(line) && !line.includes('│') && line.length < 110) {
-      result.modeLine = line.replace(/^Press\s+.*?\s{2,}/, '').trim();
+    if (/accept-edits|Orchestrator|Gemini\s+\w+|plan-mode/i.test(line) && !line.includes('│') && line.length < 130) {
+      const parsed = parseAgyModeAndModel(line);
+      if (parsed.cycleMode) result.cycleMode = parsed.cycleMode;
+      if (parsed.model) result.modeLine = parsed.model;
     }
 
     if (/^[●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(READY|WORKING|BLOCKED)\b/i.test(line)) {

@@ -9,6 +9,7 @@ import { ROOM_WINDOW_INIT, ROOM_WINDOW_STEP, buildProjectRoomFeed } from '../lib
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { openRightPanel } from '../lib/right-drawer.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderWorkBlock } from './message-parts.js';
+import { quoteBtn } from './quote-banner.js';
 import { badge, dot, uiIcon } from './primitives.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
@@ -40,14 +41,12 @@ export const getRoomFeedMemo = (ctx) => {
   return val;
 };
 
-const ROOM_EMBED_MAX_CHARS = 460;
-const ROOM_EMBED_MAX_LINES = 8;
+const ROOM_EMBED_MAX_CHARS = 460, ROOM_EMBED_MAX_LINES = 8;
 
 const prepareRoomDisplay = (text, isEmbed, expanded) => {
   const raw = String(text || '');
   if (!isEmbed) return prepareMessageDisplay(raw, expanded);
-  const lines = raw.split('\n');
-  const needsFold = raw.length > ROOM_EMBED_MAX_CHARS || lines.length > ROOM_EMBED_MAX_LINES;
+  const lines = raw.split('\n'), needsFold = raw.length > ROOM_EMBED_MAX_CHARS || lines.length > ROOM_EMBED_MAX_LINES;
   if (!needsFold || expanded) return { text: raw, truncated: false, shownChars: raw.length, totalChars: raw.length, canCollapse: needsFold && expanded };
   let cut = lines.slice(0, ROOM_EMBED_MAX_LINES).join('\n');
   if (cut.length > ROOM_EMBED_MAX_CHARS) cut = cut.slice(0, ROOM_EMBED_MAX_CHARS).trimEnd();
@@ -249,6 +248,7 @@ export const buildProjectRoomChildren = (ctx) => {
             .when(Boolean(item.model), (e) => e.child(badge(item.model, t, false)))
             .when(Boolean(timeStr), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(timeStr)))
             .child(tinyAct(`room-rep-${idx}`, '답장', 'corner-up-right', t.accent, t, replyTo))
+            .when(Boolean(item.text), (e) => e.child(quoteBtn(msgKey, { sender: persona.displayName, role: persona.role, text: item.text }, view, roomAddr, t)))
             .when(Boolean(item.text), (e) => e.child(copyBtn(msgKey, item.text, view, t))))
           .when(isEmbed, (e) => e.child(renderEmbedFrame({
             id: `room-embed-${idx}`, accentColor: embedColor, badgeLabel: item.badgeLabel, title: item.title,

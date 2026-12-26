@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { estimateChipWidth, fitStatusChips } from '../mods/chat-layout/lib/statusline-prefs.js';
+import {
+  compactModelLabel, estimateChipWidth, fitStatusChips, formatQuotaLabel, sanitizeStatusText,
+} from '../mods/chat-layout/lib/statusline-prefs.js';
+import { parseAgyScreenFooter } from '../mods/chat-layout/providers/agy-screen.js';
 
 const sampleChips = () => [
   { id: 'model', priority: 1, width: 112 },
@@ -101,4 +104,18 @@ test('fitStatusChips handles empty, zero/negative width, null width, and text wi
   assert.equal(fitStatusChips(two, -50).visible.length, 0);
   assert.equal(fitStatusChips(two, null).visible.length, 2);
   assert.ok(estimateChipWidth('작업중') > estimateChipWidth('abc'));
+});
+
+test('sanitizeStatusText and parseAgyScreenFooter strip shimmer blocks and split cycleMode/model', () => {
+  assert.equal(sanitizeStatusText('███████   Gemini Neon (High)'), 'Gemini Neon (High)');
+  assert.equal(formatQuotaLabel('codex 7d'), 'Codex 7d');
+  assert.equal(compactModelLabel('Gemini Neon (High)'), 'Neon (High)');
+
+  const footer1 = parseAgyScreenFooter('███████   Gemini Neon (High)\nctx 39%');
+  assert.equal(footer1.modeLine, 'Gemini Neon (High)');
+  assert.equal(footer1.ctxPct, 39);
+
+  const footer2 = parseAgyScreenFooter('? for shortcuts          accept-edits · Gemini Neon · high');
+  assert.equal(footer2.cycleMode, 'accept-edits');
+  assert.equal(footer2.modeLine, 'Gemini Neon (High)');
 });

@@ -8,9 +8,10 @@ import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
 import { openRightPanel } from '../lib/right-drawer.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import {
-  estimateChipWidth, filterStatuslineQuotas, fitStatusChips, resolveComplementaryStatuslinePrefs,
+  compactModelLabel, estimateChipWidth, filterStatuslineQuotas, fitStatusChips,
+  formatQuotaLabel, resolveComplementaryStatuslinePrefs, sanitizeStatusText,
 } from '../lib/statusline-prefs.js';
-import { uiIcon } from './primitives.js';
+import { dot, uiIcon } from './primitives.js';
 
 const openRightTab = (target, st, tab, cx) => {
   publishSessionArtifacts(target, st, { loading: false, guardCurrent: true });
@@ -65,47 +66,62 @@ export const renderStatusInspector = (ctx) => {
   const prefs = resolveComplementaryStatuslinePrefs(st.statuslinePrefs, { isTerminalBar, model: st.model, overrideDedupe: view.statusDedupeOverride ?? null });
   const visibleQuotas = filterStatuslineQuotas(st.quotas || [], prefs);
   const interactive = Boolean(target.address && !target.isDori);
+  const cleanModel = sanitizeStatusText(st.model);
+  const cleanMode = sanitizeStatusText(st.cycleMode);
   const items = [];
 
-  if (st.model) {
+  if (cleanModel) {
+    const shortModel = compactModelLabel(cleanModel);
     items.push({
-      id: 'model', priority: 1, width: estimateChipWidth(st.model, 16),
-      render: () => statusChip(t, {
+      id: 'model', label: cleanModel, priority: 1,
+      width: estimateChipWidth(cleanModel, 22),
+      compactWidth: shortModel !== cleanModel ? estimateChipWidth(shortModel, 22) : undefined,
+      render: (compact) => statusChip(t, {
         id: 'insp-model-btn', clickable: interactive,
         onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'config', cx); },
-      }).child(div().text_size(10).font_medium().text_color(t.foreground).child(st.model)),
+      })
+        .child(dot(target?.status || 'idle', t))
+        .child(div().text_size(10).font_semibold().text_color(t.foreground).child(compact ? shortModel : cleanModel)),
     });
   }
-  if (st.cycleMode) {
+  if (cleanMode) {
     items.push({
-      id: 'mode', priority: 1, width: estimateChipWidth(st.cycleMode, 16),
+      id: 'mode', label: cleanMode, priority: 1, width: estimateChipWidth(cleanMode, 14),
       render: () => statusChip(t, {
-        id: 'insp-mode-btn', clickable: interactive,
+        id: 'insp-mode-btn', bg: alpha(t.raised, 0.85), clickable: interactive,
         onClick: (_e, cx) => {
           cx.stop_propagation();
           sendLiveKey(target, ['shift-tab'], view, cx, { hc, notify });
           cx.timer.after(650, (nextCx) => view.refreshNative(nextCx, target, false, true));
         },
-      }).child(div().text_size(9.5).font_medium().text_color(t.muted).child(st.cycleMode)),
+      }).child(div().text_size(9.5).font_medium().text_color(t.muted).child(cleanMode)),
     });
   }
   if (prefs.show_ctx && st.ctxPct != null) {
-    const cc = ctxColor(st.ctxPct, t);
+    const pct = Math.max(0, Math.min(100, Math.round(Number(st.ctxPct) || 0)));
+    const cc = ctxColor(pct, t);
+    const fillW = Math.max(2, Math.round((pct / 100) * 20));
     items.push({
-      id: 'ctx', priority: 1, width: estimateChipWidth(`Ctx ${st.ctxPct}%`, 18),
-      render: () => statusChip(t, { bg: alpha(cc, 0.16) })
+      id: 'ctx', label: `Ctx ${pct}%`, priority: 1, width: estimateChipWidth(`Ctx ${pct}%`, 36),
+      compactWidth: estimateChipWidth(`Ctx ${pct}%`, 14),
+      render: (compact) => statusChip(t, { bg: alpha(cc, 0.16) })
         .child(div().text_size(9.5).text_color(t.muted).child('Ctx'))
-        .child(div().text_size(9.5).font_semibold().text_color(cc).child(`${st.ctxPct}%`)),
+        .child(div().text_size(9.5).font_semibold().text_color(cc).child(`${pct}%`))
+        .when(!compact, (e) => e.child(
+          div().w(20).h(4).rounded(2).bg(alpha(t.border, 0.7)).overflow_hidden().flex_shrink(0)
+            .child(div().w(fillW).h(4).rounded(2).bg(cc))
+        )),
     });
   }
   for (const q of visibleQuotas.slice(0, 4)) {
-    const baseTxt = `${q.label} ${q.pct}%`;
-    const compactWidth = estimateChipWidth(baseTxt, 18);
-    const fullWidth = q.reset ? estimateChipWidth(`${baseTxt} ${q.reset}`, 22) : compactWidth;
+    const qLabel = formatQuotaLabel(q.label);
+    const baseTxt = `${qLabel} ${q.pct}%`;
+    const compactWidth = estimateChipWidth(baseTxt, 12);
+    const fullWidth = q.reset ? estimateChipWidth(`${baseTxt} ${q.reset}`, 16) : compactWidth;
     items.push({
-      id: `quota:${q.label}`, priority: 2, width: fullWidth, compactWidth,
+      id: `quota:${qLabel}`, label: q.reset ? `${baseTxt} ${q.reset}` : baseTxt, priority: 2, width: fullWidth, compactWidth,
       render: (compact) => statusChip(t)
-        .child(div().text_size(9.5).text_color(t.muted).child(q.label))
+        .child(div().text_size(9.5).text_color(t.muted).child(qLabel))
         .child(div().text_size(9.5).font_semibold().text_color(quotaColor(q.pct, t)).child(`${q.pct}%`))
         .when(Boolean(q.reset && !compact), (e) => e.child(div().text_size(9).text_color(sem.subtleText).child(q.reset))),
     });
@@ -164,20 +180,25 @@ export const renderStatusInspector = (ctx) => {
   }
   if (prefs.show_mem && st.mem) {
     const txt = `mem:${st.mem.name} ${st.mem.age}${st.mem.kibitz ? ` k:${st.mem.kibitz}` : ''}`;
+    const shortTxt = `mem:${st.mem.age}`;
     items.push({
-      id: 'mem', priority: 4, width: estimateChipWidth(txt, 16),
-      render: () => statusChip(t)
-        .child(div().text_size(9.5).font_medium().text_color(t.muted).child(txt)),
+      id: 'mem', label: txt, priority: 4,
+      width: estimateChipWidth(txt, 12),
+      compactWidth: estimateChipWidth(shortTxt, 12),
+      render: (compact) => statusChip(t)
+        .child(div().text_size(9.5).font_medium().text_color(t.dim).child(compact ? shortTxt : txt)),
     });
   }
   const hasTodo = Boolean(st.activeTodoPreview);
-  const previewText = hasTodo ? st.activeTodoPreview : (st.swarm?.goal?.title || '');
+  const previewText = sanitizeStatusText(hasTodo ? st.activeTodoPreview : (st.swarm?.goal?.title || ''));
   if (previewText) {
     items.push({
-      id: 'preview', priority: 4, width: Math.min(180, Math.max(96, estimateChipWidth(previewText, 24))),
-      render: () => h_flex().flex_1().min_w(60).overflow_hidden().items_center().gap(4).pl(4)
+      id: 'preview', label: previewText, priority: 4,
+      width: Math.min(150, Math.max(76, estimateChipWidth(previewText, 18))),
+      compactWidth: 76,
+      render: () => h_flex().flex_1().min_w(54).overflow_hidden().items_center().gap(4).pl(4)
         .child(uiIcon(hasTodo ? 'list-checks' : 'sparkles', 10, hasTodo ? sem.working : t.accent))
-        .child(div().min_w(0).truncate().text_size(10).text_color(t.muted).child(previewText)),
+        .child(div().min_w(0).truncate().text_size(9.5).text_color(t.muted).child(previewText)),
     });
   }
   const hasNativeOverlap = isTerminalBar && prefs.nativeUsageIndicators.length > 0;
@@ -185,7 +206,7 @@ export const renderStatusInspector = (ctx) => {
     const dedupeOn = view.statusDedupeOverride == null ? prefs.dedupe_native : Boolean(view.statusDedupeOverride);
     const lbl = dedupeOn ? '보완' : '전체';
     items.push({
-      id: 'dedupe-toggle', priority: 2, width: estimateChipWidth(lbl, 22),
+      id: 'dedupe-toggle', label: lbl, priority: 2, width: estimateChipWidth(lbl, 16),
       render: () => statusChip(t, {
         id: 'insp-dedupe-toggle', bg: dedupeOn ? alpha(t.accent, 0.16) : t.raised, clickable: true,
         onClick: (_e, cx) => { cx.stop_propagation(); view.statusDedupeOverride = !dedupeOn; cx.notify(); },
@@ -196,17 +217,21 @@ export const renderStatusInspector = (ctx) => {
     return isTerminalBar ? div().size_full().bg(t.chrome).border_t(1).border_color(t.border).on_size_change(onResize) : null;
   }
   const measuredW = view?.statusBarWidth || view?.feedWidth || 540;
-  const { visible, overflowCount } = fitStatusChips(items, Math.max(80, measuredW - 28));
+  const { visible, overflowCount } = fitStatusChips(items, Math.max(80, measuredW - 24));
+  const visIds = new Set(visible.map((v) => v.id));
+  const hiddenTip = overflowCount > 0
+    ? `추가 항목: ${items.filter((it) => !visIds.has(it.id)).map((it) => it.label || it.id).join(' · ')} (클릭해 개요 열기)`
+    : '';
 
-  return v_flex().w_full().min_w(0).when(isTerminalBar, (e) => e.h_full()).when(!isTerminalBar, (e) => e.h(32))
+  return v_flex().w_full().min_w(0).when(isTerminalBar, (e) => e.h_full()).when(!isTerminalBar, (e) => e.h(30))
     .justify_center().overflow_hidden().flex_shrink(0).border_t(1).border_color(t.border).bg(t.chrome)
     .on_size_change(onResize)
-    .child(h_flex().w_full().min_w(0).px(12).gap(5).items_center().overflow_hidden()
+    .child(h_flex().w_full().min_w(0).px(10).gap(5).items_center().overflow_hidden()
       .children(visible.map((it) => it.render(Boolean(it.compact))))
       .when(overflowCount > 0, (e) => e.child(
         statusChip(t, {
-          id: 'insp-overflow-pill', clickable: true,
+          id: 'insp-overflow-pill', bg: t.raised, clickable: true,
           onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'overview', cx); },
-        }).child(div().text_size(9.5).font_semibold().text_color(t.muted).child(`+${overflowCount}`))
+        }).tooltip(hiddenTip).child(div().text_size(9.5).font_semibold().text_color(t.muted).child(`+${overflowCount}`))
       )));
 };

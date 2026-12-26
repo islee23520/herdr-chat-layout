@@ -70,20 +70,12 @@ export const toggleVerboseMode = (cx) => {
   return next;
 };
 
-export const toggleNotificationsMode = (cx) => {
-  const next = !isNotificationsOn();
-  setShared(NOTIFICATIONS_KEY, next);
-  cx?.notify?.();
-  savePrefsPatch({ notificationsEnabled: next }, cx);
-  return next;
-};
-
-const syncSoundsToFleet = async (targetOn) => {
+const syncPrefsFlagToFleet = async (key, targetOn) => {
   const list = (typeof machines === 'function' ? machines() : []) || [];
   const valPy = targetOn ? 'True' : 'False';
   const valPs = targetOn ? '$true' : '$false';
-  const pyCode = `import json,pathlib;p=pathlib.Path.home()/".config/herdr-app/settings.json";p.is_file() and (lambda d:p.write_text(json.dumps({**d,"sounds":{**(d.get("sounds") if isinstance(d.get("sounds"),dict) else {}),"enabled":${valPy}}},indent=2)+"\\n"))(json.loads(p.read_text()))`;
-  const psCode = `$p="$env:USERPROFILE\\.config\\herdr-app\\settings.json";if(Test-Path $p){$j=Get-Content $p -Raw|ConvertFrom-Json;if(-not $j.sounds){$j|Add-Member -NotePropertyName sounds -NotePropertyValue ([pscustomobject]@{enabled=${valPs}})}else{$j.sounds.enabled=${valPs}};$j|ConvertTo-Json -Depth 10|Set-Content -Path $p -Encoding UTF8}`;
+  const pyCode = `import json,pathlib;p=pathlib.Path.home()/".config/herdr-app/data/chat-layout/prefs.json";p.parent.mkdir(parents=True,exist_ok=True);d=json.loads(p.read_text()) if p.is_file() else {};d["${key}"]=${valPy};p.write_text(json.dumps(d,indent=2)+"\\n")`;
+  const psCode = `$p="$env:USERPROFILE\\.config\\herdr-app\\data\\chat-layout\\prefs.json";$dir=Split-Path $p;if(-not (Test-Path $dir)){New-Item -ItemType Directory -Force -Path $dir|Out-Null};$j=if(Test-Path $p){Get-Content $p -Raw|ConvertFrom-Json}else{[pscustomobject]@{}};if($j.PSObject.Properties["${key}"]){$j.${key}=${valPs}}else{$j|Add-Member -NotePropertyName ${key} -NotePropertyValue ${valPs}};[System.IO.File]::WriteAllText($p,($j|ConvertTo-Json -Depth 10)+"\`n",(New-Object System.Text.UTF8Encoding $false))`;
   for (const m of list) {
     if (!m?.name || m.local || m.state !== 'connected') continue;
     const isWin = String(m.os || m.platform || '').toLowerCase().includes('win');
@@ -94,21 +86,48 @@ const syncSoundsToFleet = async (targetOn) => {
   }
 };
 
-export const toggleSoundsCAS = (cx) => {
+export const setNotificationsMode = (targetOn, cx) => {
+  const next = Boolean(targetOn);
+  setShared(NOTIFICATIONS_KEY, next);
+  cx?.notify?.();
+  savePrefsPatch({ notificationsEnabled: next }, cx);
+  syncPrefsFlagToFleet('notificationsEnabled', next).catch(() => {});
+  return next;
+};
+
+export const toggleNotificationsMode = (cx) => setNotificationsMode(!isNotificationsOn(), cx);
+
+const syncSoundsToFleet = async (targetOn) => {
+  const list = (typeof machines === 'function' ? machines() : []) || [];
+  const valPy = targetOn ? 'True' : 'False';
+  const valPs = targetOn ? '$true' : '$false';
+  const pyCode = `import json,pathlib;p=pathlib.Path.home()/".config/herdr-app/settings.json";p.is_file() and (lambda d:p.write_text(json.dumps({**d,"sounds":{**(d.get("sounds") if isinstance(d.get("sounds"),dict) else {}),"enabled":${valPy}}},indent=2)+"\\n"))(json.loads(p.read_text()))`;
+  const psCode = `$p="$env:USERPROFILE\\.config\\herdr-app\\settings.json";if(Test-Path $p){$j=Get-Content $p -Raw|ConvertFrom-Json;if(-not $j.sounds){$j|Add-Member -NotePropertyName sounds -NotePropertyValue ([pscustomobject]@{enabled=${valPs}})}else{$j.sounds.enabled=${valPs}};[System.IO.File]::WriteAllText($p,($j|ConvertTo-Json -Depth 10)+"\`n",(New-Object System.Text.UTF8Encoding $false))}`;
+  for (const m of list) {
+    if (!m?.name || m.local || m.state !== 'connected') continue;
+    const isWin = String(m.os || m.platform || '').toLowerCase().includes('win');
+    const argv = isWin
+      ? ['exec', '--on', m.name, '--', 'powershell', '-NoProfile', '-Command', psCode]
+      : ['exec', '--on', m.name, '--', 'python3', '-B', '-c', pyCode];
+    try { await exec('hc', argv); } catch {}
+  }
+};
+
+export const setSoundsCAS = (targetOn, cx) => {
   if (checking()) return;
-  const targetOn = !isSoundsOn();
-  setShared(SOUNDS_KEY, targetOn);
+  const nextVal = Boolean(targetOn);
+  setShared(SOUNDS_KEY, nextVal);
   cx?.notify?.();
   cx?.spawn?.(async (nextCx) => {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const snap = await readSettingsState().catch(() => null);
       if (!snap || snap.broken) return;
       const next = JSON.parse(JSON.stringify(snap.person));
-      next.sounds = { ...(next.sounds && typeof next.sounds === 'object' ? next.sounds : {}), enabled: targetOn };
+      next.sounds = { ...(next.sounds && typeof next.sounds === 'object' ? next.sounds : {}), enabled: nextVal };
       try {
         await writeTextFile(settingsFilePath(), JSON.stringify(next, null, 2) + '\n', snap.raw);
-        setShared(SOUNDS_KEY, targetOn);
-        syncSoundsToFleet(targetOn).catch(() => {});
+        setShared(SOUNDS_KEY, nextVal);
+        syncSoundsToFleet(nextVal).catch(() => {});
         nextCx?.notify?.();
         return;
       } catch {
@@ -116,6 +135,13 @@ export const toggleSoundsCAS = (cx) => {
       }
     }
   });
+};
+
+export const toggleSoundsCAS = (cx) => setSoundsCAS(!isSoundsOn(), cx);
+
+export const setAllAlertsCAS = (targetOn, cx) => {
+  setNotificationsMode(targetOn, cx);
+  setSoundsCAS(targetOn, cx);
 };
 
 export const settingsFilePath = () => `${appHome().replace(/\/+$/, '')}/settings.json`;

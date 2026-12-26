@@ -84,12 +84,33 @@ export const filterStatuslineQuotas = (quotas = [], rawPrefs = null) => {
   return out;
 };
 
-export const estimateChipWidth = (text, extraW = 16) => {
+const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+const STATUS_GLYPH_NOISE_RE = /[\u2500-\u259F\u2800-\u28FF\uFFFD]+/g;
+
+export const sanitizeStatusText = (raw) => String(raw || '')
+  .replace(ANSI_RE, '')
+  .replace(STATUS_GLYPH_NOISE_RE, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+export const formatQuotaLabel = (label) => {
+  const s = sanitizeStatusText(label);
+  if (/^codex\b/i.test(s)) return s.replace(/^codex/i, 'Codex');
+  if (/^claude\b/i.test(s)) return s.replace(/^claude/i, 'Claude');
+  return s;
+};
+
+export const compactModelLabel = (model) => {
+  const s = sanitizeStatusText(model);
+  return s.replace(/^Gemini\s+/i, '').replace(/^Claude\s+/i, '').trim() || s;
+};
+
+export const estimateChipWidth = (text, extraW = 12) => {
   const s = String(text || '');
   let w = 0;
   for (const ch of s) {
     const cp = ch.codePointAt(0) || 0;
-    w += cp > 0x7f ? 10.5 : (ch === ' ' ? 3.5 : 6.4);
+    w += cp > 0x7f ? 9.5 : (ch === ' ' ? 3.0 : 5.3);
   }
   return Math.ceil(w + extraW);
 };
@@ -144,6 +165,13 @@ export const fitStatusChips = (items = [], availW = null, opts = {}) => {
   if (totalRowWidth(entries, gap, (e) => e.priority === 2 && e.canCompact) <= maxW) {
     return {
       visible: entries.map((e) => ({ ...e.item, compact: e.priority === 2 && e.canCompact })),
+      overflowCount: 0,
+    };
+  }
+
+  if (totalRowWidth(entries, gap, (e) => e.priority >= 2 && e.canCompact) <= maxW) {
+    return {
+      visible: entries.map((e) => ({ ...e.item, compact: e.priority >= 2 && e.canCompact })),
       overflowCount: 0,
     };
   }
