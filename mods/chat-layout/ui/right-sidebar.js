@@ -12,11 +12,10 @@ import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
-import { renderWebMessengerPanel } from './web-messenger-panel.js';
 import { renderConfigPanel } from './config-panel.js';
 import { renderDagPanel } from './dag-panel.js';
 import { renderDoriHcPanel } from './dori-hc-panel.js';
-import { renderDoriOverviewPanel, renderDoriSlackPanel } from './dori-sidebar-panel.js';
+import { renderDoriOverviewPanel } from './dori-sidebar-panel.js';
 import { renderGitPanel } from './git-panel.js';
 import { renderMembersPanel } from './members-panel.js';
 import { renderOverviewPanel } from './overview-panel.js';
@@ -83,10 +82,10 @@ export const renderRightSidebar = (ctx) => {
   const insp = shared(INSPECTOR_DATA_KEY) || {};
   const rawTab = shared(SIDEBAR_PANEL_KEY) || (insp.isRoom ? 'members' : DEFAULT_SIDEBAR_TAB);
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
-  const isDoriTab = rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' || rawTab === 'hc' || rawTab === 'rooms';
+  const isDoriTab = rawTab === 'hc' || rawTab === 'rooms';
   const activeTab = isDori
     ? (isDoriTab || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
-    : (isDoriTab ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab)));
+    : (isDoriTab || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab)));
   if (!isDori && rawTab === 'diff' && view.gitSubTab !== 'diff') view.gitSubTab = 'diff';
   if (view.rsLastAddr !== insp.address) {
     view.rsLastAddr = insp.address || ''; view.swarmSelectedWorker = null; view.subSelectedWorker = null;
@@ -142,11 +141,10 @@ export const renderRightSidebar = (ctx) => {
   };
 
   const doriFeed = isDori ? (shared(DORI_FEED_KEY) || {}) : null;
-  const doriState = isDori ? buildDoriSlackPanelState({ turns: doriFeed?.turns || [], query: q, labelFn: formatDoriSourceLabel }) : null;
   const doriHcState = isDori ? buildDoriHcSessionsState({ hcData: doriFeed?.hc || null, liveTerminals: terminals().filter((tm) => tm.state === 'live'), doriMachine: insp?.machine || null, query: q, filter: view.doriHcFilter || 'active' }) : null;
   const hcTabText = doriHcState ? (searching ? cntTab('HC', doriHcState.visible.length) : (formatDoriHcPillText(doriHcState.counts) ? `HC ${formatDoriHcPillText(doriHcState.counts)}` : 'HC')) : 'HC';
   const hasArtFilter = activeTab === 'artifacts';
-  const defaultSearchOpen = activeTab === 'artifacts' || activeTab === 'slack';
+  const defaultSearchOpen = activeTab === 'artifacts';
   const searchOpen = Boolean(searching || (view.sideSearchOpen != null ? view.sideSearchOpen : defaultSearchOpen));
   const activeSearchInput = searchOpen ? getTabSearchInput(view, activeTab) : null;
 
@@ -155,8 +153,6 @@ export const renderRightSidebar = (ctx) => {
     .when(isDori, (e) => e
       .child(tabBtn('overview', '홈', 'panel'))
       .child(tabBtn('hc', hcTabText, 'terminal'))
-      .child(tabBtn('slack', cntTab('Slack', searching ? doriState.messages.length : doriState.allThreadCount), 'message'))
-      .child(tabBtn('discord', 'Discord', 'globe')).child(tabBtn('telegram', 'Telegram', 'send'))
       .child(tabBtn('rooms', '룸', 'bot'))
       .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
@@ -231,8 +227,6 @@ export const renderRightSidebar = (ctx) => {
   const scrollId = `sb-${activeTab}-scroll`;
   const body = isDori
     ? (activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
-      : activeTab === 'slack' ? renderDoriSlackPanel(view, insp, t, q, cx)
-      : (activeTab === 'discord' || activeTab === 'telegram') ? renderWebMessengerPanel(view, activeTab, t, cx)
       : activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx)
       : renderDoriOverviewPanel(view, insp, artItems, t, q, cx, doriHcState))
     : activeTab === 'overview'

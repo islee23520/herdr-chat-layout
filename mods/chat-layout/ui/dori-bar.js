@@ -43,7 +43,7 @@ export const renderDoriSourceBar = (ctx) => {
     .when(Boolean(ctx.artifactHidden), (e) => e.child(
       pill('dori-open-sb', '패널', '', false, t, (_ev, cx) => {
         cx.stop_propagation();
-        openRightPanel('slack', { shared, setShared, run, openOverlay, closeOverlay, layout });
+        openRightPanel('overview', { shared, setShared, run, openOverlay, closeOverlay, layout });
         cx.notify();
       }, 'panel-right')
     ));

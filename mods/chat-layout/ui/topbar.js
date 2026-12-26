@@ -16,7 +16,6 @@ import { renderAlertsSettings, renderTopAlertsBtn } from './alerts-settings.js';
 import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot, uiIcon } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
-import { renderTopSlackBtn } from './slack-controls.js';
 import { renderTopQuickStrip } from './topbar-strip.js';
 
 export const renderTopBar = (ctx) => {
@@ -114,7 +113,6 @@ export const renderTopBar = (ctx) => {
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 }))
       .child(uiIcon('panel', 12, t.muted))
       .when(!tightTop, (e) => e.child(div().text_size(11.5).font_medium().text_color(t.muted).child(currentLayout)))))
-    .when(Boolean(renderTopSlackBtn({ t, compact: compactTop, deps: panelDeps, isDori: Boolean(insp?.isDori), own })), (el) => el.child(renderTopSlackBtn({ t, compact: compactTop, deps: panelDeps, isDori: Boolean(insp?.isDori), own })))
     .child(own(h_flex().id('top-right-sidebar-btn').tooltip(panelOpen ? '오른쪽 패널 닫기' : '오른쪽 패널 열기 (Diff · Git · Todo · 아티팩트)').relative().h(26).px(compactTop ? 6 : 8).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(panelOpen ? t.selected : '#00000000')
       .text_size(11.5).font_medium().text_color(panelOpen ? t.foreground : t.muted)

@@ -17,7 +17,6 @@ import { renderDoriHcFeedHeader } from './dori-hc-header.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
-import { renderDoriSlackBtn } from './slack-controls.js';
 import { pinBtn } from './sidebar-pins.js';
 
 export const renderFeedHeader = (ctx) => {
@@ -53,7 +52,6 @@ export const renderFeedHeader = (ctx) => {
       .when(Boolean(livePill), (e) => e.child(livePill))
       .child(div().flex_1())
       .when(Boolean(view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))
-      .when(Boolean(renderDoriSlackBtn({ t, deps: { shared, setShared, run, closeOverlay, layout } })), (e) => e.child(renderDoriSlackBtn({ t, deps: { shared, setShared, run, closeOverlay, layout } })))
       .when(Boolean(ctx.artifactHidden), (e) => e.child(
         h_flex().id('dori-hdr-panel-btn').tooltip('오른쪽 패널 열기').h(26).px(7).gap(4).items_center().rounded(6).cursor_pointer().flex_shrink(0)
           .bg(t.raised).border(1).border_color(hcDot ? alpha(t.accent, 0.6) : alpha(t.border, 0.8))

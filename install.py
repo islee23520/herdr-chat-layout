@@ -102,29 +102,8 @@ def merge_keys(keys_path: Path, patch_path: Path) -> None:
         fh.write("\n")
 
 
-def apply_optional_slack_blocks(layout_data: dict, app_home: Path, force: bool = False) -> bool:
-    if not (app_home / "mods" / "slack" / "mod.json").is_file():
-        return False
-    if not force and not (app_home / "data" / "slack" / "app-token").is_file():
-        return False
-    body = next((c for c in layout_data.get("children", []) if isinstance(c, dict) and c.get("id") == "body"), None)
-    kids = body.get("children") if isinstance(body, dict) else None
-    if not isinstance(kids, list):
-        return False
-    ids = {c.get("id") for c in kids if isinstance(c, dict)}
-    if "slack-pane" not in ids:
-        kids.append({"id": "slack-pane", "type": "block", "hidden": True, "size": {"px": 380}, "min": 300, "max": 640, "content": {"mod": "slack", "props": {"panel": True}}})
-    if "slack-bg" not in ids:
-        kids.append({"id": "slack-bg", "type": "block", "size": {"px": 0}, "content": {"mod": "slack", "props": {"bg": True}}})
-    return True
-
-
-def install_files(repo_dir: Path, app_home: Path) -> tuple[int, bool]:
-    layout_data = json.loads((repo_dir / "layouts" / "chat.json").read_text(encoding="utf-8"))
-    slack_enabled = apply_optional_slack_blocks(layout_data, app_home)
-    (app_home / "layouts" / "chat.json").write_text(
-        json.dumps(layout_data, indent=2) + "\n", encoding="utf-8"
-    )
+def install_files(repo_dir: Path, app_home: Path) -> int:
+    shutil.copy2(repo_dir / "layouts" / "chat.json", app_home / "layouts" / "chat.json")
     mod_dst = app_home / "mods" / "chat-layout"
     if mod_dst.exists():
         shutil.rmtree(mod_dst)
@@ -145,7 +124,7 @@ def install_files(repo_dir: Path, app_home: Path) -> tuple[int, bool]:
         except (OSError, ValueError):
             pass
     merge_keys(app_home / "keys.json", repo_dir / "keys.chat.json")
-    return sum(1 for p in mod_dst.rglob("*") if p.is_file()), slack_enabled
+    return sum(1 for p in mod_dst.rglob("*") if p.is_file())
 
 
 def build_preview(repo_dir: Path, dest: Path) -> None:
@@ -197,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     rollback_src = repo_dir / "rollback.py"
     shutil.copy2(rollback_src, standalone_rollback)
 
-    file_count, slack_enabled = install_files(repo_dir, app_home)
+    file_count = install_files(repo_dir, app_home)
     if preview:
         mod = app_home / "mods" / "chat-layout"
         shutil.copytree(Path(preview.name) / "publish", mod / "preview-bin")
@@ -252,7 +231,6 @@ def main(argv: list[str] | None = None) -> int:
         "check": check_status,
         "check_output": check_output,
         "file_count": file_count,
-        "slack_mod_enabled": slack_enabled,
         "mods_chat_exists": (app_home / "mods" / "chat").exists(),
     }
     if args.json:

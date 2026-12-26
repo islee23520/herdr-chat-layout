@@ -250,11 +250,6 @@ export const applyPendingDoriAction = (view, cx, activeTarget, action) => {
     };
     if (cx?.timer?.after) cx.timer.after(0, (cx2) => view.focusComposer?.(cx2, true));
     else view.focusComposer?.(cx, true);
-  } else if (action.kind === 'quote-text' && action.text) {
-    const nextDraft = `${String(action.text)}${view.draft ? String(view.draft) : ''}`;
-    view.draft = nextDraft; view.syncingDraft = true; view.ta?.set_value?.(nextDraft); view.syncingDraft = false;
-    if (cx?.timer?.after) cx.timer.after(0, (cx2) => view.focusComposer?.(cx2, true));
-    else view.focusComposer?.(cx, true);
   }
   return true;
 };
