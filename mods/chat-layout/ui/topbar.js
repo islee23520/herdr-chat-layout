@@ -6,7 +6,7 @@ import { APPEARANCE_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } 
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
-import { WINDOW_WIDTH_KEY, isRightPanelOpen, reconcileRightPanelForResize, toggleRightPanel } from '../lib/right-drawer.js';
+import { WINDOW_WIDTH_KEY, isRightPanelOpen, reconcileRightPanelForResize, syncRawWindowWidth, toggleRightPanel } from '../lib/right-drawer.js';
 import { PERSONAS_KEY } from '../lib/personas.js';
 import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
@@ -53,13 +53,13 @@ export const renderTopBar = (ctx) => {
   const topW = view.topWidth || 900, compactTop = topW < 920, tightTop = topW < 760;
   const sessionMeta = !compactTop ? [insp?.spaceName ? `#${insp.spaceName}` : '', insp?.branch || ''].filter(Boolean).join(' · ') : '';
   const panelOpen = isRightPanelOpen({ shared, layout });
-  const panelDeps = { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth: topW };
+  const rawWinW = Number(view.rawWindowWidth || shared(WINDOW_WIDTH_KEY) || 0);
+  const panelDeps = { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth: rawWinW };
   return h_flex().size_full().min_w(0).overflow_hidden().items_center().bg(t.canvas).text_color(t.foreground)
     .on_size_change((sz, cx) => {
-      if (syncMeasuredWidth(view, 'topWidth', sz?.width, settings()?.zoom, cx)) {
-        setShared(WINDOW_WIDTH_KEY, view.topWidth);
-        reconcileRightPanelForResize({ windowWidth: view.topWidth }, panelDeps);
-      }
+      syncMeasuredWidth(view, 'topWidth', sz?.width, settings()?.zoom, cx);
+      const nextRawW = syncRawWindowWidth(view, sz?.width, setShared);
+      if (nextRawW > 0) reconcileRightPanelForResize({ windowWidth: nextRawW }, { ...panelDeps, windowWidth: nextRawW });
     })
     .pl(chrome.padLeft).pr(chrome.padRight).gap(compactTop ? 5 : 8)
     .border_b(1).border_color(t.border)
@@ -69,7 +69,8 @@ export const renderTopBar = (ctx) => {
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => {
         run('layout.toggle', { id: 'sidebar' });
-        reconcileRightPanelForResize({ windowWidth: view.topWidth, sidebarHidden: !sidebarHidden }, panelDeps);
+        const curRawW = Number(view.rawWindowWidth || shared(WINDOW_WIDTH_KEY) || 0);
+        reconcileRightPanelForResize({ windowWidth: curRawW, sidebarHidden: !sidebarHidden }, { ...panelDeps, windowWidth: curRawW });
       })
       .child(uiIcon('panel', 13, sidebarHidden ? t.foreground : t.muted))))
     .when(Boolean(quickStrip), (el) => el

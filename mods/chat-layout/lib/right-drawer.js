@@ -1,11 +1,21 @@
 import { SIDEBAR_PANEL_KEY } from './channels.js';
 
 export const WINDOW_WIDTH_KEY = 'chat-layout.window-width';
+export const SIDEBAR_WIDTH_KEY = 'chat-layout.sidebar-raw-width';
 export const RIGHT_DRAWER_KEY = 'chat-layout.right-drawer-overlay';
 
-export const MIN_MAIN_PANEL_WIDTH = 560;
+export const MIN_MAIN_PANEL_WIDTH = 480;
 export const MIN_RIGHT_PANEL_WIDTH = 340;
-export const DRAWER_HYSTERESIS_PX = 40;
+export const DRAWER_HYSTERESIS_PX = 32;
+
+export const syncRawWindowWidth = (view, rawWidth, setSharedFn) => {
+  const w = Math.round(Number(rawWidth) || 0);
+  if (!view || !Number.isFinite(w) || w <= 0) return 0;
+  if (Math.abs((view.rawWindowWidth || 0) - w) < 4) return 0;
+  view.rawWindowWidth = w;
+  setSharedFn?.(WINDOW_WIDTH_KEY, w);
+  return w;
+};
 
 export const findLayoutBlock = (node, id) => {
   if (!node || typeof node !== 'object') return null;
@@ -19,10 +29,11 @@ export const findLayoutBlock = (node, id) => {
   return null;
 };
 
-export const readSidebarGeometry = (tree) => {
+export const readSidebarGeometry = (tree, sharedFn = null) => {
   const sb = findLayoutBlock(tree, 'sidebar');
   const hidden = Boolean(sb?.hidden);
-  const px = Number(sb?.size?.px);
+  const measured = Number(sharedFn?.(SIDEBAR_WIDTH_KEY));
+  const px = Number.isFinite(measured) && measured > 0 ? measured : Number(sb?.size?.px);
   const width = hidden ? 0 : (Number.isFinite(px) && px > 0 ? Math.max(56, Math.min(360, px)) : 264);
   return { sidebarHidden: hidden, sidebarWidth: width };
 };
@@ -81,7 +92,7 @@ export const closeRightPanel = ({ shared, setShared, run, closeOverlay, layout }
 export const openRightPanel = (tab, { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth } = {}) => {
   if (tab) setShared?.(SIDEBAR_PANEL_KEY, tab);
   const tree = layout?.();
-  const { sidebarHidden, sidebarWidth } = readSidebarGeometry(tree);
+  const { sidebarHidden, sidebarWidth } = readSidebarGeometry(tree, shared);
   const ovId = getActiveDrawerOverlayId(shared);
   const winW = Number(windowWidth || shared?.(WINDOW_WIDTH_KEY) || 0);
   const slideIn = shouldUseSlideInRightDrawer({
@@ -126,7 +137,7 @@ export const toggleRightPanel = (defaultTab, deps = {}) => {
 export const reconcileRightPanelForResize = ({ windowWidth, sidebarHidden, sidebarWidth } = {}, deps = {}) => {
   const { shared, setShared, run, openOverlay, closeOverlay, layout } = deps;
   const tree = layout?.();
-  const geom = (sidebarHidden === undefined || sidebarWidth === undefined) ? readSidebarGeometry(tree) : { sidebarHidden, sidebarWidth };
+  const geom = (sidebarHidden === undefined || sidebarWidth === undefined) ? readSidebarGeometry(tree, shared) : { sidebarHidden, sidebarWidth };
   const dockedOpen = !isDockedArtifactHidden(tree);
   const ovId = getActiveDrawerOverlayId(shared);
   const slideIn = shouldUseSlideInRightDrawer({

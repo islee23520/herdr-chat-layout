@@ -9,6 +9,7 @@ import {
   MIN_MAIN_PANEL_WIDTH,
   MIN_RIGHT_PANEL_WIDTH,
   RIGHT_DRAWER_KEY,
+  SIDEBAR_WIDTH_KEY,
   WINDOW_WIDTH_KEY,
   clearRightDrawerIfMatches,
   closeRightPanel,
@@ -18,6 +19,7 @@ import {
   openRightPanel,
   reconcileRightPanelForResize,
   shouldUseSlideInRightDrawer,
+  syncRawWindowWidth,
   toggleRightPanel,
 } from '../mods/chat-layout/lib/right-drawer.js';
 
@@ -122,6 +124,30 @@ test('reconcileRightPanelForResize transitions docked panel to slide-in drawer a
   assert.equal(clearRightDrawerIfMatches(ovId, env.deps), true);
   assert.equal(env.store.get(RIGHT_DRAWER_KEY), undefined);
   closeRightPanel(env.deps);
+});
+
+test('zoomed wide windows stay docked using raw logical width and compact sidebar lowers threshold', () => {
+  const view = {};
+  const sharedMap = new Map();
+  const setShared = (k, v) => sharedMap.set(k, v);
+  // Real desktop window: 1253px GPUI logical width at zoom=1.4 -> raw width stays 1253 (NOT 1253/1.4=895)
+  assert.equal(syncRawWindowWidth(view, 1253, setShared), 1253);
+  assert.equal(sharedMap.get(WINDOW_WIDTH_KEY), 1253);
+  assert.equal(shouldUseSlideInRightDrawer({ windowWidth: 1253, sidebarHidden: false, sidebarWidth: 264 }), false);
+  // Half-screen narrow window (692px or 960px) uses slide-in drawer
+  assert.equal(shouldUseSlideInRightDrawer({ windowWidth: 692, sidebarHidden: false, sidebarWidth: 264 }), true);
+  assert.equal(shouldUseSlideInRightDrawer({ windowWidth: 960, sidebarHidden: false, sidebarWidth: 264 }), true);
+  // Collapsing left sidebar to 64px icon rail drops threshold to 64 + 480 + 340 = 884px -> 960px docks!
+  const compactEnv = makeMockEnv({ windowWidth: 960, sidebarHidden: false, sidebarPx: 264, artifactHidden: true });
+  compactEnv.store.set(SIDEBAR_WIDTH_KEY, 64);
+  assert.equal(openRightPanel('overview', compactEnv.deps), 'docked');
+  // Unmeasured window width (0) never forces slide-in
+  const unmeasured = makeMockEnv({ windowWidth: 0, sidebarHidden: false, sidebarPx: 264, artifactHidden: true });
+  assert.equal(openRightPanel('overview', unmeasured.deps), 'docked');
+  // Static guard: topbar.js must store unzoomed raw width (via syncRawWindowWidth), never zoomed view.topWidth
+  const topbarSrc = fs.readFileSync(path.join(ROOT, 'mods', 'chat-layout', 'ui', 'topbar.js'), 'utf8');
+  assert.equal(topbarSrc.includes('setShared(WINDOW_WIDTH_KEY, view.topWidth)'), false);
+  assert.equal(topbarSrc.includes('syncRawWindowWidth'), true);
 });
 
 test('GPUI UI modules never pass invalid CSS "transparent" color strings to .bg()', () => {

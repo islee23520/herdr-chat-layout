@@ -5,6 +5,7 @@ import { collectFlatSpaceEntries, reorderSpaceIds } from '../lib/agent-order.js'
 import { TARGET_KEY, describeAgent } from '../lib/channels.js';
 import { clearDrag, computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
+import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { setSpaceOrderAndSave } from '../lib/sidebar-archive.js';
 import { COMPACT_SIDEBAR_PX, effectiveSidebarWidth, isCompactSidebar } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay } from './launcher.js';
@@ -67,6 +68,8 @@ export const renderSidebarRail = (ctx) => {
     .overflow_hidden().items_center()
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
     .on_size_change((sz, cx) => {
+      const rawW = Math.round(Number(sz?.width) || 0);
+      if (rawW > 0 && Math.abs((view.rawSidebarWidth || 0) - rawW) >= 4) { view.rawSidebarWidth = rawW; setShared(SIDEBAR_WIDTH_KEY, rawW); }
       const w = effectiveSidebarWidth(sz?.width, settings()?.zoom);
       if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) {
         view.sidebarWidth = w;
