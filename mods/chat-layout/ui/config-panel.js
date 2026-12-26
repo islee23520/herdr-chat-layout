@@ -222,7 +222,7 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
       v_flex().gap(6).p(8).rounded(7).bg(t.surface).border(1).border_color(t.border)
         .child(h_flex().items_center().justify_between()
           .child(div().text_size(9.5).font_semibold().text_color(sem.subtleText).child('채팅 레이아웃 · 알림'))
-          .child(div().text_size(9.5).text_color(t.dim).child('v0.1.5')))
+          .child(div().text_size(9.5).text_color(t.dim).child('v0.1.6')))
         .child(h_flex().id('cfg-tg-notif').gap(6).items_center().cursor_pointer().py(2)
           .on_click((_e, nextCx) => toggleNotificationsMode(nextCx))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child('허더 토스트 알림 팝업'))

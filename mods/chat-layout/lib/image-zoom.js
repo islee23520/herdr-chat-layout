@@ -5,7 +5,7 @@ export const MAX_ZOOM = 8;
 export const ZOOM_STEP = 1.25;
 export const DEFAULT_NATURAL = { w: 1200, h: 800 };
 
-const IMG_SIZE_PY = [
+export const IMG_SIZE_PY = [
   'import struct,sys',
   'p=sys.argv[1]',
   'def sz(f):',

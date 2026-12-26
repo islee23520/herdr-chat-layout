@@ -88,7 +88,7 @@ export default class Chat extends View {
 
   initFeed(cx) {
     const own = () => this.ownTarget();
-    this.answerFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: own });
+    this.answerFocus = cx.focus_handle(); this.depthFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: own });
     this.ta = TextareaState.new({ placeholder: '메시지 입력…   @ 파일   / · $ 스킬/명령어' });
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
