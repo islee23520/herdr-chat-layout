@@ -2,6 +2,7 @@
   "id": "root",
   "type": "column",
   "titlebar": "none",
+  "toast": "chat-layout",
   "traffic_lights": [12, 13],
   "theme": { "light": "paper", "dark": "tokyo-night" },
   "ui_font": "Geist",

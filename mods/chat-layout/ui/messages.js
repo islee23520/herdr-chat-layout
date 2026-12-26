@@ -21,6 +21,7 @@ import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStri
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
 import { badge, botAvatar, icon, uiIcon } from './primitives.js';
 import { buildProjectRoomChildren } from './project-room-feed.js';
+import { renderMessageMagicStrip, renderRainbowInlineBody } from './rainbow-text.js';
 import { renderSubordinateReportCard } from './subagent-feed-cards.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 const renderPreviewCards = (previews, msgKey, view, t) => previews
@@ -122,12 +123,17 @@ export const buildFeedChildren = (ctx) => {
               .child(div().text_size(10.5).font_medium().text_color(t.muted).child('You'))
               .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime))))
             .when(Boolean(rp), (e) => e.child(badge(rp.label, t, rp.mode === 'external')))
-            .when(Boolean(showText), (e) => e.child(
-              div().max_w_full().min_w(0).overflow_hidden().px(14).py(9).rounded(12)
-                .bg(t.surface).border(1).border_color(t.border)
-                .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, showText, view))
-                .child(renderSelectableText(msgKey, showText, t, userSelCtx))
-            ))
+            .when(Boolean(showText), (e) => {
+              const rainbowEl = renderRainbowInlineBody(msgKey, showText, t);
+              const magicBar = rainbowEl ? null : renderMessageMagicStrip(msgKey, showText, t);
+              return e.child(
+                v_flex().max_w_full().min_w(0).overflow_hidden().px(14).py(9).rounded(12)
+                  .bg(t.surface).border(1).border_color(t.border)
+                  .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, showText, view))
+                  .when(Boolean(magicBar), (x) => x.child(magicBar))
+                  .child(rainbowEl || renderSelectableText(msgKey, showText, t, userSelCtx))
+              );
+            })
             .children(cards)
             .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
       );
@@ -189,12 +195,17 @@ export const buildFeedChildren = (ctx) => {
             .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
             .child(div().text_size(9.5).text_color(t.dim).child(m.time))
             .child(div().text_size(9.5).text_color(statusTone).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
-          .when(Boolean(m.text), (e) => e.child(
-            div().max_w_full().min_w(0).overflow_hidden().px(14).py(9).rounded(12)
-              .bg(t.surface).border(1).border_color(m.status === 'error' ? sem.blocked : t.border)
-              .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(sentKey, m.text, view))
-              .child(renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine, availW: userAvailW }))
-          ))
+          .when(Boolean(m.text), (e) => {
+            const rainbowEl = renderRainbowInlineBody(sentKey, m.text, t);
+            const magicBar = rainbowEl ? null : renderMessageMagicStrip(sentKey, m.text, t);
+            return e.child(
+              v_flex().max_w_full().min_w(0).overflow_hidden().px(14).py(9).rounded(12)
+                .bg(t.surface).border(1).border_color(m.status === 'error' ? sem.blocked : t.border)
+                .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(sentKey, m.text, view))
+                .when(Boolean(magicBar), (x) => x.child(magicBar))
+                .child(rainbowEl || renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine, availW: userAvailW }))
+            );
+          })
           .when(attFiles.length > 0, (e) => e.child(
             h_flex().w_full().min_w(0).gap(6).flex_wrap().justify_end().children(attFiles.map((f) =>
               h_flex().max_w_full().min_w(0).px(8).py(3).gap(4).items_center().rounded(6).border(1).border_color(t.border).bg(t.raised)

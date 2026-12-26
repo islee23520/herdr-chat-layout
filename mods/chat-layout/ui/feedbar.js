@@ -94,7 +94,7 @@ export const renderFeedHeader = (ctx) => {
     const closeKey = `hdr-close-${s.address}`;
     const closing = canClose && view.isConfirming(closeKey);
     return h_flex().id(`hdr-ag-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId}) · 우클릭 메뉴`)
-      .h(24).pl(3).pr(canClose ? 4 : 7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+      .h(26).pl(5).pr(canClose ? 4 : 7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .bg(active ? alpha(acc, 0.2) : t.raised).border(1).border_color(active ? acc : alpha(t.border, 0.75))
       .hover((st) => st.bg(active ? alpha(acc, 0.26) : t.hover).border_color(acc))
       .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); if (s.tabId) view.openMenu('tab', { id: s.tabId, space: channel?.id }, cx); })
@@ -103,8 +103,9 @@ export const renderFeedHeader = (ctx) => {
         if (active) { view.focusComposer?.(cx, true); return; }
         view.selectItem(s, false, cx);
       })
-      .child(personaAvatar(p, s.status, t, { size: 17, showPresence: true, bgCutout: t.chrome }))
-      .child(div().max_w(110).truncate().text_size(11).font_semibold().text_color(active ? acc : t.foreground).child(label))
+      .child(dot(s.status, t))
+      .child(personaAvatar(p, s.status, t, { size: 17, showPresence: false, showTool: false, bgCutout: t.chrome }))
+      .child(div().max_w(116).truncate().text_size(11).font_semibold().text_color(active ? acc : t.foreground).child(label))
       .when(Boolean(shortId), (x) => x.child(div().text_size(9.5).text_color(t.dim).child(shortId)))
       .when(kids > 0, (x) => x.child(div().px(4).rounded(4).bg(alpha(acc, 0.16)).text_size(8.5).font_semibold().text_color(acc).child(`↳${kids}`)))
       .when(canClose, (x) => x.child(
@@ -127,8 +128,8 @@ export const renderFeedHeader = (ctx) => {
         .child(div().text_size(11).font_semibold().text_color(isRoom ? t.accent : t.muted).child('전체'))
     ))
     .when(mainSessions.length > 0, (e) => e.child(
-      h_flex().id('feed-hdr-agents').flex_1().min_w(0).h(26).gap(4).items_center().overflow_x_scroll()
-        .children(mainSessions.slice(0, 6).map(agentChip))
+      h_flex().id('feed-hdr-agents').flex_1().min_w(0).h(30).gap(4).items_center().overflow_x_scroll()
+        .children(mainSessions.slice(0, 12).map(agentChip))
     ))
     .when(mainSessions.length === 0, (e) => e.child(
       h_flex().id('feed-space-title').min_w(0).gap(5).items_center()
@@ -166,9 +167,10 @@ export const renderFeedTitleBar = (ctx) => {
   if (!target || target.isDori || target.isRoom) return null;
   const title = deriveSessionTitle({ target, nativeState, transcript, persona: activePersona, channel }) || formatSessionDisplayLabel(target, activePersona) || target.name || bareAddr(target.address);
   if (!title) return null;
-  const pid = ctx.paneId || 'feed', label = formatSessionDisplayLabel(target, activePersona), spaceTag = String(channel?.name || target.spaceName || '').replace(/^#+\s*/, '').trim();
-  const mach = resolveTargetMachine(target), machLabel = mach || 'local';
-  const meta = [spaceTag ? `#${spaceTag}` : '', target.branch, nativeState?.model].filter(Boolean).join(' · ');
+  const pid = ctx.paneId || 'feed', spaceTag = String(channel?.name || target.spaceName || '').replace(/^#+\s*/, '').trim();
+  const mach = resolveTargetMachine(target), machLabel = mach || 'local', w = view.feedWidth || 640;
+  const compact = w < 580, showMeta = w >= 740;
+  const meta = showMeta ? [spaceTag ? `#${spaceTag}` : '', target.branch].filter(Boolean).join(' · ') : '';
   const todoTotal = nativeState?.todoTotal || nativeState?.todos?.length || 0, todoDone = nativeState?.todoDone || 0;
   const canMove = !target.isSubAgent && Boolean(target.paneId || target.tabId);
   const openPanel = (tab) => (_e, cx) => { cx.stop_propagation(); setShared(SIDEBAR_PANEL_KEY, tab); run('layout.show', { id: 'artifact-pane' }); cx.notify(); };
@@ -178,16 +180,16 @@ export const renderFeedTitleBar = (ctx) => {
   const machPill = h_flex().id(`ft-mach-${pid}`).tooltip(`실행 머신: ${machLabel}`).h(19).px(5).gap(3).rounded(4).flex_shrink(0).items_center()
     .bg(mach ? alpha(t.accent, 0.14) : t.raised).border(1).border_color(alpha(mach ? t.accent : t.border, 0.7))
     .child(uiIcon('cpu', 9.5, mach ? t.accent : t.muted))
-    .child(div().max_w(86).truncate().text_size(9.5).font_semibold().text_color(mach ? t.accent : t.muted).child(machLabel));
-  return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).h(28).flex_shrink(0).px(12).gap(5).items_center().bg(t.surface).border_b(1).border_color(alpha(t.border, 0.7))
-    .child(dot(target.status, t)).child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.foreground).child(title))
+    .child(div().max_w(72).truncate().text_size(9.5).font_semibold().text_color(mach ? t.accent : t.muted).child(machLabel));
+  const todoLabel = todoTotal > 0 ? (compact ? `${todoDone}/${todoTotal}` : `Todo ${todoDone}/${todoTotal}`) : (compact ? '' : 'Todo');
+  return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).overflow_hidden().h(28).flex_shrink(0).px(12).gap(5).items_center().bg(t.surface).border_b(1).border_color(alpha(t.border, 0.7))
+    .child(dot(target.status, t)).child(div().flex_1().min_w(0).truncate().tooltip(title).text_size(11.5).font_semibold().text_color(t.foreground).child(title))
     .child(machPill)
-    .when(Boolean(label && label !== title), (e) => e.child(badge(label, t, false).max_w(120).truncate()))
-    .when(Boolean(meta), (e) => e.child(div().flex_shrink(0).max_w(160).truncate().text_size(10).text_color(t.muted).child(meta)))
+    .when(Boolean(meta), (e) => e.child(div().flex_shrink(1).min_w(0).max_w(140).truncate().text_size(10).text_color(t.muted).child(meta)))
     .when(Boolean(target.address), (e) => e.child(qBtn('edit', 'pencil', '', '세션 이름 · 역할 편집', (_ev, cx) => { cx.stop_propagation(); openPersonaEditor(target, activePersona, { openOverlay }); })))
     .when(Boolean(target.address), (e) => e.child(pinBtn(`ft-pin-${pid}`, makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t)))
     .when(canMove, (e) => e.child(qBtn('move', 'arrow-left-right', '', '다른 워크스페이스/머신으로 이동 (Alt+M)', (_ev, cx) => { cx.stop_propagation(); view.openMoveTo(cx, target); })))
     .when(Boolean(target.isDoriHc && !target.paneId && target.address), (e) => e.child(miniBtn(`ft-keep-${pid}`, '탭으로 승격', false, t, (_ev, cx) => { cx.stop_propagation(); run('terminal.keep', { terminal: target.address }); }, 'HC 세션을 고정 탭으로 승격')))
-    .child(qBtn('git', 'git-branch', 'Git', 'Git 변경(Diff) · 브랜치 · 워크트리 · PR 보기', openPanel('git')))
-    .child(qBtn('todo', 'list-checks', todoTotal > 0 ? `Todo ${todoDone}/${todoTotal}` : 'Todo', '진행 중인 체크리스트 보기', openPanel('todos')));
+    .child(qBtn('git', 'git-branch', compact ? '' : 'Git', 'Git 변경(Diff) · 브랜치 · 워크트리 · PR 보기', openPanel('git')))
+    .child(qBtn('todo', 'list-checks', todoLabel, '진행 중인 체크리스트 보기', openPanel('todos')));
 };

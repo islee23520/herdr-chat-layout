@@ -6,11 +6,10 @@ import { appHome, checking, exec, hc, notify, readTextFile, setShared, shared } 
 import { handlePasteAction, pasteClipboardImage } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
 import { openLauncherOverlay } from './launcher.js';
-import { toggleDoriAgentMenu } from '../lib/dori-mentions.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { resolveEffectiveDoriReplyTarget } from '../lib/dori-threads.js';
 import { extractTerminalDraft, updateActiveAttachments, updateActiveDraft } from '../lib/draft-sync.js';
-import { handleComposerMenuKey, toggleFileMenu } from '../lib/file-mention-actions.js';
+import { handleComposerMenuKey } from '../lib/file-mention-actions.js';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { startOrToggleCallMode, triggerSmartVoiceDictate } from '../lib/voice-call-actions.js';
@@ -24,6 +23,7 @@ import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { renderPersonaMentionMenu, renderRoomComposerBar } from './persona-mention-menu.js';
 import { badge, botAvatar, dot, icon, uiIcon, uiSpinner } from './primitives.js';
 import { SHORTCUTS_KEY, composerContextName, formatKeystroke } from '../lib/shortcuts.js';
+import { renderComposerMagicStrip } from './rainbow-text.js';
 import { renderSlashMenu } from './slash-menu.js';
 
 const pasteDeps = (target) => ({
@@ -60,6 +60,7 @@ export const renderComposer = (ctx) => {
       view._termDraftMemo = { raw: rawScr, lastUserText, val: termDraft };
     }
   }
+  const magicStrip = renderComposerMagicStrip(view.draft, t);
   const attachmentChips = view.attachments.length > 0
     ? h_flex().px(12).pt(8).pb(6).gap(8).flex_wrap().items_end().border_b(1).border_color(alpha(t.border, 0.45))
         .children(view.attachments.map((att) => {
@@ -157,6 +158,7 @@ export const renderComposer = (ctx) => {
               .child(div().flex_shrink(0).text_size(10).text_color(statusColor(target.status, t)).child(target.status || 'shell')))
             .when(!target, (e) => e.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child('현재 채널에 활성 터미널 없음')))
         ))
+        .when(Boolean(magicStrip), (e) => e.child(magicStrip))
         .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
         .child(
           div().id('composer-box').w_full().min_w(0).overflow_hidden()
@@ -205,35 +207,10 @@ export const renderComposer = (ctx) => {
               .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
               .child(uiIcon('image', 12, t.muted)).child('이미지'))
             .child(renderVoiceCallControls(ctx))
-            .child(h_flex().id('file-mention-btn').tooltip(target?.isDori ? '연결 에이전트 @호출' : (target?.isRoom ? '세션 @멘션' : '파일 경로 @첨부')).h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-              .bg((target?.isDori ? doriMentionOpen : (target?.isRoom ? personaMentionOpen : fileOpen)) ? t.selected : '#00000000')
-              .text_size(11).font_medium().text_color((target?.isDori ? doriMentionOpen : (target?.isRoom ? personaMentionOpen : fileOpen)) ? t.foreground : t.muted)
-              .hover((st) => st.bg(t.hover).text_color(t.foreground))
-              .on_click((_e, cx) => {
-                if (target?.isDori) { toggleDoriAgentMenu(view, cx, false); return; }
-                if (!target?.isRoom) { toggleFileMenu(view, target, channel?.folder || '', cx); return; }
-                if ((view.personaMentionManualOpen = !view.personaMentionManualOpen)) {
-                  view.personaMentionDismissedAt = null; view.slashManualOpen = false; view.mentionManualOpen = false; view.personaMentionSel = 0; view.personaMentionTop = 0; view.focusComposer?.(cx);
-                }
-                cx.notify();
-              }).child(target?.isDori ? '@ 에이전트' : (target?.isRoom ? '@ 멘션' : '@ 파일')))
             .when(canPreview(), (e) => e.child(
               h_flex().id('open-preview').tooltip('Windows 미디어/문서 미리보기').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
                 .text_size(11).font_medium().text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
                 .on_click((_e, cx) => openPreview(view, cx)).child(uiIcon('eye', 12, t.muted)).child('Preview')
-            ))
-            .when(provider !== 'generic', (e) => e.child(
-              h_flex().id('slash-btn').tooltip('슬래시 커맨드 (/) 열기').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-                .bg(slashOpen ? t.selected : '#00000000')
-                .text_size(11).font_medium().text_color(slashOpen ? t.foreground : t.muted)
-                .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => view.toggleSlashMenu(cx)).child('/ 명령')
-            ))
-            .when(Boolean(target?.isDori), (e) => e.child(
-              h_flex().id('mention-btn').tooltip('대상 #멘션').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-                .bg(mentionOpen ? t.selected : '#00000000')
-                .text_size(11.5).font_medium().text_color(mentionOpen ? t.foreground : t.muted)
-                .hover((st) => st.bg(t.hover).text_color(t.foreground))
-                .on_click((_e, cx) => { view.mentionManualOpen = !view.mentionManualOpen; view.mentionSel = 0; view.mentionTop = 0; cx.notify(); }).child('#')
             ))
             .child(div().flex_1())
             .child(h_flex().id('send-btn').tooltip(sendTooltip).size(28).flex_shrink(0).rounded(14).items_center().justify_center().cursor_pointer()

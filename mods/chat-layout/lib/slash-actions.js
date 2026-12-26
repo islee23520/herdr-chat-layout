@@ -40,11 +40,12 @@ export const runSlashInsert = (view, name, cx, targetAddr = '') => {
   cx.notify();
 };
 
-export const runSlashSend = (view, name, target, cx) => {
+export const runSlashSend = (view, name, target, cx, trigger = '/') => {
   if (!target?.address) return;
-  const clean = String(name || '').replace(/^\/+/, '').trim();
+  const pfx = trigger === '$' ? '$' : '/';
+  const clean = String(name || '').replace(/^[/\$]+/, '').trim();
   if (!clean) return;
-  const cmd = `/${clean}`;
+  const cmd = `${pfx}${clean}`;
   view.slashManualOpen = false;
   view.slashSel = 0;
   view.slashTop = 0;
@@ -74,7 +75,7 @@ export const currentSlashList = (view, target) => {
   const det = detectSlashQuery(view.draft, view.slashManualOpen, view.slashDismissedAt, cursor);
   if (!det.open || provider === 'generic') return [];
   const nativeCwd = view?.nativeData?.get?.(target?.address)?.resolvedCwd || '';
-  return filterSlashCommands(view.slashCatalog.getAny(slashCacheKey(target, provider, nativeCwd), provider), det.query);
+  return filterSlashCommands(view.slashCatalog.getAny(slashCacheKey(target, provider, nativeCwd), provider), det.query, det.trigger);
 };
 
 export const toggleSlashMenu = (view, target, cx) => {
@@ -105,6 +106,6 @@ export const confirmSlashSel = (view, target, cx, runNow) => {
   if (!cmd) return;
   const cursor = resolveCursorOffset(view.ta, view.draft);
   const det = detectSlashQuery(view.draft, view.slashManualOpen, view.slashDismissedAt, cursor);
-  if (runNow && det.isStandalone) runSlashSend(view, cmd.name, target, cx);
+  if (runNow && det.isStandalone && det.trigger !== '$') runSlashSend(view, cmd.name, target, cx, det.trigger);
   else runSlashInsert(view, cmd.name, cx, target?.address || '');
 };

@@ -8,6 +8,7 @@ import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
 import { parseSizeLine, parseSvgSize } from '../lib/image-zoom.js';
 import { isImgArt } from '../lib/media.js';
+import { buildPythonCandidates } from '../lib/py-transport.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
 import { openImageModal } from './image-viewer.js';
 import { badge, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
@@ -26,8 +27,8 @@ const ensurePreviewSize = (view, rel, cx) => {
     let sz = null;
     if (/\.svg$/i.test(rel)) sz = parseSvgSize(await readTextFile(abs).catch(() => null));
     else {
-      for (const py of ['python3', 'python']) {
-        const res = await exec(py, ['-c', IMG_DIM_PY, abs], { timeout: 4000 }).catch(() => null);
+      for (const [py, pre] of buildPythonCandidates(null, appHome())) {
+        const res = await exec(py, [...pre, '-B', '-c', IMG_DIM_PY, abs], { timeout: 4000 }).catch(() => null);
         if (res?.code === 0 && (sz = parseSizeLine(res.stdout))) break;
       }
     }

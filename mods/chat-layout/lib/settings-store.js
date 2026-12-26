@@ -1,6 +1,6 @@
 import * as fs from 'fs/promises';
 import { appHome, checking, notify, readTextFile, setShared, shared, writeTextFile } from 'herdr';
-import { APPEARANCE_KEY, VERBOSE_KEY, VIEW_MODE_KEY, resolveVerboseMode, resolveViewMode } from './channels.js';
+import { APPEARANCE_KEY, NOTIFICATIONS_KEY, SOUNDS_KEY, VERBOSE_KEY, VIEW_MODE_KEY, resolveVerboseMode, resolveViewMode } from './channels.js';
 
 const prefsFilePath = () => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/prefs.json`;
 
@@ -31,6 +31,8 @@ const savePrefsPatch = (patch, cx) => {
 };
 
 export const isVerboseOn = () => resolveVerboseMode(shared(VERBOSE_KEY));
+export const isNotificationsOn = () => shared(NOTIFICATIONS_KEY) !== false;
+export const isSoundsOn = () => shared(SOUNDS_KEY) !== false;
 
 export const getGlobalViewMode = () => resolveViewMode(shared(VIEW_MODE_KEY));
 
@@ -48,9 +50,14 @@ export const hydrateChatPrefs = async () => {
   if (typeof parsed.verbose === 'boolean' && typeof shared(VERBOSE_KEY) !== 'boolean') {
     setShared(VERBOSE_KEY, parsed.verbose);
   }
+  if (typeof parsed.notificationsEnabled === 'boolean' && typeof shared(NOTIFICATIONS_KEY) !== 'boolean') {
+    setShared(NOTIFICATIONS_KEY, parsed.notificationsEnabled);
+  }
   if ((parsed.viewMode === 'chat' || parsed.viewMode === 'split' || parsed.viewMode === 'terminal') && typeof shared(VIEW_MODE_KEY) !== 'string') {
     setShared(VIEW_MODE_KEY, parsed.viewMode);
   }
+  const st = await readSettingsState().catch(() => null);
+  if (st && !st.broken) setShared(SOUNDS_KEY, st.person?.sounds?.enabled !== false);
 };
 
 export const hydrateVerboseMode = hydrateChatPrefs;
@@ -61,6 +68,37 @@ export const toggleVerboseMode = (cx) => {
   cx?.notify?.();
   savePrefsPatch({ verbose: next }, cx);
   return next;
+};
+
+export const toggleNotificationsMode = (cx) => {
+  const next = !isNotificationsOn();
+  setShared(NOTIFICATIONS_KEY, next);
+  cx?.notify?.();
+  savePrefsPatch({ notificationsEnabled: next }, cx);
+  return next;
+};
+
+export const toggleSoundsCAS = (cx) => {
+  if (checking()) return;
+  const targetOn = !isSoundsOn();
+  setShared(SOUNDS_KEY, targetOn);
+  cx?.notify?.();
+  cx?.spawn?.(async (nextCx) => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const snap = await readSettingsState().catch(() => null);
+      if (!snap || snap.broken) return;
+      const next = JSON.parse(JSON.stringify(snap.person));
+      next.sounds = { ...(next.sounds && typeof next.sounds === 'object' ? next.sounds : {}), enabled: targetOn };
+      try {
+        await writeTextFile(settingsFilePath(), JSON.stringify(next, null, 2) + '\n', snap.raw);
+        setShared(SOUNDS_KEY, targetOn);
+        nextCx?.notify?.();
+        return;
+      } catch {
+        // retry CAS
+      }
+    }
+  });
 };
 
 export const settingsFilePath = () => `${appHome().replace(/\/+$/, '')}/settings.json`;
@@ -80,6 +118,7 @@ export const readSettingsState = async () => {
 export const syncAppearanceShared = (person) => {
   const mode = person?.appearance ?? null;
   setShared(APPEARANCE_KEY, mode === 'light' || mode === 'dark' ? mode : 'system');
+  setShared(SOUNDS_KEY, person?.sounds?.enabled !== false);
 };
 
 export const saveAppearanceCAS = async (mode) => {

@@ -1,8 +1,9 @@
 import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { appHome, closeOverlay, notify, props, setShared, shared } from 'herdr';
+import { appHome, checking, closeOverlay, exec, notify, props, setShared, shared } from 'herdr';
 import { alpha, bareAddr, contrastFg, semanticTokens } from '../lib/format.js';
+import { probeMeshIdentity, pushPersonasToFleet, toCanonicalAddress } from '../lib/persona-sync.js';
 import {
   PERSONAS_KEY, PERSONA_COLOR_COUNT, PERSONA_ICONS, buildPersonaEditorSavePatch, makeMonogram,
   normalizePersonaStore, rerollPersona, resetPersona, resolveSessionPersona, savePersonas, slugifyHandle, upsertPersonaOverride,
@@ -142,7 +143,8 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
     cx.spawn(async () => {
       try {
         await savePersonas(nextStore, { appHome, fs, setShared });
-        notify({ title: '인격 프로필 저장', body: `${previewName} (@${previewHandle})`, level: 'info' });
+        pushPersonasToFleet(nextStore, { exec, appHome, fs, setShared, checking }).catch(() => {});
+        notify({ title: '인격 프로필 저장 · 머신 동기화', body: `${previewName} (@${previewHandle})`, level: 'info' });
         closeModal();
       } catch (err) {
         notify({ title: '저장 실패', body: String(err?.message || err), level: 'error' });
@@ -153,11 +155,14 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
   const handleReset = (_e, cx) => {
     if (!view.peAddr) { closeModal(); return; }
     const curStore = normalizePersonaStore(shared(PERSONAS_KEY));
-    const nextStore = resetPersona(curStore, view.peAddr);
     cx.spawn(async () => {
       try {
+        const id = await probeMeshIdentity({ exec, appHomePath: appHome() }).catch(() => null);
+        const ck = toCanonicalAddress(view.peAddr, id);
+        const nextStore = resetPersona(curStore, view.peAddr, ck);
         await savePersonas(nextStore, { appHome, fs, setShared });
-        notify({ title: '인격 초기화', body: '기본 인격으로 복원했습니다.', level: 'info' });
+        pushPersonasToFleet(nextStore, { exec, appHome, fs, setShared, checking }).catch(() => {});
+        notify({ title: '인격 초기화 · 머신 동기화', body: '기본 인격으로 복원했습니다.', level: 'info' });
         closeModal();
       } catch (err) {
         notify({ title: '초기화 실패', body: String(err?.message || err), level: 'error' });

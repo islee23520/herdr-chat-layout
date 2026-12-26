@@ -50,7 +50,7 @@ export const renderTopQuickStrip = ({ view, t, stopDrag }) => {
         }
         view?.selectItem?.(e.live, false, cx);
       };
-      return h_flex().id(e.id).h(26).px(8).gap(6).items_center().rounded(6).max_w(172).flex_shrink(0)
+      return h_flex().id(e.id).h(26).px(7).gap(5).items_center().rounded(6).max_w(148).flex_shrink(0)
         .overflow_hidden().cursor_pointer().bg(baseBg).border(1).border_color(baseBd)
         .hover((st) => st.bg(e.active ? t.selected : t.hover).border_color(t.accent))
         .on_mouse_down('left', stopDrag).on_mouse_down('right', stopDrag)

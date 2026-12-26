@@ -74,22 +74,21 @@ export const normalizePersonaOverride = (raw) => {
     avatarIcon: typeof src.avatarIcon === 'string' && PERSONA_ICONS.includes(src.avatarIcon) ? src.avatarIcon : '',
     includeContext: Boolean(src.includeContext),
     seedOffset: Number.isInteger(src.seedOffset) && src.seedOffset >= 0 ? src.seedOffset : 0,
+    deleted: Boolean(src.deleted),
     updatedAt: Number.isFinite(upd) && upd > 0 ? Math.floor(upd) : 0,
   };
 };
 
 export const normalizePersonaStore = (raw) => {
   const src = raw && typeof raw === 'object' && raw.byAddress && typeof raw.byAddress === 'object' ? raw.byAddress : {};
-  const entries = [];
-  for (const [k, v] of Object.entries(src)) {
-    const addr = String(k || '').trim();
-    if (addr && v && typeof v === 'object') entries.push([addr, normalizePersonaOverride(v)]);
-  }
-  if (entries.length > MAX_PERSONA_ENTRIES) {
-    entries.sort((a, b) => (b[1].updatedAt - a[1].updatedAt) || a[0].localeCompare(b[0]));
-    entries.length = MAX_PERSONA_ENTRIES;
-  }
-  return { version: 1, byAddress: Object.fromEntries(entries) };
+  const canSrc = raw && typeof raw === 'object' && raw.byCanonical && typeof raw.byCanonical === 'object' ? raw.byCanonical : {};
+  const normMap = (obj) => {
+    const entries = Object.entries(obj).filter(([k, v]) => String(k || '').trim() && v && typeof v === 'object').map(([k, v]) => [String(k).trim(), normalizePersonaOverride(v)]);
+    if (entries.length > MAX_PERSONA_ENTRIES) { entries.sort((a, b) => (b[1].updatedAt - a[1].updatedAt) || a[0].localeCompare(b[0])); entries.length = MAX_PERSONA_ENTRIES; }
+    return Object.fromEntries(entries);
+  };
+  const byAddress = normMap(src), byCanonical = normMap(canSrc);
+  return Object.keys(byCanonical).length > 0 ? { version: 1, byAddress, byCanonical } : { version: 1, byAddress };
 };
 
 const pickUniqueHandle = (baseHandle, usedHandles) => {
@@ -132,7 +131,8 @@ export const resolveSessionPersona = (session, store = null, usedNames = null, u
   const shortAddr = bareAddr(address) || address;
   const rawName = String(session?.name || session?.tabLabel || session?.program?.name || shortAddr || 'Session');
   const rawOv = address ? store?.byAddress?.[address] : null;
-  const ov = rawOv && typeof rawOv === 'object' ? normalizePersonaOverride(rawOv) : null;
+  const normOv = rawOv && typeof rawOv === 'object' ? normalizePersonaOverride(rawOv) : null;
+  const ov = normOv && !normOv.deleted ? normOv : null;
   const seedOffset = ov?.seedOffset || 0;
   const seed = hashString(address || rawName);
   const runtime = inferSessionRole(session);
@@ -187,7 +187,7 @@ export const upsertPersonaOverride = (store, address, patch) => {
   const base = normalizePersonaStore(store);
   if (!addr) return base;
   const prev = base.byAddress[addr] || normalizePersonaOverride(null);
-  const nextEntry = normalizePersonaOverride({ ...prev, ...(patch || {}), updatedAt: Date.now() });
+  const nextEntry = normalizePersonaOverride({ ...prev, ...(patch || {}), deleted: false, updatedAt: Date.now() });
   return normalizePersonaStore({ ...base, byAddress: { ...base.byAddress, [addr]: nextEntry } });
 };
 
@@ -221,13 +221,17 @@ export const rerollPersona = (store, session, usedNames = null) => {
   return normalizePersonaStore({ ...base, byAddress: { ...base.byAddress, [addr]: nextEntry } });
 };
 
-export const resetPersona = (store, address) => {
-  const addr = String(address || '').trim();
-  const base = normalizePersonaStore(store);
-  if (!addr || !base.byAddress[addr]) return base;
-  const nextByAddress = { ...base.byAddress };
-  delete nextByAddress[addr];
-  return normalizePersonaStore({ ...base, byAddress: nextByAddress });
+export const resetPersona = (store, address, canonicalKey = '') => {
+  const addr = String(address || '').trim(), base = normalizePersonaStore(store);
+  if (!addr) return base;
+  const nextByAddress = { ...base.byAddress }; delete nextByAddress[addr];
+  const nextByCan = { ...(base.byCanonical || {}) };
+  if (canonicalKey || Object.keys(nextByCan).length > 0) {
+    const tomb = normalizePersonaOverride({ deleted: true, updatedAt: Date.now() });
+    if (canonicalKey) nextByCan[canonicalKey] = tomb;
+    for (const ck of Object.keys(nextByCan)) if (ck === addr || (!addr.includes('/') && ck.endsWith(`/${addr}`))) nextByCan[ck] = tomb;
+  }
+  return normalizePersonaStore({ ...base, byAddress: nextByAddress, byCanonical: nextByCan });
 };
 
 export const formatPersonaOutboundText = (text, persona) => {

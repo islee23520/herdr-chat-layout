@@ -1,5 +1,6 @@
-const SLASH_TOKEN_RE = /\/([^\s/]*)$/;
+const SLASH_TOKEN_RE = /([/$])([^\s/$]*)$/;
 const SLASH_ALLOW_BEFORE_RE = /[\s(\[{]|[^\x00-\x7F]/;
+const DOLLAR_IGNORE_RE = /^(?:\d|[A-Z_]{2,}$)/;
 const TTL_MS = 60000;
 
 export const BUILTIN_SLASH_MAP = {
@@ -47,12 +48,16 @@ export const detectSlashQuery = (draft, manualOpen = false, dismissedAt = null, 
   const prefix = raw.slice(0, end);
   const m = SLASH_TOKEN_RE.exec(prefix);
   if (m) {
-    const query = m[1] || '';
+    const trigger = m[1] === '$' ? '$' : '/';
+    const query = m[2] || '';
     const startIndex = end - query.length - 1;
     const before = startIndex > 0 ? prefix[startIndex - 1] : '';
-    if (!before || SLASH_ALLOW_BEFORE_RE.test(before)) {
+    const skipDollar = trigger === '$' && Boolean(query) && DOLLAR_IGNORE_RE.test(query);
+    if (!skipDollar && (!before || SLASH_ALLOW_BEFORE_RE.test(before))) {
       const isStandalone = startIndex === 0 && raw.slice(end).trim().length === 0;
-      return { open: true, query, startIndex, endIndex: end, isStandalone };
+      return trigger === '$'
+        ? { open: true, query, startIndex, endIndex: end, isStandalone, trigger: '$' }
+        : { open: true, query, startIndex, endIndex: end, isStandalone };
     }
   }
   if (manualOpen) {
@@ -63,8 +68,9 @@ export const detectSlashQuery = (draft, manualOpen = false, dismissedAt = null, 
 
 export const applySlashInsert = (draft, det, name) => {
   const s = String(draft || '');
-  const clean = formatSlashInsert(name).trimEnd();
-  if (det && det.startIndex >= 0 && det.endIndex >= det.startIndex && s[det.startIndex] === '/') {
+  const trigger = det?.trigger === '$' ? '$' : '/';
+  const clean = formatSlashInsert(name, trigger).trimEnd();
+  if (det && det.startIndex >= 0 && det.endIndex >= det.startIndex && (s[det.startIndex] === '/' || s[det.startIndex] === '$')) {
     const before = s.slice(0, det.startIndex);
     const after = s.slice(det.endIndex);
     const trail = after.startsWith(' ') ? '' : ' ';
@@ -78,12 +84,15 @@ export const applySlashInsert = (draft, det, name) => {
   return { text: `${before}${sep}${clean}${trail}${after}`, cursor: before.length + sep.length + clean.length + 1 };
 };
 
-export const rankSlashCommand = (cmd, query) => {
+export const rankSlashCommand = (cmd, query, trigger = '/') => {
   const q = String(query || '').trim().toLowerCase();
   const name = String(cmd?.name || '').toLowerCase();
   const desc = String(cmd?.description || '').toLowerCase();
   if (!name) return 0;
-  if (!q) return cmd?.source === 'builtin' ? 50 : 40;
+  if (!q) {
+    if (trigger === '$') return (cmd?.source === 'skill' || cmd?.source === 'project') ? 55 : 40;
+    return cmd?.source === 'builtin' ? 50 : 40;
+  }
   if (name === q) return 100;
   if (name.startsWith(q)) return 90;
   const parts = name.split(/[-_:]/);
@@ -93,12 +102,16 @@ export const rankSlashCommand = (cmd, query) => {
   return 0;
 };
 
-export const filterSlashCommands = (commands, query) => {
+export const filterSlashCommands = (commands, query, trigger = '/') => {
   const list = Array.isArray(commands) ? commands : [];
+  const preferSkill = trigger === '$';
+  const tieRank = (cmd) => (preferSkill
+    ? ((cmd?.source === 'skill' || cmd?.source === 'project') ? -1 : 0)
+    : (cmd?.source === 'builtin' ? -1 : 0));
   return list
-    .map((cmd, idx) => ({ cmd, score: rankSlashCommand(cmd, query), idx }))
+    .map((cmd, idx) => ({ cmd, score: rankSlashCommand(cmd, query, trigger), idx }))
     .filter((row) => row.score > 0)
-    .sort((a, b) => b.score - a.score || (a.cmd.source === 'builtin' ? -1 : 0) - (b.cmd.source === 'builtin' ? -1 : 0) || a.idx - b.idx)
+    .sort((a, b) => b.score - a.score || tieRank(a.cmd) - tieRank(b.cmd) || a.idx - b.idx)
     .map((row) => row.cmd);
 };
 
@@ -107,9 +120,10 @@ export const slashCacheKey = (target, provider, nativeCwd = '') => {
   return `${machine}|${provider || 'generic'}|${nativeCwd || target?.cwd || ''}`;
 };
 
-export const formatSlashInsert = (name) => {
-  const clean = String(name || '').replace(/^\/+/, '').trim();
-  return clean ? `/${clean} ` : '/';
+export const formatSlashInsert = (name, trigger = '/') => {
+  const pfx = trigger === '$' ? '$' : '/';
+  const clean = String(name || '').replace(/^[/\$]+/, '').trim();
+  return clean ? `${pfx}${clean} ` : pfx;
 };
 
 export class SlashCatalog {

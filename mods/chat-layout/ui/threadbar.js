@@ -1,7 +1,7 @@
 import { canPreview, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, openOverlay, props, run, setShared, shared } from 'herdr';
+import { hc, notify, openOverlay, props, run, setShared, settings, shared } from 'herdr';
 import { sendWithForceRetry } from '../lib/answer-dispatch.js';
 import { INSPECTOR_DATA_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
@@ -12,7 +12,7 @@ import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { formatSessionDisplayLabel, formatSessionMonogram } from '../lib/session-title.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
-import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { isCollapsed, syncMeasuredWidth, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { detectProvider } from '../providers/index.js';
 import { renderFeedTitleBar } from './feedbar.js';
 import { personaAccentColor } from './persona-avatar.js';
@@ -122,20 +122,11 @@ export const renderThreadBar = (ctx) => {
     .when(canPreview(), (e) => e.child(
       miniBtn('terminal-preview', 'Preview', false, t, (_ev, cx) => openPreview(view, cx), 'Windows 미디어/문서 미리보기')
     ))
-    .when(Boolean(activeTarget?.address && termProvider !== 'generic'), (e) => e.child(
-      miniBtn('th-slash-btn', '/', true, t, () => openOverlay({
-        mod: 'chat-layout',
-        props: { role: 'slash-picker', address: activeTarget.address, provider: termProvider, cwd: activeTarget.cwd || '', machine: termMachine },
-        kind: 'dialog', width: 540, height: 460,
-      }), '슬래시 커맨드 (/) 열기')
-    ))
-    .when(Boolean(activeTarget && !activeTarget.isSubAgent && (activeTarget.paneId || activeTarget.tabId)), (e) => e.child(
-      miniBtn('th-move-tab', 'Move', false, t, (_e, cx) => { cx.stop_propagation(); view.openMoveTo(cx, activeTarget); }, '다른 프로젝트/머신으로 이동')
-    ))
     .child(headerDivider(t))
     .child(viewModeToggle('th', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
 
   return v_flex().size_full().min_w(0).overflow_hidden().bg(t.chrome)
+    .on_size_change((sz, cx) => syncMeasuredWidth(view, 'feedWidth', sz?.width, settings()?.zoom, cx))
     .child(tabRow)
     .when(Boolean(titleBar), (e) => e.child(titleBar));
 };

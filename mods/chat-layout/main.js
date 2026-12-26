@@ -20,6 +20,7 @@ import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlas
 import { initImageViewer } from './lib/image-zoom.js';
 import { initLauncherState, hydrateDefaultAgent } from './lib/launcher.js';
 import { hydratePersonas } from './lib/personas.js';
+import { startPersonaSyncLoop } from './lib/persona-sync.js';
 import { roomSentKey } from './lib/project-room.js';
 import { openPersonaEditor, selectProjectRoom } from './lib/room-actions.js';
 import { hydratePins } from './lib/pins.js';
@@ -57,15 +58,14 @@ import { renderSlashOverlay } from './ui/slash-menu.js';
 import { renderSlotHeader } from './ui/slot-header.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
-import { openImageModal, renderArtifactViewer, renderFeedArtifactDepth, renderImageViewer } from './ui/viewers.js';
+import { isToastOverlayProps, maybeSuppressToast, openImageModal, renderArtifactViewer, renderChatToast, renderFeedArtifactDepth, renderImageViewer } from './ui/viewers.js';
 
 export default class Chat extends View {
   init(_props, cx) {
-    initChatViewDefaults(this, props(), ScrollHandle);
-    this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking }); this.slashCatalog = new SlashCatalog(); this.fileCatalog = new FileCatalog();
-    const role = props()?.role;
-    if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
-    if (role === 'top' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); hydrateSidebarState({ appHome, readTextFile, setShared, shared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
+    const p = props(); if (isToastOverlayProps(p)) { maybeSuppressToast(p); return; }
+    initChatViewDefaults(this, p, ScrollHandle); this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking }); this.slashCatalog = new SlashCatalog(); this.fileCatalog = new FileCatalog();
+    const role = p?.role; if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
+    if (role === 'top' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); startPersonaSyncLoop(this, cx, { exec, appHome, fs, readTextFile, shared, setShared, checking, visible: () => appWindow()?.visible }); hydrateSidebarState({ appHome, readTextFile, setShared, shared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (role === 'sidebar') initSidebarControls(this, cx, { InputState });
     else if (role === 'switcher') initKeySettings(this, cx, { InputState, checking });
     else if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
@@ -89,7 +89,7 @@ export default class Chat extends View {
   initFeed(cx) {
     const own = () => this.ownTarget();
     this.answerFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: own });
-    this.ta = TextareaState.new({ placeholder: '메시지 입력…   @ 파일   / 명령어' });
+    this.ta = TextareaState.new({ placeholder: '메시지 입력…   @ 파일   / · $ 스킬/명령어' });
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
       if (this.syncingDraft) return;
@@ -124,7 +124,7 @@ export default class Chat extends View {
   refreshNative(cx, target, forceScroll = false, force = false) { runNativeRefresh(this, cx, target, forceScroll, force); }
   refreshTranscript(cx, address, forceScroll = false) { runTranscriptRefresh(this, cx, address, forceScroll); }
   refreshSlash(cx, target, force = false) { runSlashRefresh(this, cx, target, force); }
-  insertSlashCommand(name, cx) { runSlashInsert(this, name, cx, this.ownTarget()?.address || ''); } sendSlashCommand(name, cx) { runSlashSend(this, name, this.ownTarget(), cx); }
+  insertSlashCommand(name, cx) { runSlashInsert(this, name, cx, this.ownTarget()?.address || ''); } sendSlashCommand(name, cx, trigger = '/') { runSlashSend(this, name, this.ownTarget(), cx, trigger); }
   toggleSlashMenu(cx) { toggleSlashMenu(this, this.ownTarget(), cx); } closeSlashMenu(cx) { this.slashManualOpen = false; this.slashDismissedAt = this.draft; cx.notify(); }
   moveSlashSel(delta, cx) { moveSlashSel(this, this.ownTarget(), delta, cx); } confirmSlashSel(cx, runNow) { confirmSlashSel(this, this.ownTarget(), cx, runNow); }
   setViewMode(mode, cx) { setExplicitView(this, mode, cx); } toggleChatTerminal(cx) { toggleExclusiveView(this, cx); } stepAgent(cx, delta) { stepAgentTarget(this, cx, delta); } stepSpace(cx, delta) { stepSpaceTarget(this, cx, delta); } stepTab(cx, delta) { stepTabTarget(this, cx, delta); } selectTabNum(cx, n) { selectTabByIndex(this, cx, n); }
@@ -210,6 +210,7 @@ export default class Chat extends View {
   render(cx) {
     this._renderCx = cx; const base = theme(), role = props()?.role;
     const t = base.background?.toLowerCase() === '#ffffff' ? { ...base, foreground: '#1d1d1f', chrome: '#f5f5f7', muted: '#5f636c', dim: '#737783', accent: '#0066cc', selected: '#e4effc', hover: '#ebedf1', border: '#e5e6e9', input: '#d7d9df' } : base;
+    if (isToastOverlayProps(props())) return renderChatToast({ t });
     if (role === 'history') return renderHistory(this, t);
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
     if (role === 'image-viewer') return renderImageViewer({ view: this, t });

@@ -180,8 +180,8 @@ export const buildComposerMenuState = ({
   }
   const fileItems = fileOpen ? (view.fileCatalog?.getFiltered?.(fileKey, fileDet.query) || []) : [];
   return {
-    slashOpen, slashLoading,
-    slashItems: slashOpen ? filterSlashCommands(view.slashCatalog?.getAny?.(slashKey, provider), slashDet.query) : [],
+    slashOpen, slashLoading, slashTrigger: slashDet.trigger || '/',
+    slashItems: slashOpen ? filterSlashCommands(view.slashCatalog?.getAny?.(slashKey, provider), slashDet.query, slashDet.trigger) : [],
     mentionDet, mentionOpen, mentionItems,
     doriMentionDet, doriMentionOpen, doriPickerOpen, doriRoom, doriMentionItems,
     personaMentionDet, personaMentionOpen, personaMentionItems,

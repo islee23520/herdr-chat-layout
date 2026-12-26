@@ -23,13 +23,13 @@ const renderToolEmblem = (persona, size, t, bgCutout) => {
   const fb = TOOL_FALLBACK[prov] || null;
   if (!prog?.icon && !fb) return null;
   const sem = semanticTokens(t);
-  const bSize = size >= 32 ? 15 : (size >= 28 ? 14 : 12);
-  const icSz = Math.max(8, bSize - 4);
+  const bSize = size >= 34 ? 13 : 11;
+  const icSz = Math.max(7, bSize - 3);
   const inner = prog?.icon
     ? (prog.tint ? svg(prog.icon).size(icSz).text_color(prog.color || t.foreground) : image(prog.icon).size(icSz))
     : uiIcon(fb.icon, icSz, (sem.dark ? fb.dark : fb.light) || t.muted);
-  return div().absolute().left(0).bottom(0).size(bSize).rounded(4).flex().items_center().justify_center()
-    .bg(prog?.tile || t.chrome).border(1.5).border_color(bgCutout || t.background)
+  return div().absolute().left(0).bottom(0).size(bSize).rounded(3).flex().items_center().justify_center()
+    .bg(prog?.tile || t.chrome).border(1).border_color(bgCutout || t.background)
     .child(inner);
 };
 
@@ -41,22 +41,23 @@ export const personaAvatar = (
 ) => {
   const sem = semanticTokens(t);
   const accent = personaAccentColor(persona?.colorIdx, t);
-  const radius = size >= 28 ? 8 : 6;
+  const radius = size >= 28 ? 8 : 5;
   const iconName = persona?.avatarIcon && persona.avatarIcon !== 'monogram' ? persona.avatarIcon : '';
-  const dotSize = size >= 28 ? 9 : 7;
+  const dotSize = size >= 34 ? 8 : (size >= 24 ? 7 : 6);
   const isActive = status === 'working' || status === 'blocked';
   const toolEl = showTool ? renderToolEmblem(persona, size, t, bgCutout) : null;
-  const hasBottomBadges = Boolean(toolEl || (showPresence && status));
-  const outerPad = hasBottomBadges && size >= 24 ? 2 : 0;
+  const hasDot = Boolean(showPresence && status);
+  const hasBottomBadges = Boolean(toolEl || hasDot);
+  const outerPad = hasBottomBadges && size >= 24 ? 4 : 0;
 
   let card = div().size(size).rounded(radius).flex().items_center().justify_center()
     .bg(alpha(accent, sem.dark ? 0.22 : 0.16))
     .border(1).border_color(alpha(accent, 0.55));
-  if (hasBottomBadges && size >= 24) card = card.pb(size >= 30 ? 4 : 3);
+  if (hasBottomBadges && size >= 24) card = card.pb(size >= 32 ? 6 : 5);
 
   const inner = iconName
-    ? uiIcon(iconName, Math.max(10, Math.round(size * 0.46)), accent)
-    : div().text_size(Math.max(8.5, Math.round(size * (hasBottomBadges ? 0.34 : 0.38)))).font_bold().text_color(accent)
+    ? uiIcon(iconName, Math.max(10, Math.round(size * 0.44)), accent)
+    : div().text_size(Math.max(8, Math.round(size * (hasBottomBadges && size >= 24 ? 0.32 : 0.38)))).font_bold().text_color(accent)
         .child(persona?.monogram || '?');
   card = card.child(inner);
 
@@ -66,9 +67,9 @@ export const personaAvatar = (
   if (onClick) wrap = wrap.cursor_pointer().on_click(onClick);
   if (toolEl) wrap = wrap.child(toolEl);
 
-  if (showPresence && status) {
+  if (hasDot && size >= 24) {
     let dotEl = div().absolute().right(0).bottom(0).size(dotSize).rounded(99)
-      .bg(statusColor(status, t)).border(1.5).border_color(bgCutout || t.background);
+      .bg(statusColor(status, t)).border(1).border_color(bgCutout || t.background);
     if (isActive) dotEl = dotEl.loop('opacity', { from: 0.4, to: 1, period: 1000 });
     wrap = wrap.child(dotEl);
   }

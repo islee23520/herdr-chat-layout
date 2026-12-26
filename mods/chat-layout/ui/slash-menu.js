@@ -18,13 +18,14 @@ const sourceTag = (src) => {
 };
 
 export const renderSlashMenu = (ctx) => {
-  const { view, t, target, slashItems, slashOpen, slashLoading } = ctx;
+  const { view, t, target, slashItems, slashOpen, slashLoading, slashTrigger = '/' } = ctx;
+  const pfx = slashTrigger === '$' ? '$' : '/';
   if (!slashOpen) return null;
   if (slashLoading && slashItems.length === 0) {
     return h_flex().mx(18).mb(4).px(12).py(8).gap(6).items_center().rounded(8)
       .bg(t.popover).border(1).border_color(t.border).shadow_md()
       .child(uiSpinner(11, t.accent))
-      .child(div().text_size(11.5).text_color(t.muted).child('슬래시 커맨드 불러오는 중…'));
+      .child(div().text_size(11.5).text_color(t.muted).child(pfx === '$' ? '스킬 목록 불러오는 중…' : '슬래시 커맨드 불러오는 중…'));
   }
   const n = slashItems.length;
   const sel = n > 0 ? Math.max(0, Math.min(view.slashSel, n - 1)) : 0;
@@ -36,7 +37,7 @@ export const renderSlashMenu = (ctx) => {
     .bg(t.popover).border(1).border_color(t.border).shadow_md()
     .child(
       n === 0
-        ? div().px(10).py(7).text_size(11.5).text_color(t.dim).child('일치하는 슬래시 커맨드가 없습니다.')
+        ? div().px(10).py(7).text_size(11.5).text_color(t.dim).child(pfx === '$' ? '일치하는 스킬이 없습니다.' : '일치하는 슬래시 커맨드가 없습니다.')
         : v_flex().gap(1).children(visible.map((cmd, k) => {
             const idx = top + k;
             const active = idx === sel;
@@ -48,14 +49,14 @@ export const renderSlashMenu = (ctx) => {
                 cx.stop_propagation();
                 view.insertSlashCommand(cmd.name, cx);
               })
-              .child(div().flex_shrink(0).text_size(12).font_semibold().text_color(active ? t.foreground : t.accent).child(`/${cmd.name}`))
+              .child(div().flex_shrink(0).text_size(12).font_semibold().text_color(active ? t.foreground : t.accent).child(`${pfx}${cmd.name}`))
               .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(cmd.description || ''))
               .when(Boolean(tag), (e) => e.child(badge(tag, t, cmd.source === 'project')))
               .child(h_flex().id(`slash-run-${idx}`).size(20).rounded(4).items_center().justify_center().flex_shrink(0)
                 .hover((st) => st.bg(t.raised))
                 .on_click((_e, cx) => {
                   cx.stop_propagation();
-                  view.sendSlashCommand(cmd.name, cx);
+                  view.sendSlashCommand(cmd.name, cx, pfx);
                 })
                 .child(uiIcon('corner-up-right', 11, t.muted)));
           }))

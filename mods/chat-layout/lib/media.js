@@ -1,5 +1,6 @@
 import { baseName, decodeBase64, fnvHash, homeRel, imageExt, slashed } from './format.js';
 import { execPythonProbe } from './py-transport.js';
+import { QUICKJS_SAFE_B64_MAX, fetchRemoteImageToDisk } from './remote-media.js';
 
 export const IMG_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg)(?:\?[^\s"'<>()]*)?$/i;
 export const isImgArt = (art) => art?.kind === 'image' || IMG_EXT_RE.test(String(art?.path || art?.name || ''));
@@ -200,11 +201,14 @@ export class ImageCacheManager {
       const res = await exec('curl', ['-fsSL', '--max-time', '10', '--max-filesize', '10485760', '-o', absDst, '--', ref.src], { timeout: 15000 }).catch(() => null);
       return res?.code === 0;
     }
+    await fs?.mkdir?.(cacheDir, { recursive: true }).catch(() => {});
+    const streamed = await fetchRemoteImageToDisk({ exec, machine: ref.machine, remotePath: ref.src, absDst, appHomePath, timeout: 25000 });
+    if (streamed.ok) return true;
     const pyRes = await execPythonProbe({ exec, source: REMOTE_B64_PY, args: [ref.src], machine: ref.machine, timeout: 15000, appHomePath });
     const shRes = pyRes?.code === 0 && pyRes.stdout
       ? pyRes
-      : await exec('sh', ['-c', 'p="$1"; case "$p" in "~/"*) p="$HOME/${p#~/}";; esac; [ -f "$p" ] && [ "$(wc -c < "$p")" -le 8388608 ] && base64 "$p"', '_', ref.src], { on: ref.machine, timeout: 15000 }).catch(() => null);
-    if (shRes?.code === 0 && shRes.stdout) {
+      : await exec('sh', ['-c', 'p="$1"; case "$p" in "~/"*) p="$HOME/${p#~/}";; esac; [ -f "$p" ] && [ "$(wc -c < "$p")" -le 655360 ] && base64 "$p"', '_', ref.src], { on: ref.machine, timeout: 15000 }).catch(() => null);
+    if (shRes?.code === 0 && shRes.stdout && shRes.stdout.length <= QUICKJS_SAFE_B64_MAX) {
       const bytes = decodeBase64(shRes.stdout);
       if (bytes.length > 0) {
         await fs.mkdir(cacheDir, { recursive: true });

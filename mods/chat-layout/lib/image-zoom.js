@@ -1,3 +1,5 @@
+import { buildPythonCandidates } from './py-transport.js';
+
 export const MIN_ZOOM = 0.15;
 export const MAX_ZOOM = 8;
 export const ZOOM_STEP = 1.25;
@@ -218,8 +220,8 @@ export const initImageViewer = (view, cx, propsObj, deps) => {
     if (/\.svg$/i.test(rel)) {
       sz = parseSvgSize(await deps.readTextFile(abs).catch(() => null));
     } else {
-      for (const py of ['python3', 'python']) {
-        const res = await deps.exec(py, ['-c', IMG_SIZE_PY, abs], { timeout: 5000 }).catch(() => null);
+      for (const [py, pre] of buildPythonCandidates(null, deps.appHome?.() || '')) {
+        const res = await deps.exec(py, [...pre, '-B', '-c', IMG_SIZE_PY, abs], { timeout: 5000 }).catch(() => null);
         if (res?.code === 0) {
           sz = parseSizeLine(res.stdout);
           if (sz) break;
