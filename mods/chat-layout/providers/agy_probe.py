@@ -1,7 +1,7 @@
 import hashlib, json, os, re, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from agy_discover import lookup_db_title, match_by_screen_hint, query_db_candidates, real_path as real
+from agy_discover import collect_pid_owners, conv_born_ts, is_owned_by_other_pid, lookup_db_title, match_by_screen_hint, proc_start_ts, query_db_candidates, real_path as real
 from agy_subagents import collect_dag_reports
 from agy_swarm import collect_dags_summary, collect_statusline_prefs, collect_swarm
 from agy_transcript import IMG_EXTS, parse_steps, read_tail_lines, reduce_transcript
@@ -41,16 +41,22 @@ def conv_mtime(agy_dir, cid, fallback_ts=0.0):
     return best
 
 
-def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0.0, home_norm="", space_hint="", screen_hint=""):
+def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0.0, home_norm="", space_hint="", screen_hint="", resume_id=""):
     def has_brain(cid):
         return bool(cid and os.path.isfile(os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl")))
-    def fresh_ok(cid, ts=0.0):
-        return created_s <= 0 or conv_mtime(agy_dir, cid, ts) >= (created_s - 30.0)
-    def base_eq(p):
-        return bool(space_hint and os.path.basename(str(p or "").rstrip("\\/")).lower() == space_hint)
-    if screen_hint:
-        scr_hit = match_by_screen_hint(agy_dir, screen_hint, has_brain, fresh_ok, now)
-        if scr_hit: return scr_hit[1], scr_hit[2], scr_hit[3]
+    eff_start_s = max(float(created_s or 0.0), proc_start_ts(fg_pid) if fg_pid > 0 else 0.0)
+    owners = collect_pid_owners(surface_base) if fg_pid > 0 else {}
+    def fresh_ok(cid, ts=0.0, check_born=True):
+        if is_owned_by_other_pid(cid, fg_pid, owners): return False
+        if eff_start_s > 0:
+            if conv_mtime(agy_dir, cid, ts) < (eff_start_s - 30.0): return False
+            if check_born:
+                born = conv_born_ts(agy_dir, cid)
+                if born > 0 and born < (eff_start_s - 60.0): return False
+        return True
+    def base_eq(p): return bool(space_hint and os.path.basename(str(p or "").rstrip("\\/")).lower() == space_hint)
+    rid = str(resume_id or "").strip().lower()
+    if rid and has_brain(rid): return rid, "resume_arg", ""
     if fg_pid > 0 and os.path.isdir(surface_base):
         best = None
         try:
@@ -68,15 +74,17 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
                 if best is None or sc > best[0]: best = (sc, cid, str(kw.get("cwd") or ""))
         except OSError: pass
         if best: return best[1], "pid", best[2]
+    if str(screen_hint or "").strip() == "__BLANK__": return "", "", ""
+    if screen_hint:
+        scr_hit = match_by_screen_hint(agy_dir, screen_hint, has_brain, lambda cid, ts=0.0: fresh_ok(cid, ts, False), now, fg_pid, owners)
+        if scr_hit: return scr_hit[1], scr_hit[2], scr_hit[3]
     if sl and isinstance(sl.get("conversation_id"), str) and cwd_norm and real(sl.get("cwd")) == cwd_norm:
         cid = sl["conversation_id"].strip()
-        if fresh_ok(cid, float(sl.get("ts") or 0)):
-            return cid, "statusline", str(sl.get("cwd") or "")
+        if fresh_ok(cid, float(sl.get("ts") or 0)): return cid, "statusline", str(sl.get("cwd") or "")
     broad = not cwd_norm or (home_norm and cwd_norm == home_norm)
     if broad and sl and isinstance(sl.get("conversation_id"), str) and base_eq(sl.get("cwd")):
         cid = sl["conversation_id"].strip()
-        if fresh_ok(cid, float(sl.get("ts") or 0)):
-            return cid, "statusline_space", str(sl.get("cwd") or "")
+        if fresh_ok(cid, float(sl.get("ts") or 0)): return cid, "statusline_space", str(sl.get("cwd") or "")
     if cwd_norm or broad:
         best_sc, best_cid, best_cwd, best_src = None, "", "", "surface_cwd"
         if os.path.isdir(surface_base):
@@ -93,7 +101,7 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
                     sc = (int(has_brain(cid)), 0, 0, 1, int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), ts if ts > 0 else conv_mtime(agy_dir, cid, ts))
                     if best_sc is None or sc > best_sc: best_sc, best_cid, best_cwd, best_src = sc, cid, kw_cwd, ("surface_cwd" if exact else "surface_space")
             except OSError: best_cid = ""
-        db_hit = query_db_candidates(agy_dir, cwd_norm, broad, base_eq, has_brain, fresh_ok, created_s, now)
+        db_hit = query_db_candidates(agy_dir, cwd_norm, broad, base_eq, has_brain, fresh_ok, eff_start_s, now, fg_pid, owners)
         if db_hit and (best_sc is None or db_hit[0] > best_sc):
             return db_hit[1], db_hit[2], db_hit[3]
         if best_cid and has_brain(best_cid): return best_cid, best_src, best_cwd
@@ -150,18 +158,14 @@ def collect_artifacts(brain_dir, art_paths):
                 return
     if brain_dir and os.path.isdir(brain_dir):
         try:
-            for fn in os.listdir(brain_dir):
-                add_art(os.path.join(brain_dir, fn), "artifact")
+            for fn in os.listdir(brain_dir): add_art(os.path.join(brain_dir, fn), "artifact")
             for sub_name, exts, src in (("scratch", IMG_EXTS + (".md",), "scratch"), (".user_uploaded", IMG_EXTS, "upload")):
                 sc = os.path.join(brain_dir, sub_name)
                 if os.path.isdir(sc):
                     for fn in os.listdir(sc):
-                        if fn.lower().endswith(exts):
-                            add_art(os.path.join(sc, fn), src)
-        except OSError:
-            pass
-    for ap in reversed(art_paths[-12:]):
-        add_art(ap, "artifact")
+                        if fn.lower().endswith(exts): add_art(os.path.join(sc, fn), src)
+        except OSError: pass
+    for ap in reversed(art_paths[-12:]): add_art(ap, "artifact")
     artifacts.sort(key=lambda x: x["mtime"], reverse=True)
     return artifacts[:80]
 
@@ -171,11 +175,9 @@ def collect_workspace(cwd_arg, conv_id, home, now, surface_base="", brain_dir=""
     cur = os.path.abspath(cwd_arg) if cwd_arg and os.path.isdir(cwd_arg) else ""
     roots = [cur] if cur else []
     for _ in range(6):
-        if not cur or os.path.dirname(cur) == cur:
-            break
+        if not cur or os.path.dirname(cur) == cur: break
         cur = os.path.dirname(cur)
-        if os.path.isdir(os.path.join(cur, ".omo")) or os.path.exists(os.path.join(cur, ".git")):
-            roots.append(cur)
+        if os.path.isdir(os.path.join(cur, ".omo")) or os.path.exists(os.path.join(cur, ".git")): roots.append(cur)
     scid = re.sub(r"[^A-Za-z0-9._-]+", "_", conv_id).strip("._")[:120] if conv_id else ""
     mem_dir = os.path.join(os.environ.get("OMO_MEMORY_HOME", "").strip() or os.path.join(home, ".omo", "memory"), "agents")
     for r in roots:
@@ -226,7 +228,7 @@ def infer_repo_from_brain(brain_dir, home_norm, space_hint=""):
 
 
 def main():
-    cwd_arg, bare_addr, space_hint, screen_hint = (sys.argv[1] if len(sys.argv) > 1 else ""), (sys.argv[2] if len(sys.argv) > 2 else ""), (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower(), (sys.argv[6] if len(sys.argv) > 6 else "")
+    cwd_arg, bare_addr, space_hint, screen_hint, resume_id = (sys.argv[1] if len(sys.argv) > 1 else ""), (sys.argv[2] if len(sys.argv) > 2 else ""), (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower(), (sys.argv[6] if len(sys.argv) > 6 else ""), (sys.argv[7] if len(sys.argv) > 7 else "").strip()
     try:
         fg_pid = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].strip() else 0
         created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
@@ -238,9 +240,8 @@ def main():
     surface_base = os.environ.get("OMO_SURFACE_BASE", "").strip() or os.path.join(tempfile.gettempdir(), "omo-native-surface")
     sl = read_json(os.path.join(agy_dir, "statusline-last.json")) or {}
     cfg = read_json(os.path.join(agy_dir, "settings.json")) or {}
-    conv_id, conv_source, res_cwd = resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid, created_s, home_norm, space_hint, screen_hint)
-    if not conv_id:
-        return print("null")
+    conv_id, conv_source, res_cwd = resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid, created_s, home_norm, space_hint, screen_hint, resume_id)
+    if not conv_id: return print("null")
     eff_cwd, sl_ok = res_cwd or (cwd_arg if cwd_norm and cwd_norm != home_norm else ""), bool(sl.get("conversation_id") == conv_id)
     cw = sl.get("context_window") if sl_ok and isinstance(sl.get("context_window"), dict) else {}
     ctx_pct = round(float(cw["used_percentage"]), 1) if isinstance(cw.get("used_percentage"), (int, float)) else None
@@ -248,13 +249,11 @@ def main():
     model_name, cycle_mode = sl_mdl or str(cfg.get("model") or ""), (str(sl.get("cycle_mode") or "") if sl_ok else "") or str(cfg.get("agentMode") or "")
     brain_dir = os.path.join(agy_dir, "brain", conv_id)
     turns, todos, recent_subs, art_paths, pending_prompt = reduce_transcript(brain_dir, model_name)
-    if not eff_cwd or real(eff_cwd) == home_norm:
-        eff_cwd = infer_repo_from_brain(brain_dir, home_norm, space_hint) or eff_cwd
+    if not eff_cwd or real(eff_cwd) == home_norm: eff_cwd = infer_repo_from_brain(brain_dir, home_norm, space_hint) or eff_cwd
     sdir = os.path.join(surface_base, hashlib.sha256(conv_id.encode("utf-8", "replace")).hexdigest()[:24])
     if todos is None:
         tdoc = read_json(os.path.join(sdir, "active_todos.json")) or {}
-        if (now - float(tdoc.get("ts") or 0)) <= 21600:
-            todos = parse_steps(tdoc.get("incomplete_json"))
+        if (now - float(tdoc.get("ts") or 0)) <= 21600: todos = parse_steps(tdoc.get("incomplete_json"))
     kw_doc = read_json(os.path.join(sdir, "active_keyword.json"))
     raw_kw = kw_doc.get("keywords") if kw_doc and (now - float(kw_doc.get("ts") or 0)) < 1800 else ""
     kws = [str(x).strip().upper() for x in (raw_kw if isinstance(raw_kw, list) else str(raw_kw or "").split(",")) if str(x).strip()]

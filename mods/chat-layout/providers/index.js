@@ -71,16 +71,36 @@ const loadProbeScript = async (provider) => {
   return src;
 };
 
+const UUID_RE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const extractResumeId = (argv) => {
+  if (!Array.isArray(argv)) return '';
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = String(argv[i] || '').trim();
+    const eq = /^(?:--resume|--conversation|-r)=(.+)$/i.exec(a);
+    if (eq && UUID_RE.test(eq[1].trim())) return eq[1].trim().toLowerCase();
+    if (/^(?:--resume|--conversation|-r)$/i.test(a) && UUID_RE.test(String(argv[i + 1] || '').trim())) return String(argv[i + 1]).trim().toLowerCase();
+    if (a.toLowerCase() === 'resume') {
+      const cand = String(argv[i + 1] === '--all' ? argv[i + 2] : argv[i + 1] || '').trim();
+      if (UUID_RE.test(cand)) return cand.toLowerCase();
+    }
+  }
+  return '';
+};
+
 const extractScreenHint = (rawScreenText) => {
-  const skip = /^(?:[─━═│┌┐└┘├┤┬┴┼▀▄█░▒▓\s>❯$#•·*+\-=~|]+|Antigravity CLI|Gemini |Google AI|Statusline error|Full logs at|ctrl\+|alt\+|shift\+|esc |Type |Ask )/i;
-  const lines = String(rawScreenText || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').split(/\r?\n/)
+  const raw = String(rawScreenText || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
+  if (!raw.trim()) return '';
+  const skip = /^(?:[─━═│┌┐└┘├┤┬┴┼▀▄█░▒▓\s>❯$#•·*+\-=~|]+|Antigravity(?:\s+CLI)?|Gemini\s|Claude\s|GPT-|Codex|OpenAI|Google AI|Statusline|Full logs at|ctrl\+|alt\+|shift\+|esc\s|Type\s|Ask\s|Try\s|Use\s|Press\s|Tip:|Welcome|MCP|accept-edits|Ctx\s+\d|G5h\s|G7d\s|3P\d|codex\s+7d|claude\s+7d|mem:|dag\s+\d|\/(?:help|plan|goal|boost|compact|resume|model|clear))/i;
+  const pathLike = /(?:^~?\/(?:home|Users|tmp|var|opt|usr|etc)\/|[A-Za-z]:\\|https?:\/\/)/;
+  const lines = raw.split(/\r?\n/)
     .map((s) => s.replace(/^[│┃\s•·>❯]+/, '').trim())
-    .filter((s) => s.length >= 12 && s.length <= 90 && !skip.test(s) && /[A-Za-z가-힣]{4}/.test(s));
+    .filter((s) => s.length >= 14 && s.length <= 90 && !skip.test(s) && !pathLike.test(s) && /[A-Za-z가-힣]{5}/.test(s));
   const picked = [];
   for (let i = lines.length - 1; i >= 0 && picked.length < 4; i -= 1) {
-    const clean = lines[i].slice(0, 48).trim();
-    if (clean.length >= 10 && !picked.includes(clean)) picked.push(clean);
+    const clean = lines[i].slice(0, 56).trim();
+    if (clean.length >= 14 && !picked.includes(clean)) picked.push(clean);
   }
+  if (picked.length === 0) return '__BLANK__';
   return picked.join('\n');
 };
 
@@ -96,8 +116,9 @@ const runProbeScript = async (provider, target, rawScreenText = '') => {
   const fgPid = target.fgPid ? String(target.fgPid) : '';
   const createdMs = target.createdMs ? String(target.createdMs) : '';
   const spaceHint = String(target.spaceName || '').trim();
-  const screenHint = provider === 'agy' ? extractScreenHint(rawScreenText) : '';
-  const args = screenHint ? [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint] : [cwd, bareAddr, fgPid, createdMs, spaceHint];
+  const screenHint = extractScreenHint(rawScreenText);
+  const resumeId = extractResumeId(target.fgArgv);
+  const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeId];
   const res = await runRemotePy(src, args, machine, 10000, scriptPath);
   return parseProbeJson(res?.stdout);
 };

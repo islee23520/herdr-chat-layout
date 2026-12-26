@@ -1,9 +1,17 @@
+import datetime
 import glob
 import json
 import os
 
 OMO_IO_ERR = (OSError, ValueError, TypeError, KeyError)
 OMO_IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+
+
+def _omo_iso_ts(raw):
+    s = str(raw or "").strip()
+    if not s or s.startswith("0001-01-01"): return 0.0
+    try: return datetime.datetime.fromisoformat(s[:-1] + "+00:00" if s.endswith("Z") else s).timestamp()
+    except (ValueError, TypeError, OverflowError): return 0.0
 
 
 def omo_read_tail(p, max_bytes=1572864):
@@ -14,39 +22,35 @@ def omo_read_tail(p, max_bytes=1572864):
                 f.seek(sz - max_bytes)
                 f.readline()
             return f.read().splitlines()
-    except OSError:
-        return []
+    except OSError: return []
 
 
 def omo_real(p):
-    try:
-        return os.path.normcase(os.path.realpath(p)) if p else ""
-    except OSError:
-        return ""
+    try: return os.path.normcase(os.path.realpath(p)) if p else ""
+    except OSError: return ""
 
 
-def find_omo_session(agent_dir, cwd_norm, created_s=0.0):
+def find_omo_session(agent_dir, cwd_norm, created_s=0.0, screen_hint="", resume_id=""):
     pattern = os.path.join(agent_dir, "sessions", "*", "*.jsonl")
-    try:
-        files = sorted(glob.glob(pattern), key=lambda p: os.path.getmtime(p), reverse=True)[:40]
-    except OSError:
-        return ""
+    try: files = sorted(glob.glob(pattern), key=lambda p: os.path.getmtime(p), reverse=True)[:40]
+    except OSError: return ""
+    rid = str(resume_id or "").strip().lower()
+    if rid:
+        for fp in files:
+            if rid in os.path.basename(fp).lower(): return fp
+    if str(screen_hint or "").strip() == "__BLANK__" or not cwd_norm: return ""
     for fp in files:
         if created_s > 0:
             try:
-                if os.path.getmtime(fp) < (created_s - 30.0):
-                    continue
-            except OSError:
-                continue
+                if os.path.getmtime(fp) < (created_s - 30.0): continue
+            except OSError: continue
         try:
-            with open(fp, "r", encoding="utf-8", errors="replace") as f:
-                first = f.readline()
-            obj = json.loads(first)
+            with open(fp, "r", encoding="utf-8", errors="replace") as f: obj = json.loads(f.readline())
             if isinstance(obj, dict) and obj.get("type") == "session":
-                if not cwd_norm or omo_real(obj.get("cwd")) == cwd_norm:
-                    return fp
-        except OMO_IO_ERR:
-            continue
+                born_ts = _omo_iso_ts(obj.get("timestamp"))
+                if created_s > 0 and born_ts > 0 and born_ts < (created_s - 60.0): continue
+                if omo_real(obj.get("cwd")) == cwd_norm: return fp
+        except OMO_IO_ERR: continue
     return ""
 
 

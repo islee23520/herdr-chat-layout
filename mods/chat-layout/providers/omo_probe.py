@@ -175,11 +175,13 @@ def main():
         created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
     except ValueError:
         created_s = 0.0
+    screen_hint = sys.argv[6] if len(sys.argv) > 6 else ""
+    resume_id = (sys.argv[7] if len(sys.argv) > 7 else "").strip()
     home = os.path.expanduser("~")
     root = find_root(cwd_arg)
     now = time.time()
     agent_dir = resolve_omo_agent_dir(home)
-    sess_fp = find_omo_session(agent_dir, real(cwd_arg), created_s)
+    sess_fp = find_omo_session(agent_dir, real(cwd_arg), created_s, screen_hint, resume_id)
     sess = reduce_omo_session(sess_fp) if sess_fp else {}
     goal, goal_todos = load_latest_goal(root) if root else (None, [])
     plan = load_plan(root) if root else None

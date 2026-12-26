@@ -1,3 +1,4 @@
+import datetime
 import glob
 import json
 import os
@@ -8,6 +9,41 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from codex_transcript import CDX_IMG_EXTS, codex_fmt_dur, reduce_codex_rollout
 
 IO_ERR = (OSError, ValueError, TypeError, KeyError)
+
+
+def parse_iso_ts(raw):
+    s = str(raw or "").strip()
+    if not s or s.startswith("0001-01-01"):
+        return 0.0
+    try:
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        return datetime.datetime.fromisoformat(s).timestamp()
+    except (ValueError, TypeError, OverflowError):
+        return 0.0
+
+
+def proc_start_ts(pid):
+    try:
+        p = int(pid or 0)
+        if p <= 0 or not os.path.isfile(f"/proc/{p}/stat"):
+            return 0.0
+        with open(f"/proc/{p}/stat", "r", encoding="utf-8", errors="replace") as fh:
+            raw = fh.read()
+        end = raw.rfind(")")
+        if end < 0:
+            return 0.0
+        ticks = int(raw[end + 2:].split()[19])
+        clk = float(os.sysconf("SC_CLK_TCK") or 100)
+        btime = 0.0
+        with open("/proc/stat", "r", encoding="utf-8", errors="replace") as fh:
+            for ln in fh:
+                if ln.startswith("btime "):
+                    btime = float(ln.split()[1])
+                    break
+        return btime + (ticks / clk) if btime > 0 else 0.0
+    except (OSError, ValueError, IndexError, AttributeError):
+        return 0.0
 
 
 def read_json(p):
@@ -26,10 +62,22 @@ def real(p):
         return ""
 
 
-def find_rollout(codex_home, cwd_norm, created_s=0.0, home_norm="", space_hint=""):
+def find_rollout(codex_home, cwd_norm, created_s=0.0, home_norm="", space_hint="", screen_hint="", resume_id=""):
     pattern = os.path.join(codex_home, "sessions", "*", "*", "*", "rollout-*.jsonl")
     files = sorted(glob.glob(pattern), key=lambda p: os.path.getmtime(p), reverse=True)[:40]
-    fallback_hit = None
+    rid = str(resume_id or "").strip().lower()
+    if rid:
+        for fp in files:
+            if rid in os.path.basename(fp).lower():
+                try:
+                    with open(fp, "r", encoding="utf-8", errors="replace") as f:
+                        first = json.loads(f.readline() or "{}")
+                    pl = first.get("payload") if isinstance(first.get("payload"), dict) else {}
+                    return fp, pl, str(pl.get("cwd") or "")
+                except IO_ERR:
+                    continue
+    if str(screen_hint or "").strip() == "__BLANK__":
+        return "", {}, ""
     for fp in files:
         if created_s > 0:
             try:
@@ -38,7 +86,7 @@ def find_rollout(codex_home, cwd_norm, created_s=0.0, home_norm="", space_hint="
             except OSError:
                 continue
         try:
-            meta, fallback_cwd = {}, ""
+            meta, fallback_cwd, born_ts = {}, "", 0.0
             with open(fp, "r", encoding="utf-8", errors="replace") as f:
                 for _ in range(12):
                     line = f.readline()
@@ -50,22 +98,22 @@ def find_rollout(codex_home, cwd_norm, created_s=0.0, home_norm="", space_hint="
                     pl = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
                     if obj.get("type") == "session_meta" and not meta:
                         meta = pl
+                        born_ts = parse_iso_ts(pl.get("timestamp") or obj.get("timestamp"))
                     elif obj.get("type") == "turn_context" and pl.get("cwd") and not fallback_cwd:
                         fallback_cwd = str(pl["cwd"])
                     if meta and (meta.get("cwd") or fallback_cwd):
                         break
             if meta:
+                if created_s > 0 and born_ts > 0 and born_ts < (created_s - 60.0):
+                    continue
                 cand_cwd = str(meta.get("cwd") or fallback_cwd or "")
-                if not cwd_norm or real(cand_cwd) == cwd_norm:
+                if cwd_norm and real(cand_cwd) == cwd_norm:
                     return fp, meta, cand_cwd
-                if home_norm and cwd_norm == home_norm:
-                    if space_hint and os.path.basename(cand_cwd.rstrip("\\/")).lower() == space_hint:
-                        return fp, meta, cand_cwd
-                    if not space_hint and fallback_hit is None:
-                        fallback_hit = (fp, meta, cand_cwd)
+                if home_norm and cwd_norm == home_norm and space_hint and os.path.basename(cand_cwd.rstrip("\\/")).lower() == space_hint:
+                    return fp, meta, cand_cwd
         except IO_ERR:
             continue
-    return fallback_hit or ("", {}, "")
+    return "", {}, ""
 
 
 def collect_codex_artifacts(cwd_arg, art_paths):
@@ -88,14 +136,18 @@ def collect_codex_artifacts(cwd_arg, art_paths):
 def main():
     cwd_arg = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
+        fg_pid = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].strip() else 0
         created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
     except ValueError:
-        created_s = 0.0
+        fg_pid, created_s = 0, 0.0
+    eff_start_s = max(created_s, proc_start_ts(fg_pid) if fg_pid > 0 else 0.0)
     space_hint = (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower()
+    screen_hint = sys.argv[6] if len(sys.argv) > 6 else ""
+    resume_id = (sys.argv[7] if len(sys.argv) > 7 else "").strip()
     home = os.path.expanduser("~")
     codex_home = os.environ.get("CODEX_HOME", "").strip() or os.path.join(home, ".codex")
     now = time.time()
-    fp, meta, res_cwd = find_rollout(codex_home, real(cwd_arg), created_s, real(home), space_hint)
+    fp, meta, res_cwd = find_rollout(codex_home, real(cwd_arg), eff_start_s, real(home), space_hint, screen_hint, resume_id)
     if not fp:
         print("null")
         return

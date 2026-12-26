@@ -137,6 +137,7 @@ export const describeSubTerminal = (tm, parentItem) => {
     machine: tm.address?.includes('/') ? tm.address.split('/')[0] : null,
     cwd,
     fgPid: tm.foreground?.pid || null,
+    fgArgv: Array.isArray(tm.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm.argv) ? tm.argv : null),
     createdMs: tm.created_ms || null,
     spaceId: parentItem?.spaceId || '',
     tabId: parentItem?.tabId || null,
@@ -213,6 +214,7 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals) =
       item.cwd = liveCwd;
       item.folder = shortPath(liveCwd);
       item.fgPid = tm?.foreground?.pid || null;
+      item.fgArgv = Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm?.argv) ? tm.argv : null);
       item.createdMs = tm?.created_ms || null;
       item.tmAgent = tm?.agent || null;
       item.tmTemplate = tm?.template || null;
@@ -253,7 +255,7 @@ export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, saved
     const orphan = (allAgents || []).filter(isRealAgent).find((a) => a.address === savedAddr);
     if (orphan && !orphan.space && (!orphan.pane || !paneMap?.has(orphan.pane))) {
       const base = describeAgent(orphan, paneMap || new Map()), cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
-      return { ...base, paneId: paneMap?.has(orphan.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };
+      return { ...base, paneId: paneMap?.has(orphan.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, fgArgv: Array.isArray(liveTm?.foreground?.argv) ? liveTm.foreground.argv : (Array.isArray(liveTm?.argv) ? liveTm.argv : null), createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };
     }
     if (liveTm) return describeSubTerminal(liveTm, null);
   }
