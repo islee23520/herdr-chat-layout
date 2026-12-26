@@ -173,7 +173,7 @@ export const sendRoomMessage = (view, roomTarget, sessions = [], personaMap = ne
 };
 
 export const openPersonaEditor = (session, persona, { openOverlay } = {}) => openOverlay?.({
-  mod: 'chat-layout', kind: 'dialog', width: 480, height: 620,
+  mod: 'chat-layout', kind: 'dialog', width: 480, height: 560,
   props: {
     role: 'persona-editor', address: session?.address || persona?.address || '',
     shortAddr: persona?.shortAddr || '', rawName: persona?.rawName || session?.name || '',

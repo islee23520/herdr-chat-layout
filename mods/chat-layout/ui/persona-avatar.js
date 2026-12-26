@@ -1,7 +1,7 @@
 import { div, image, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
-import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
+import { resolveTeammateForSession, resolveTeammateStudioBg } from '../lib/teammate-avatars.js';
 import { uiIcon } from './primitives.js';
 
 const TOOL_FALLBACK = {
@@ -43,8 +43,9 @@ export const personaAvatar = (
   const sem = semanticTokens(t);
   const teammate = resolveTeammateForSession(persona);
   const accent = personaAccentColor(persona?.colorIdx, t);
-  const iconName = persona?.avatarIcon && persona.avatarIcon !== 'monogram' ? persona.avatarIcon : '';
+  const iconName = !persona?.teammateId && persona?.avatarIcon && persona.avatarIcon !== 'monogram' ? persona.avatarIcon : '';
   const usePortrait = !iconName && Boolean(teammate?.avatarPath);
+  const studioBg = usePortrait ? resolveTeammateStudioBg(teammate, persona?.colorIdx, Boolean(persona?.isCustomColor)) : null;
   const radius = usePortrait ? 99 : (size >= 28 ? 8 : 5);
   const dotSize = size >= 34 ? 8 : (size >= 24 ? 7 : 6);
   const isActive = status === 'working' || status === 'blocked';
@@ -54,7 +55,7 @@ export const personaAvatar = (
   const outerPad = hasBottomBadges && size >= 24 ? 4 : 0;
 
   let card = div().size(size).rounded(radius).overflow_hidden().flex().items_center().justify_center()
-    .bg(usePortrait ? '#f3f6fa' : alpha(accent, sem.dark ? 0.22 : 0.16))
+    .bg(usePortrait ? studioBg : alpha(accent, sem.dark ? 0.22 : 0.16))
     .border(1).border_color(alpha(accent, usePortrait ? 0.72 : 0.55));
   if (!usePortrait && hasBottomBadges && size >= 24) card = card.pb(size >= 32 ? 6 : 5);
 

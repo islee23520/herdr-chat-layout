@@ -285,7 +285,7 @@ describe('openPersonaEditor, selectProjectRoom & mention helpers', () => {
       mod: 'chat-layout',
       kind: 'dialog',
       width: 480,
-      height: 620,
+      height: 560,
       props: {
         role: 'persona-editor',
         address: 'm/t1',

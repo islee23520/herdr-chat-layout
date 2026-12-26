@@ -5,18 +5,32 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { TEAMMATE_CAST, fnv1a32, resolveTeammateForSession, teammateForKey } from '../mods/chat-layout/lib/teammate-avatars.js';
+import { STUDIO_BG_SWATCHES, TEAMMATE_CAST, fnv1a32, resolveTeammateForSession, resolveTeammateStudioBg, teammateForKey } from '../mods/chat-layout/lib/teammate-avatars.js';
+import { buildPersonaEditorSavePatch, resolveSessionPersona, upsertPersonaOverride } from '../mods/chat-layout/lib/personas.js';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { appendDoriSummonTurn, buildDoriSummonBridgeText, getDoriSummonTurns, parseDoriSummonCommand } from '../mods/chat-layout/lib/dori-summon.js';
 import { normalizeConcurrencyCap, normalizeOrchestrationGraph } from '../mods/chat-layout/lib/orchestration-graph.js';
 
-test('TEAMMATE_CAST has 8 distinct avatars with bundled PNG files and deterministic FNV-1a parity', () => {
+test('TEAMMATE_CAST has 8 distinct avatars with colored studio backgrounds and deterministic FNV-1a parity', () => {
   assert.equal(TEAMMATE_CAST.length, 8);
+  assert.equal(STUDIO_BG_SWATCHES.length, 8);
   assert.equal(fnv1a32('t1a'), 3145770005);
   assert.equal(teammateForKey('t1a').id, resolveTeammateForSession({ address: 'remote-box/t1a' }).id);
   for (const tm of TEAMMATE_CAST) {
     assert.ok(fs.existsSync(path.join(REPO_ROOT, tm.avatarPath)), `missing ${tm.avatarPath}`);
+    assert.match(tm.bg, /^#[0-9a-f]{6}$/i);
+    assert.notEqual(tm.bg.toLowerCase(), '#ffffff');
+    assert.notEqual(tm.bg.toLowerCase(), '#f3f6fa');
   }
+  assert.equal(resolveTeammateStudioBg(TEAMMATE_CAST[0], 3, false), TEAMMATE_CAST[0].bg);
+  assert.equal(resolveTeammateStudioBg(TEAMMATE_CAST[0], 3, true), STUDIO_BG_SWATCHES[3]);
+
+  const patch = buildPersonaEditorSavePatch({ name: 'Custom', colorIdx: 2, colorTouched: true, teammateId: 'yuna' });
+  const store = upsertPersonaOverride(null, 'local/t9', patch);
+  const resolved = resolveSessionPersona({ address: 'local/t9', name: 'agy' }, store);
+  assert.equal(resolved.teammateId, 'yuna');
+  assert.equal(resolved.isCustomColor, true);
+  assert.equal(resolveTeammateForSession(resolved).id, 'yuna');
 });
 
 test('parseDoriSummonCommand and summon turn helpers support inline Direct Bot summon in any session', () => {

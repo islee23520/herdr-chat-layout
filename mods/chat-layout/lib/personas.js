@@ -72,6 +72,7 @@ export const normalizePersonaOverride = (raw) => {
     bio: typeof src.bio === 'string' ? src.bio.trim().slice(0, 120) : '',
     colorIdx: Number.isInteger(src.colorIdx) && src.colorIdx >= 0 && src.colorIdx < PERSONA_COLOR_COUNT ? src.colorIdx : null,
     avatarIcon: typeof src.avatarIcon === 'string' && PERSONA_ICONS.includes(src.avatarIcon) ? src.avatarIcon : '',
+    teammateId: typeof src.teammateId === 'string' ? src.teammateId.trim().toLowerCase().slice(0, 16) : '',
     includeContext: Boolean(src.includeContext),
     seedOffset: Number.isInteger(src.seedOffset) && src.seedOffset >= 0 ? src.seedOffset : 0,
     deleted: Boolean(src.deleted),
@@ -148,14 +149,15 @@ export const resolveSessionPersona = (session, store = null, usedNames = null, u
   if (usedNames instanceof Set) usedNames.add(displayName.toLowerCase());
   const handle = pickUniqueHandle(slugifyHandle(ov?.handle || displayName, 'agent'), usedHandles);
   if (usedHandles instanceof Set) usedHandles.add(handle);
-  const colorIdx = ov?.colorIdx !== null && ov?.colorIdx !== undefined ? ov.colorIdx : (seed + seedOffset) % PERSONA_COLOR_COUNT;
+  const isCustomColor = ov?.colorIdx !== null && ov?.colorIdx !== undefined;
+  const colorIdx = isCustomColor ? ov.colorIdx : (seed + seedOffset) % PERSONA_COLOR_COUNT;
   const includeContext = Boolean(ov?.includeContext);
-  const isCustom = Boolean(ov && (ov.displayName || ov.handle || ov.role || ov.bio || ov.colorIdx !== null || ov.avatarIcon || includeContext || seedOffset > 0));
+  const isCustom = Boolean(ov && (ov.displayName || ov.handle || ov.role || ov.bio || isCustomColor || ov.avatarIcon || ov.teammateId || includeContext || seedOffset > 0));
   const monogram = displayName === runtime ? (RT_MONO[runtime] || makeMonogram(runtime)) : makeMonogram(displayName);
   return {
     address, shortAddr, displayName, handle, role: jobTitle, jobTitle, sessionTitle, duty: ov?.bio || sessionTitle,
-    runtime, provider, program: session?.program || null, bio: ov?.bio || '', colorIdx,
-    avatarIcon: ov?.avatarIcon || 'monogram', monogram, includeContext, isCustom, seedOffset, rawName,
+    runtime, provider, program: session?.program || null, bio: ov?.bio || '', colorIdx, isCustomColor,
+    teammateId: ov?.teammateId || '', avatarIcon: ov?.avatarIcon || 'monogram', monogram, includeContext, isCustom, seedOffset, rawName,
   };
 };
 
@@ -193,14 +195,15 @@ export const upsertPersonaOverride = (store, address, patch) => {
 
 export const buildPersonaEditorSavePatch = ({
   existingOverride = null, name = '', handle = '', role = '', bio = '',
-  colorIdx = 0, avatarIcon = 'monogram', includeContext = false, seedOffset = 0, roleTouched = false,
+  colorIdx = 0, colorTouched = true, avatarIcon = 'monogram', teammateId = '', includeContext = false, seedOffset = 0, roleTouched = false,
 } = {}) => ({
   displayName: String(name || '').trim(),
   handle: slugifyHandle(handle || name, 'agent'),
   role: roleTouched ? String(role || '').trim() : String(existingOverride?.role || '').trim(),
   bio: String(bio || '').trim(),
-  colorIdx: Number.isInteger(colorIdx) ? colorIdx : 0,
+  colorIdx: colorTouched ? (Number.isInteger(colorIdx) ? colorIdx : 0) : (existingOverride?.colorIdx ?? null),
   avatarIcon: PERSONA_ICONS.includes(avatarIcon) ? avatarIcon : 'monogram',
+  teammateId: String(teammateId || '').trim().toLowerCase(),
   includeContext: Boolean(includeContext),
   seedOffset: Number.isInteger(seedOffset) && seedOffset >= 0 ? seedOffset : 0,
 });
