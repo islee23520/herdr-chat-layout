@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { applySlashInsert, detectSlashQuery, filterSlashCommands, formatSlashInsert } from '../mods/chat-layout/lib/slash.js';
 import { extractMagicKeywords, rainbowCharPairs, rainbowPalette, tokenizeRainbowLines } from '../mods/chat-layout/lib/keyword-highlight.js';
@@ -130,5 +133,38 @@ test('layout toast slot and Omarchy XKB toggle-thread variants are configured', 
   for (const chord of ['ctrl-shift-\\', 'ctrl-shift-|', 'ctrl-|', 'ctrl-shift-bar', 'ctrl-bar', 'ctrl-shift-backslash']) {
     assert.equal(keys[chord], 'chat-layout.toggle-thread');
     assert.ok(toggleDef.defaults.includes(chord));
+  }
+});
+
+test('agy collect_artifacts discovers .tempmediaStorage, nested scratch/subfolders, and turn media/mentions without duplicates', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hcl-art-scan-'));
+  try {
+    const tempMedia = path.join(dir, '.tempmediaStorage');
+    const nestedScratch = path.join(dir, 'scratch', 'batch1_views');
+    const reportDir = path.join(dir, 'reports');
+    const extDir = path.join(dir, 'ext');
+    for (const d of [tempMedia, nestedScratch, reportDir, extDir]) fs.mkdirSync(d, { recursive: true });
+    const img1 = path.join(tempMedia, 'media_01.png');
+    const img2 = path.join(nestedScratch, 'render_front.png');
+    const doc1 = path.join(reportDir, 'audit.md');
+    const extDoc = path.join(extDir, 'evidence.md');
+    for (const f of [img1, img2, doc1, extDoc]) fs.writeFileSync(f, 'x');
+    const provDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../mods/chat-layout/providers');
+    const py = [
+      'import json, sys',
+      `sys.path.insert(0, ${JSON.stringify(provDir)})`,
+      'from agy_swarm import collect_artifacts',
+      `turns = [{"role": "agent", "media": [{"uri": ${JSON.stringify(img1)}}], "text": "See " + ${JSON.stringify(extDoc)}}]`,
+      `print(json.dumps(collect_artifacts(${JSON.stringify(dir)}, [], turns)))`,
+    ].join('\n');
+    const out = JSON.parse(execFileSync('python3', ['-B', '-c', py], { encoding: 'utf8' }));
+    const names = out.map((x) => x.name);
+    assert.ok(names.includes('media_01.png'));
+    assert.ok(names.includes('render_front.png'));
+    assert.ok(names.includes('audit.md'));
+    assert.ok(names.includes('evidence.md'));
+    assert.equal(names.filter((n) => n === 'media_01.png').length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

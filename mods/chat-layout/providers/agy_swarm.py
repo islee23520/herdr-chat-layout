@@ -198,3 +198,65 @@ def collect_statusline_prefs(agy_dir):
         out["stackWithDefault"] = bool(sl.get("stack_with_default"))
     return out or None
 
+
+_ART_SKIP_DIRS = {".system_generated", "__pycache__", "node_modules", ".git"}
+_ART_IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+_ART_MD_EXTS = (".md", ".txt", ".json")
+_ART_TEXT_RE = re.compile(r"(?:file://|[A-Za-z]:[\\/]|/(?!dev/|proc/|sys/))[^\s\"'<>()\[\]]+\.(?:png|jpe?g|gif|webp|bmp|svg|md|txt|json|html?)", re.I)
+
+
+def collect_artifacts(brain_dir, art_paths, turns=None):
+    artifacts, seen = [], set()
+    def add_art(raw_fp, src):
+        s = str(raw_fp or "").strip().strip("\"'<>()[].,;:")
+        if s.lower().startswith("file://"): s = s[8:] if len(s) >= 10 and s[7] == "/" and s[9] == ":" else s[7:]
+        fp = os.path.normpath(s) if s else ""
+        if not fp or os.path.basename(fp).startswith("."): return
+        key = os.path.normcase(fp)
+        if key in seen or not os.path.isfile(fp): return
+        low = os.path.basename(fp).lower()
+        kind = "image" if low.endswith(_ART_IMG_EXTS) else ("markdown" if low.endswith(_ART_MD_EXTS) else "file")
+        seen.add(key)
+        try:
+            st = os.stat(fp)
+            artifacts.append({"name": os.path.basename(fp), "path": fp, "kind": kind, "size": int(st.st_size), "mtime": float(st.st_mtime), "source": src})
+        except OSError: return
+    for t in reversed(turns or []):
+        if not isinstance(t, dict): continue
+        for m in reversed(t.get("media") or []):
+            if isinstance(m, dict): add_art(m.get("uri") or m.get("path"), "media")
+        for a in reversed(t.get("artifacts") or []):
+            if isinstance(a, dict): add_art(a.get("path"), "artifact")
+        txt = t.get("text")
+        if isinstance(txt, str) and txt:
+            for mt in _ART_TEXT_RE.finditer(txt):
+                add_art(mt.group(0), "mention")
+                if len(artifacts) >= 240: break
+    for ap in reversed((art_paths or [])[-24:]): add_art(ap, "artifact")
+    if brain_dir and os.path.isdir(brain_dir):
+        def walk_sub(root, exts, src, max_depth=3):
+            if not os.path.isdir(root): return
+            stack = [(root, 0)]
+            while stack and len(artifacts) < 1500:
+                cur, depth = stack.pop()
+                try: entries = os.listdir(cur)
+                except OSError: continue
+                for fn in entries:
+                    if fn in _ART_SKIP_DIRS: continue
+                    fp = os.path.join(cur, fn)
+                    if os.path.isdir(fp):
+                        if depth < max_depth and not fn.startswith("."): stack.append((fp, depth + 1))
+                    elif exts is None or fn.lower().endswith(exts): add_art(fp, src)
+        try:
+            for fn in os.listdir(brain_dir):
+                fp = os.path.join(brain_dir, fn)
+                if os.path.isfile(fp): add_art(fp, "artifact")
+                elif os.path.isdir(fp) and fn not in _ART_SKIP_DIRS and not fn.startswith(".") and fn != "scratch":
+                    walk_sub(fp, _ART_IMG_EXTS + _ART_MD_EXTS + (".html", ".htm"), "artifact", 2)
+            walk_sub(os.path.join(brain_dir, "scratch"), _ART_IMG_EXTS + (".md", ".json", ".html", ".htm"), "scratch", 3)
+            walk_sub(os.path.join(brain_dir, ".tempmediaStorage"), _ART_IMG_EXTS, "media", 0)
+            walk_sub(os.path.join(brain_dir, ".user_uploaded"), _ART_IMG_EXTS, "upload", 0)
+        except OSError: pass
+    artifacts.sort(key=lambda x: x["mtime"], reverse=True)
+    return artifacts[:80]
+

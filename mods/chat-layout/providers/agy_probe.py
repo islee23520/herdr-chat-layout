@@ -3,7 +3,7 @@ import hashlib, json, os, re, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from agy_discover import collect_pid_owners, conv_born_ts, is_owned_by_other_pid, lookup_db_title, match_by_screen_hint, proc_start_ts, query_db_candidates, real_path as real
 from agy_subagents import collect_dag_reports
-from agy_swarm import collect_dags_summary, collect_statusline_prefs, collect_swarm
+from agy_swarm import collect_artifacts, collect_dags_summary, collect_statusline_prefs, collect_swarm
 from agy_transcript import IMG_EXTS, parse_steps, read_tail_lines, reduce_transcript
 
 IO_ERR = (OSError, ValueError, TypeError, KeyError)
@@ -147,32 +147,6 @@ def collect_quotas(agy_dir, sl, now):
     return quotas
 
 
-def collect_artifacts(brain_dir, art_paths):
-    artifacts, seen = [], set()
-    def add_art(fp, src):
-        if fp and fp not in seen and os.path.isfile(fp) and not os.path.basename(fp).startswith("."):
-            low = os.path.basename(fp).lower()
-            kind = "image" if low.endswith(IMG_EXTS) else ("markdown" if low.endswith(MD_EXTS) else "file")
-            seen.add(fp)
-            try:
-                st = os.stat(fp)
-                artifacts.append({"name": os.path.basename(fp), "path": fp, "kind": kind, "size": int(st.st_size), "mtime": float(st.st_mtime), "source": src})
-            except OSError:
-                return
-    if brain_dir and os.path.isdir(brain_dir):
-        try:
-            for fn in os.listdir(brain_dir): add_art(os.path.join(brain_dir, fn), "artifact")
-            for sub_name, exts, src in (("scratch", IMG_EXTS + (".md",), "scratch"), (".user_uploaded", IMG_EXTS, "upload")):
-                sc = os.path.join(brain_dir, sub_name)
-                if os.path.isdir(sc):
-                    for fn in os.listdir(sc):
-                        if fn.lower().endswith(exts): add_art(os.path.join(sc, fn), src)
-        except OSError: pass
-    for ap in reversed(art_paths[-12:]): add_art(ap, "artifact")
-    artifacts.sort(key=lambda x: x["mtime"], reverse=True)
-    return artifacts[:80]
-
-
 def collect_workspace(cwd_arg, conv_id, home, now, surface_base="", brain_dir=""):
     goal, plan, dags, mem = None, None, [], None
     cur = os.path.abspath(cwd_arg) if cwd_arg and os.path.isdir(cwd_arg) else ""
@@ -266,7 +240,7 @@ def main():
     tl = todos or []
     act_todo = next((str(x.get("title") or "") for x in tl if isinstance(x, dict) and x.get("status") == "in_progress" and x.get("title")), "")
     conv_title = lookup_db_title(agy_dir, conv_id)
-    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "convTitle": conv_title, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": cycle_mode, "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "statuslinePrefs": collect_statusline_prefs(agy_dir), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "dagReports": dag_reports, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act_todo, "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
+    print(json.dumps({"provider": "agy", "resolvedCwd": eff_cwd, "convId": conv_id, "convSource": conv_source, "convTitle": conv_title, "model": model_name, "agentState": str(sl.get("agent_state") or "") if sl_ok else "", "cycleMode": cycle_mode, "ctxPct": ctx_pct, "quotas": collect_quotas(agy_dir, sl, now), "statuslinePrefs": collect_statusline_prefs(agy_dir), "keywords": kws, "ulwArmed": armed, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "dagReports": dag_reports, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act_todo, "hcLanes": hc_lanes, "recentSubagents": recent_subs, "turns": turns, "artifacts": collect_artifacts(brain_dir, art_paths, turns), "pendingPrompt": pending_prompt, "swarm": collect_swarm(brain_dir)}))
 
 
 if __name__ == "__main__":
