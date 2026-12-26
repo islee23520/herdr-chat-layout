@@ -1,6 +1,7 @@
 import { div, image, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
+import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
 import { uiIcon } from './primitives.js';
 
 const TOOL_FALLBACK = {
@@ -40,9 +41,11 @@ export const personaAvatar = (
   { size = 32, showPresence = true, showTool = true, onClick = null, id = null, bgCutout = null } = {}
 ) => {
   const sem = semanticTokens(t);
+  const teammate = resolveTeammateForSession(persona);
   const accent = personaAccentColor(persona?.colorIdx, t);
-  const radius = size >= 28 ? 8 : 5;
   const iconName = persona?.avatarIcon && persona.avatarIcon !== 'monogram' ? persona.avatarIcon : '';
+  const usePortrait = !iconName && Boolean(teammate?.avatarPath);
+  const radius = usePortrait ? 99 : (size >= 28 ? 8 : 5);
   const dotSize = size >= 34 ? 8 : (size >= 24 ? 7 : 6);
   const isActive = status === 'working' || status === 'blocked';
   const toolEl = showTool ? renderToolEmblem(persona, size, t, bgCutout) : null;
@@ -50,15 +53,17 @@ export const personaAvatar = (
   const hasBottomBadges = Boolean(toolEl || hasDot);
   const outerPad = hasBottomBadges && size >= 24 ? 4 : 0;
 
-  let card = div().size(size).rounded(radius).flex().items_center().justify_center()
-    .bg(alpha(accent, sem.dark ? 0.22 : 0.16))
-    .border(1).border_color(alpha(accent, 0.55));
-  if (hasBottomBadges && size >= 24) card = card.pb(size >= 32 ? 6 : 5);
+  let card = div().size(size).rounded(radius).overflow_hidden().flex().items_center().justify_center()
+    .bg(usePortrait ? '#f3f6fa' : alpha(accent, sem.dark ? 0.22 : 0.16))
+    .border(1).border_color(alpha(accent, usePortrait ? 0.72 : 0.55));
+  if (!usePortrait && hasBottomBadges && size >= 24) card = card.pb(size >= 32 ? 6 : 5);
 
-  const inner = iconName
-    ? uiIcon(iconName, Math.max(10, Math.round(size * 0.44)), accent)
-    : div().text_size(Math.max(8, Math.round(size * (hasBottomBadges && size >= 24 ? 0.32 : 0.38)))).font_bold().text_color(accent)
-        .child(persona?.monogram || '?');
+  const inner = usePortrait
+    ? image(teammate.avatarPath).size(size).rounded(99)
+    : (iconName
+      ? uiIcon(iconName, Math.max(10, Math.round(size * 0.44)), accent)
+      : div().text_size(Math.max(8, Math.round(size * (hasBottomBadges && size >= 24 ? 0.32 : 0.38)))).font_bold().text_color(accent)
+          .child(persona?.monogram || '?'));
   card = card.child(inner);
 
   if (onClick) card = card.hover((st) => st.border_color(accent));

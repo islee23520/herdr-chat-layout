@@ -167,3 +167,68 @@ def set_toml_top(raw, updates):
         if tail and head and head[-1].strip():
             head.append("\n")
     return "".join(head + tail)
+
+
+def _pos_cap(conc, *keys):
+    if not isinstance(conc, dict):
+        return None
+    for k in keys:
+        for ck, cv in conc.items():
+            if ck == k or ck.endswith("/" + k):
+                try:
+                    n = int(cv)
+                    return n if n > 0 else None
+                except (TypeError, ValueError):
+                    return None
+    return None
+
+
+def build_orchestration_graph(home, s, o):
+    cache_p = os.path.join(home, ".omo", "cache", "orchestration-graph.json")
+    sp = os.path.join(home, ".gemini", "antigravity-cli", "settings.json")
+    op = os.path.join(home, ".omo", "agy-omo.jsonc")
+    if os.path.isfile(cache_p):
+        try:
+            cm = os.path.getmtime(cache_p)
+            src_m = max(os.path.getmtime(p) for p in (sp, op) if os.path.isfile(p)) if any(os.path.isfile(p) for p in (sp, op)) else 0
+            if cm >= src_m:
+                cached, _ = read_json(cache_p)
+                if isinstance(cached.get("branches"), list) and cached["branches"]:
+                    cached.setdefault("source", "cache")
+                    return cached
+        except OSError:
+            pass
+    orch = s.get("orchestrator") if isinstance(s.get("orchestrator"), dict) else {}
+    ch = o.get("cross_harness") if isinstance(o.get("cross_harness"), dict) else {}
+    task = o.get("task") if isinstance(o.get("task"), dict) else {}
+    conc = task.get("model_concurrency") if isinstance(task.get("model_concurrency"), dict) else {}
+    disabled = [str(x).strip().lower() for x in (ch.get("disabled_harnesses") or []) if str(x or "").strip()]
+    mode = str(o.get("session_mode") or ("orchestrator" if str(s.get("model") or "").startswith("Orchestrator") else "direct")).strip().lower()
+    direct_m = str(o.get("direct_model") or s.get("model") or "Gemini Neon (High)")
+    planner_m = str((o.get("orchestrator") or {}).get("planner") or orch.get("planner") or "Gemini Neon (High)")
+    exec_m = str((o.get("orchestrator") or {}).get("executor") or orch.get("executor") or "Gemini Neon (Medium)")
+    strat = str(o.get("routing_strategy") or "omo-hybrid")
+    floor = str(o.get("reasoning_floor") or "neon")
+    return {
+        "schema_version": 1,
+        "source": "direct-parse",
+        "policy": {"session_mode": mode, "routing_strategy": strat, "reasoning_floor": floor, "disabled_harnesses": disabled, "model_concurrency": conc},
+        "root": {"id": "root", "label": "Main Orchestrator", "mode": mode, "model": direct_m, "planner": planner_m, "executor": exec_m},
+        "branches": [
+            {"id": "carbon-frontier", "label": "Carbon-Only Frontier", "provider": "agy", "tone": "carbon", "disabled": False, "tiers": [
+                {"id": "carbon-high", "model": "Gemini Carbon (High)", "cap": _pos_cap(conc, "Gemini Carbon (High)", "gemini-4-carbon-high"), "roles": ["architect", "visual-engineering", "plan-consultant", "artistry"]},
+            ]},
+            {"id": "codex-cross", "label": "Codex Cross-Model", "provider": "codex", "tone": "codex", "disabled": "codex" in disabled, "tiers": [
+                {"id": "codex-astra", "model": "gpt-6.3-astra", "cap": _pos_cap(conc, "gpt-6.3-astra", "astra"), "roles": ["ultrabrain", "deep", "deep-high", "plan-reviewer", "gate-reviewer", "omo-native-code-reviewer", "omo-native-gate-reviewer"], "fallback": {"model": "Gemini Carbon (High)", "dashed": True, "reason": "codex-absent"}},
+                {"id": "codex-sol", "model": "gpt-6.2-sol", "cap": _pos_cap(conc, "gpt-6.2-sol", "sol"), "roles": ["deep-low", "deep-worker"], "fallback": {"model": "Gemini Neon (High)", "dashed": True, "reason": "codex-absent"}},
+            ]},
+            {"id": "neon-workers", "label": "Neon Balanced Workers", "provider": "agy", "tone": "neon", "disabled": False, "tiers": [
+                {"id": "neon-xhigh", "model": "Gemini Neon (XHigh)", "cap": _pos_cap(conc, "Gemini Neon (XHigh)", "gemini-4-neon-xhigh"), "roles": ["unspecified-high", "dream"]},
+                {"id": "neon-high", "model": "Gemini Neon (High)", "cap": _pos_cap(conc, "Gemini Neon (High)", "gemini-4-neon-high"), "roles": ["writing", "multimodal-looker", "unspecified-low", "omo-native-qa-executor", "reflection"]},
+                {"id": "neon-medium", "model": "Gemini Neon (Medium)", "cap": _pos_cap(conc, "Gemini Neon (Medium)", "gemini-4-neon-medium"), "roles": ["quick", "quick-worker"]},
+            ]},
+            {"id": "agile-discovery", "label": "Agile Read-Only Discovery", "provider": "agy", "tone": "agile", "disabled": False, "tiers": [
+                {"id": "hydrogen-helium", "model": "Hydrogen / Helium", "cap": None, "roles": ["explore", "librarian", "facts", "kibitzer"]},
+            ]},
+        ],
+    }

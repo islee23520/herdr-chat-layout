@@ -1,8 +1,8 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { insertFileMention, refreshFileCatalog } from '../lib/file-mention-actions.js';
-import { alpha } from '../lib/format.js';
-import { badge, uiIcon, uiSpinner } from './primitives.js';
+import { alpha, semanticTokens } from '../lib/format.js';
+import { badge, botAvatar, uiIcon, uiSpinner } from './primitives.js';
 
 const MAX_ROWS = 8;
 
@@ -43,6 +43,18 @@ export const renderFileMentionMenu = (ctx) => {
       v_flex().gap(1).children(visible.map((fp, k) => {
         const idx = top + k;
         const on = idx === sel;
+        if (fp && typeof fp === 'object' && fp.kind === 'dori-summon') {
+          const sem = semanticTokens(t);
+          return h_flex().id(`file-row-${idx}`).h(30).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+            .bg(on ? t.selected : alpha(sem.done, 0.08))
+            .border(1).border_color(on ? sem.done : alpha(sem.done, 0.3))
+            .hover((st) => st.bg(on ? t.selected : t.hover))
+            .on_click((_e, cx) => { cx.stop_propagation(); insertFileMention(view, fileDet, fp, cx); })
+            .child(botAvatar(fp.avatarRel, 18, null, t))
+            .child(div().flex_shrink(0).text_size(11.5).font_semibold().text_color(sem.done).child(`@${fp.handle}`))
+            .child(badge('Direct 합류', t, true))
+            .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(`이 세션에 ${fp.label} 불러오기`));
+        }
         const { dir, base } = splitDirBase(fp);
         return h_flex().id(`file-row-${idx}`).h(28).px(8).gap(6).items_center().rounded(6).cursor_pointer()
           .bg(on ? t.selected : '#00000000')

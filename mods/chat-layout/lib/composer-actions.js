@@ -5,6 +5,7 @@ export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
 import { parseDoriAgentMentions, sendDoriAgentMessage } from './dori-room-dispatch.js';
 import { DORI_INFO_KEY, formatDoriSourceLabel } from './dori-state.js';
+import { dispatchDoriSummon, parseDoriSummonCommand } from './dori-summon.js';
 import { resolveEffectiveDoriReplyTarget } from './dori-threads.js';
 import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSessionDraft, updateActiveAttachments } from './draft-sync.js';
 import { openConfigPanel } from './feed-sync.js';
@@ -156,6 +157,12 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   }
   if (!target.isDori && !files.length && isGuiConfigCommand(text)) {
     openConfigPanel(cx);
+    return;
+  }
+  const doriInfo = shared(DORI_INFO_KEY);
+  const summon = !target.isDori && doriInfo?.detected ? parseDoriSummonCommand(text, doriInfo) : null;
+  if (summon) {
+    dispatchDoriSummon({ view, target, doriInfo, text, files, summon, cx, sendDoriMessage, exec, hc });
     return;
   }
   const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1);

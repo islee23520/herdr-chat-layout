@@ -5,6 +5,7 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { openOverlay, setShared, shared } from 'herdr';
 import { filterDoriChannelView } from '../lib/dori-threads.js';
+import { getDoriSummonTurns } from '../lib/dori-summon.js';
 import { TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, resolveDoriFeedTurns, resolveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
@@ -17,6 +18,7 @@ import { isSentEntryReflected } from '../lib/transcript.js';
 import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
 import { renderDoriRoomAgentTurn } from './dori-mention-menu.js';
+import { renderDoriSummonTurn } from './dori-summon-card.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderWorkBlock } from './message-parts.js';
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
 import { badge, botAvatar, icon, uiIcon } from './primitives.js';
@@ -181,6 +183,10 @@ export const buildFeedChildren = (ctx) => {
     );
     addVideoRows(children, previews, msgKey, view);
   });
+  const summonTurns = !target?.isDori ? getDoriSummonTurns(view, addr) : [];
+  for (let si = 0; si < summonTurns.length; si += 1) {
+    children.push(renderDoriSummonTurn(summonTurns[si], si, { view, t, target, targetMachine, availW, userMaxW, userAvailW }));
+  }
   for (const m of pendingSent) {
     const attImgs = (m.attachments || []).filter((a) => a.isImage && a.cacheKey)
       .map((a) => ({ key: a.cacheKey, src: a.path, label: a.name, kind: 'local', explicit: true }));

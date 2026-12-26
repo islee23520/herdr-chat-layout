@@ -38,8 +38,9 @@ export const moveFileSel = (view, items, delta, cx) => {
 };
 
 export const insertFileMention = (view, det, filePath, cx) => {
-  if (!filePath) return;
-  const { text: next, cursor: nextCur } = spliceFileMention(view.draft, det, filePath);
+  const token = typeof filePath === 'object' && filePath ? String(filePath.handle || '') : String(filePath || '');
+  if (!token) return;
+  const { text: next, cursor: nextCur } = spliceFileMention(view.draft, det, token);
   view.syncingDraft = true;
   try {
     view.ta?.set_value?.(next);
@@ -178,7 +179,18 @@ export const buildComposerMenuState = ({
     fileLoading = true;
     cx.timer?.after?.(0, (c) => refreshFileCatalog(view, c, activeTarget, channel?.folder || '', false, nativeCwd));
   }
-  const fileItems = fileOpen ? (view.fileCatalog?.getFiltered?.(fileKey, fileDet.query) || []) : [];
+  const rawFileItems = fileOpen ? (view.fileCatalog?.getFiltered?.(fileKey, fileDet.query) || []) : [];
+  const doriInfo = fileOpen ? shared(DORI_INFO_KEY) : null;
+  const doriQ = String(fileDet?.query || '').trim().toLowerCase();
+  const doriName = String(doriInfo?.name || 'Direct Bot').trim();
+  const doriHandle = doriName.replace(/\s+/g, '') || 'dori';
+  const showDoriSummon = Boolean(
+    fileOpen && doriInfo?.detected &&
+    (!doriQ || doriHandle.toLowerCase().includes(doriQ) || 'dori'.includes(doriQ) || '도리'.includes(doriQ) || '고나우'.includes(doriQ))
+  );
+  const fileItems = showDoriSummon
+    ? [{ kind: 'dori-summon', handle: doriHandle, label: doriName, avatarRel: doriInfo.avatarRel || '' }, ...rawFileItems]
+    : rawFileItems;
   return {
     slashOpen, slashLoading, slashTrigger: slashDet.trigger || '/',
     slashItems: slashOpen ? filterSlashCommands(view.slashCatalog?.getAny?.(slashKey, provider), slashDet.query, slashDet.trigger) : [],

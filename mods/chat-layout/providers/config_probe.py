@@ -5,7 +5,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config_helpers import (
     AGY_MODELS, CLAUDE_MODELS, CODEX_MODELS, OMO_MODELS, SECRET_RE,
-    atomic_write, dedup, field, parse_toml_top, patch_jsonc_orch,
+    atomic_write, build_orchestration_graph, dedup, field, parse_toml_top, patch_jsonc_orch,
     patch_jsonc_scalar, read_json, set_toml_top,
 )
 
@@ -31,10 +31,10 @@ def read_agy(home):
         field("TUI Config", "allowNonWorkspaceAccess", "Non-Workspace Access", "toggle", bool(s.get("allowNonWorkspaceAccess", False))),
     ]
     if os.path.isfile(op):
-        pkeys = dedup(list(profiles.keys()) + ["neon-guide", "neon-heavy", "omo-guide", "claude-pure", "carbon-heavy", "neon-pure"])
-        fields.append(field("OmO Routing", "routingStrategy", "Routing Strategy", "select", str(o.get("routing_strategy") or "agy-native-first"), ["agy-native-first", "hc-cross-harness"]))
+        pkeys = dedup(list(profiles.keys()) + ["omo-neon", "omo-orch", "carbon-max", "carbon-direct", "neon-direct", "neon-guide", "neon-heavy", "omo-guide", "claude-pure", "carbon-heavy", "neon-pure"])
+        fields.append(field("OmO Routing", "routingStrategy", "Routing Strategy", "select", str(o.get("routing_strategy") or "auto"), ["auto", "omo-hybrid", "agy-native-first", "hc-cross-harness"]))
         fields.append(field("OmO Routing", "modelProfile", "Model Profile", "select", str(o.get("model_profile") or ""), pkeys))
-    return {"provider": "agy", "configPath": sp, "extraPaths": [op] if os.path.isfile(op) else [], "fields": fields}
+    return {"provider": "agy", "configPath": sp, "extraPaths": [op] if os.path.isfile(op) else [], "fields": fields, "orchestrationGraph": build_orchestration_graph(home, s, o)}
 
 
 def set_agy(home, patch):

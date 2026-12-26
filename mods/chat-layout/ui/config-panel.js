@@ -7,6 +7,7 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { isNotificationsOn, isSoundsOn, isVerboseOn, toggleNotificationsMode, toggleSoundsCAS, toggleVerboseMode } from '../lib/settings-store.js';
 import { claimSync, emitWorkspaceSync } from '../lib/workspace-sync.js';
 import { probeAgentConfig, updateAgentConfig } from '../providers/tui-probes.js';
+import { renderOrchestrationGraphCard } from './orchestration-graph.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
 export { isGuiConfigCommand, openConfigPanel };
@@ -134,8 +135,10 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
       .child(reloadBtn('cfg-reload', Boolean(st.loading), t, (_e, nextCx) => ensureAgentConfigLoaded(view, insp, nextCx, true))))
     .when(Boolean(st.data?.configPath), (e) => e.child(div().text_size(9.5).text_color(sem.subtleText).truncate().child(st.data.configPath)));
 
+  const orchCard = provider === 'agy' ? renderOrchestrationGraphCard(view, st.data, insp, t, { defaultOpen: true, idPrefix: 'cfg-orch' }) : null;
   return v_flex().w_full().min_w(0).p(10).gap(8)
     .child(header)
+    .when(Boolean(orchCard), (e) => e.child(orchCard))
     .when(Boolean(st.saving), (e) => e.child(
       h_flex().px(8).py(5).gap(6).items_center().rounded(6).bg(alpha(t.accent, 0.14))
         .child(uiSpinner(11, t.accent))

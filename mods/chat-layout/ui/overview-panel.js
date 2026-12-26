@@ -10,6 +10,7 @@ import { probeWorkspaceDags } from '../providers/tui-probes.js';
 import { ensureAgentConfigLoaded } from './config-panel.js';
 import { ensureWorkspaceDagsLoaded, renderOverviewDagCard } from './dag-panel.js';
 import { ensureWorkspaceGitLoaded, renderOverviewGitCard } from './git-panel.js';
+import { renderOrchestrationGraphCard } from './orchestration-graph.js';
 import { badge, dot, miniBtn, uiIcon } from './primitives.js';
 import { ensureWorkerLoaded } from './swarm-worker-view.js';
 
@@ -209,7 +210,9 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
   ].filter((s) => Boolean(s.el));
   const ordered = [...sections.filter((s) => s.active), ...sections.filter((s) => !s.active)].map((s) => s.el);
 
+  const orchCard = provider === 'agy' ? renderOrchestrationGraphCard(view, view.configState?.data, insp, t, { defaultOpen: false, idPrefix: 'ov-orch' }) : null;
   return v_flex().w_full().min_w(0).p(10).gap(8)
+    .when(Boolean(orchCard), (e) => e.child(orchCard))
     .when(!summary.hasAnyMatch, (e) => e.child(
       div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(sem.subtleText)
         .child('검색 결과가 없습니다. (Diff는 Git 탭, 모델·권한은 설정 탭에서 확인하세요)')
