@@ -1,4 +1,4 @@
-import { agents, appHome, checking, exec, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, spaces, terminals, window as appWindow } from 'herdr';
+import { agents, appHome, checking, closeOverlay, exec, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, spaces, terminals, window as appWindow } from 'herdr';
 import { collectRoomArtifacts } from './artifact-review.js';
 import { getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync } from './artifact-sync.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
@@ -18,6 +18,7 @@ import { refreshRoomSessions, warmWorkspaceSessionDuties } from './room-actions.
 import { SESSION_DUTIES_KEY, publishSessionDuty } from './session-duty.js';
 import { deriveSessionTitle, publishSessionTitle } from './session-title.js';
 import { getGlobalViewMode, setGlobalViewMode } from './settings-store.js';
+import { syncSlackCoViewForTarget } from './slack-panel.js';
 import { findFeedAreaRootId } from './split-layout.js';
 import { parseScreenTranscript } from './transcript.js';
 import { emitWorkspaceSync } from './workspace-sync.js';
@@ -64,6 +65,7 @@ const focusTerminalTarget = (item) => { if (!item) return; if (item.spaceId) run
 export const applyTargetView = (view, item, cx) => {
   if (!item) return;
   view.lastAutoSyncAddr = item.address;
+  syncSlackCoViewForTarget(item, { shared, setShared, run, closeOverlay, layout });
   if (item.isDori || item.isRoom) {
     publishSessionArtifacts(item, null, { loading: false, guardCurrent: false });
     showFeedPane();

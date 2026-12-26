@@ -92,6 +92,7 @@ export const closeRightPanel = ({ shared, setShared, run, closeOverlay, layout }
 export const openRightPanel = (tab, { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth } = {}) => {
   if (tab) setShared?.(SIDEBAR_PANEL_KEY, tab);
   const tree = layout?.();
+  if (findLayoutBlock(tree, 'slack-pane') && !findLayoutBlock(tree, 'slack-pane')?.hidden) run?.('layout.hide', { id: 'slack-pane' });
   const { sidebarHidden, sidebarWidth } = readSidebarGeometry(tree, shared);
   const ovId = getActiveDrawerOverlayId(shared);
   const winW = Number(windowWidth || shared?.(WINDOW_WIDTH_KEY) || 0);
