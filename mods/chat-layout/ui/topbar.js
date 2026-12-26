@@ -1,6 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, layout, layouts, openOverlay, props, run, setShared, settings, shared, terminals, themes, window as appWindow } from 'herdr';
+import { closeOverlay, exec, layout, layouts, notify, openOverlay, props, run, setShared, settings, shared, terminals, themes, window as appWindow } from 'herdr';
+import { UPDATE_STATE_KEY, applyDesktopUpdate } from '../lib/auto-update.js';
 import { DEFAULT_SIDEBAR_TAB } from '../lib/artifact-state.js';
 import { APPEARANCE_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
@@ -53,6 +54,7 @@ export const renderTopBar = (ctx) => {
   const topW = view.topWidth || 900, compactTop = topW < 920, tightTop = topW < 760;
   const sessionMeta = !compactTop ? [insp?.spaceName ? `#${insp.spaceName}` : '', insp?.branch || ''].filter(Boolean).join(' · ') : '';
   const panelOpen = isRightPanelOpen({ shared, layout });
+  const upd = shared(UPDATE_STATE_KEY);
   const rawWinW = Number(view.rawWindowWidth || shared(WINDOW_WIDTH_KEY) || 0);
   const panelDeps = { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth: rawWinW };
   return h_flex().size_full().min_w(0).overflow_hidden().items_center().bg(t.canvas).text_color(t.foreground)
@@ -96,6 +98,12 @@ export const renderTopBar = (ctx) => {
         .on_click(() => run('app.palette'))
         .child(uiIcon('search', 11.5, t.dim))
         .when(!compactTop, (x) => x.child(chrome.paletteHint)))))
+    .when(Boolean(upd?.available || upd?.updating), (el) => el.child(own(
+      h_flex().id('top-update-btn').tooltip(upd?.updating ? '업데이트 적용 중…' : `새 버전 v${upd?.latestVersion} 설치 및 리로드`).h(24).px(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+        .bg(sem.okBg).border(1).border_color(sem.okText).text_size(10.5).font_semibold().text_color(sem.okText)
+        .on_click((_e, cx) => { cx.spawn(async () => { await applyDesktopUpdate({ exec, shared, setShared, run, notify, isWin: chrome.isWindows }); cx.notify(); }); })
+        .child(upd?.updating ? '업데이트 중…' : `↑ v${upd?.latestVersion}`)
+    )))
     .child(own(h_flex().id('top-theme-btn').tooltip(`테마 변경 (${currentTheme})`).h(26).px(compactTop ? 6 : 8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 480 }))
