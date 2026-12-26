@@ -1,15 +1,16 @@
 import { checking, setShared, shared } from 'herdr';
 import { probeWorkspaceFiles } from '../providers/index.js';
 import { DORI_FEED_KEY } from './channels.js';
+import {
+  buildDoriAgentMentionCandidates, detectDoriAgentMention, filterDoriAgentMentions,
+  insertDoriAgentMention, moveDoriAgentSel,
+} from './dori-mentions.js';
 import { DORI_INFO_KEY } from './dori-state.js';
 import { updateActiveDraft } from './draft-sync.js';
-import {
-  detectFileMention,
-  fileCacheKey,
-  spliceFileMention,
-} from './file-mentions.js';
-import { buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates } from './mentions.js';
+import { detectFileMention, fileCacheKey, spliceFileMention } from './file-mentions.js';
+import { buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates, insertMention, moveMentionSel } from './mentions.js';
 import { buildPersonaMentionCandidates, detectPersonaMention, filterPersonaMentions } from './project-room.js';
+import { insertPersonaMention, movePersonaMentionSel } from './room-actions.js';
 import { detectSlashQuery, filterSlashCommands, resolveCursorOffset, slashCacheKey } from './slash.js';
 
 const MAX_ROWS = 8;
@@ -69,6 +70,70 @@ export const toggleFileMenu = (view, target, fallbackCwd, cx) => {
   cx.notify();
 };
 
+export const resetComposerDraftMentions = (view) => {
+  view.slashSel = 0; view.slashTop = 0; view.mentionSel = 0; view.fileSel = 0; view.fileTop = 0;
+  view.personaMentionSel = 0; view.personaMentionTop = 0; view.doriMentionSel = 0; view.doriMentionTop = 0;
+  if (view.fileDismissedAt && view.fileDismissedAt !== view.draft) view.fileDismissedAt = null;
+  if (view.slashDismissedAt && view.slashDismissedAt !== view.draft) view.slashDismissedAt = null;
+  if (view.personaMentionDismissedAt && view.personaMentionDismissedAt !== view.draft) view.personaMentionDismissedAt = null;
+  if (view.doriMentionDismissedAt && view.doriMentionDismissedAt !== view.draft) view.doriMentionDismissedAt = null;
+};
+
+export const toggleComposerMentionCmd = (view, target, cx) => {
+  if (target?.isDori) {
+    view.doriMentionManualOpen = !view.doriMentionManualOpen;
+    view.doriRecipientPickerOpen = false;
+    view.doriMentionDismissedAt = null;
+    view.doriMentionSel = 0; view.doriMentionTop = 0;
+  } else {
+    view.personaMentionManualOpen = !view.personaMentionManualOpen;
+    view.personaMentionDismissedAt = null;
+    view.personaMentionSel = 0; view.personaMentionTop = 0;
+  }
+  view.focusComposer?.(cx);
+};
+
+export const handleComposerMenuKey = (action, ctx, cx) => {
+  const {
+    view, slashOpen, mentionOpen, mentionItems = [], mentionDet,
+    doriMentionOpen, doriMentionItems = [], doriMentionDet,
+    personaMentionOpen, personaMentionItems = [], personaMentionDet,
+    fileOpen, fileItems = [], fileDet,
+  } = ctx;
+  if (action === 'up' || action === 'down') {
+    const d = action === 'up' ? -1 : 1;
+    if (doriMentionOpen) moveDoriAgentSel(view, doriMentionItems, d, cx);
+    else if (personaMentionOpen) movePersonaMentionSel(view, personaMentionItems, d, cx);
+    else if (fileOpen) moveFileSel(view, fileItems, d, cx);
+    else if (mentionOpen) moveMentionSel(view, mentionItems, d, cx);
+    else view.moveSlashSel(d, cx);
+    return;
+  }
+  if (action === 'tab' || action === 'enter') {
+    const isEnter = action === 'enter';
+    if (doriMentionOpen) {
+      if (doriMentionItems.length) insertDoriAgentMention(view, doriMentionDet, doriMentionItems[view.doriMentionSel || 0], cx, { updateActiveDraft, setShared });
+      else if (isEnter) view.send(cx);
+      return;
+    }
+    if (personaMentionOpen && (!isEnter || personaMentionItems.length)) {
+      insertPersonaMention(view, personaMentionDet, personaMentionItems[view.personaMentionSel || 0], cx, { updateActiveDraft, setShared });
+      return;
+    }
+    if (fileOpen && (!isEnter || fileItems.length)) { insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx); return; }
+    if (mentionOpen && (!isEnter || mentionItems.length)) { insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx); return; }
+    if (slashOpen) view.confirmSlashSel(cx, isEnter);
+    return;
+  }
+  if (action === 'esc') {
+    if (doriMentionOpen) { view.doriMentionManualOpen = false; view.doriRecipientPickerOpen = false; view.doriMentionDismissedAt = view.draft; cx.notify(); }
+    else if (personaMentionOpen) { view.personaMentionManualOpen = false; view.personaMentionDismissedAt = view.draft; cx.notify(); }
+    else if (fileOpen) { view.fileManualOpen = false; view.fileDismissedAt = view.draft; cx.notify(); }
+    else if (mentionOpen) { view.mentionManualOpen = false; cx.notify(); }
+    else view.closeSlashMenu(cx);
+  }
+};
+
 export const buildComposerMenuState = ({
   view, activeTarget, channel, provider, nativeState, cx, spaceList, allPanes, allAgents, liveTerminals,
   roomSessions = [], personaMap = null,
@@ -83,10 +148,20 @@ export const buildComposerMenuState = ({
     cx.timer?.after?.(0, (c) => view.refreshSlash?.(c, activeTarget, false));
   }
   const isRoom = Boolean(activeTarget?.isRoom);
+  const isDori = Boolean(activeTarget?.isDori);
   const mentionDet = detectSpaceMention(view.draft, view.mentionManualOpen, cursor);
-  const mentionOpen = Boolean(!slashOpen && activeTarget?.isDori && mentionDet.open);
+  const mentionOpen = Boolean(!slashOpen && isDori && mentionDet.open);
   const mentionItems = mentionOpen
     ? filterMentionCandidates(buildSpaceMentionCandidates({ spaceList, allPanes, allAgents, liveTerminals, doriInfo: shared(DORI_INFO_KEY), doriHcData: shared(DORI_FEED_KEY)?.hc || null }), mentionDet.query)
+    : [];
+  const doriMentionDet = isDori
+    ? detectDoriAgentMention(view.draft, view.doriMentionManualOpen, view.doriMentionDismissedAt, cursor)
+    : { open: false, query: '', startIndex: -1, endIndex: -1 };
+  const doriPickerOpen = Boolean(isDori && view.doriRecipientPickerOpen && !doriMentionDet.open);
+  const doriMentionOpen = Boolean(isDori && !slashOpen && !mentionOpen && (doriMentionDet.open || doriPickerOpen));
+  const doriRoom = isDori ? (view.transcripts?.get?.(activeTarget.address)?.agentRoom || shared(DORI_FEED_KEY)?.agentRoom || null) : null;
+  const doriMentionItems = doriMentionOpen
+    ? filterDoriAgentMentions(buildDoriAgentMentionCandidates(doriRoom, activeTarget?.name || ''), doriPickerOpen ? '' : doriMentionDet.query)
     : [];
   const personaMentionDet = isRoom
     ? detectPersonaMention(view.draft, view.personaMentionManualOpen, view.personaMentionDismissedAt, cursor)
@@ -97,26 +172,19 @@ export const buildComposerMenuState = ({
     : [];
   const fileDet = detectFileMention(view.draft, view.fileManualOpen, view.fileDismissedAt, cursor);
   const fileKey = fileCacheKey(activeTarget, channel?.folder || '', nativeCwd);
-  const fileOpen = Boolean(!isRoom && !slashOpen && !mentionOpen && fileDet.open);
-  let fileLoading = Boolean(!isRoom && view.fileCatalog?.isLoading?.(fileKey));
+  const fileOpen = Boolean(!isRoom && !isDori && !slashOpen && !mentionOpen && fileDet.open);
+  let fileLoading = Boolean(!isRoom && !isDori && view.fileCatalog?.isLoading?.(fileKey));
   if (fileOpen && cx && !view.fileCatalog?.getFresh?.(fileKey) && !fileLoading) {
     fileLoading = true;
     cx.timer?.after?.(0, (c) => refreshFileCatalog(view, c, activeTarget, channel?.folder || '', false, nativeCwd));
   }
   const fileItems = fileOpen ? (view.fileCatalog?.getFiltered?.(fileKey, fileDet.query) || []) : [];
   return {
-    slashOpen,
-    slashLoading,
+    slashOpen, slashLoading,
     slashItems: slashOpen ? filterSlashCommands(view.slashCatalog?.getAny?.(slashKey, provider), slashDet.query) : [],
-    mentionDet,
-    mentionOpen,
-    mentionItems,
-    personaMentionDet,
-    personaMentionOpen,
-    personaMentionItems,
-    fileDet,
-    fileOpen,
-    fileLoading,
-    fileItems,
+    mentionDet, mentionOpen, mentionItems,
+    doriMentionDet, doriMentionOpen, doriPickerOpen, doriRoom, doriMentionItems,
+    personaMentionDet, personaMentionOpen, personaMentionItems,
+    fileDet, fileOpen, fileLoading, fileItems,
   };
 };

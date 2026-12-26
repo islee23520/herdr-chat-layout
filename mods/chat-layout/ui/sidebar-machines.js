@@ -126,7 +126,7 @@ export const buildMachineRows = ({
               .child(div().text_color(isWsActive ? t.accent : t.dim).text_size(12).child('#'))
               .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(isWsActive ? t.foreground : t.muted).child(ws.label))
               .when(wsBlocked > 0, (e) => e.child(statusCountTag(wsBlocked > 1 ? `대기 ${wsBlocked}` : '대기', sem.blocked)))
-              .when(wsWorking > 1 && (view?.sidebarWidth || 216) >= 250, (e) => e.child(statusCountTag(`작업중 ${wsWorking}`, sem.working)))
+              .when(wsWorking > 1 && (view?.sidebarWidth || 216) >= 250, (e) => e.child(statusCountTag(`응답 중 ${wsWorking}`, sem.working)))
               .when(Boolean(wsPin && ((view?.sidebarWidth || 216) >= 250 || isPinned(pins, wsPin.key))), (e) => e.child(pinBtn(`pin-ws-${ws.key}`, wsPin, isPinned(pins, wsPin.key), t)))
               .when((view?.sidebarWidth || 216) >= 250, (e) => e.child(archiveBtn(`arch-ws-${ws.key}`, entryFor('workspace', wsKey, ws.key, ws.label, ws.cwd), t, archivedSet.has(wsKey))))
           );
@@ -173,7 +173,7 @@ export const buildMachineRows = ({
           .child(div().text_color(spRowOn ? t.accent : t.dim).text_size(12).child('#'))
           .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(spRowOn ? t.foreground : t.muted).child(s.name))
           .when(spBlocked > 0, (e) => e.child(statusCountTag(spBlocked > 1 ? `대기 ${spBlocked}` : '대기', sem.blocked)))
-          .when(spWorking > 1 && (view?.sidebarWidth || 216) >= 250, (e) => e.child(statusCountTag(`작업중 ${spWorking}`, sem.working)))
+          .when(spWorking > 1 && (view?.sidebarWidth || 216) >= 250, (e) => e.child(statusCountTag(`응답 중 ${spWorking}`, sem.working)))
           .when((view?.sidebarWidth || 216) >= 250 || isPinned(pins, pinKeyForSpace(s)), (e) => e.child(pinBtn(`pin-sp-${s.id}`, makeSpacePin(s), isPinned(pins, pinKeyForSpace(s)), t)))
           .when((view?.sidebarWidth || 216) >= 250, (e) => e.child(archiveBtn(`arch-sp-${s.id}`, entryFor('space', spKey, s.id, s.name, s.folder), t, archivedSet.has(spKey))))
       );

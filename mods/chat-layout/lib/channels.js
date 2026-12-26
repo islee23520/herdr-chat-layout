@@ -10,6 +10,7 @@ export const isExplicitTargetFresh = (meta, addr, now = Date.now()) =>
 export const APPEARANCE_KEY = 'chat-layout.appearance';
 export const VIEW_MODE_KEY = 'chat-layout.view-mode';
 export const ARTIFACT_KEY = 'chat-layout.artifact';
+export const FEED_ARTIFACT_KEY = 'chat-layout:feed-artifact';
 export const ARTIFACT_LIST_KEY = 'chat-layout.artifact-list';
 export const SIDEBAR_PANEL_KEY = 'chat-layout:side-panel';
 export const INSPECTOR_DATA_KEY = 'chat-layout:inspector-data';

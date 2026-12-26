@@ -127,7 +127,7 @@ export const renderMembersPanel = (view, insp, t, query = '', _cx = null) => {
   const subList = filtered.filter((s) => s.isSubAgent);
   const groups = [
     { key: 'blocked', title: '승인 대기', color: sem.blocked, items: mainList.filter((s) => s.status === 'blocked') },
-    { key: 'working', title: '작업 중', color: sem.working, items: mainList.filter((s) => s.status === 'working') },
+    { key: 'working', title: '응답 중', color: sem.working, items: mainList.filter((s) => s.status === 'working') },
     { key: 'online', title: '온라인 / 대기', color: t.muted, items: mainList.filter((s) => s.status !== 'blocked' && s.status !== 'working') },
     { key: 'subs', title: '소속 서브 에이전트 (메인 관리)', color: t.accent, items: subList },
   ].filter((g) => g.items.length > 0);

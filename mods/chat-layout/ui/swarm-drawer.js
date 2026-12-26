@@ -144,7 +144,7 @@ export const renderSwarmDrawer = (st, t, fullHeight = false, query = '', view = 
         .child(badge('목표', t, true))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.foreground).child(sw.goal?.title || sw.title))
         .child(badge(`활성 ${c.live || 0}`, t, (c.live || 0) > 0))
-        .when((c.working || 0) > 0, (e) => e.child(badge(`${c.working} 작업중`, t, true)))
+        .when((c.working || 0) > 0, (e) => e.child(badge(`${c.working} 응답 중`, t, true)))
         .when((c.killed || 0) > 0, (e) => e.child(badge(`${c.killed} 종료`, t, false))))
       .when(Boolean(sw.goal?.line), (e) => e.child(div().w_full().min_w(0).text_size(10.5).text_color(t.muted).child(sw.goal.line))))
     .when(searching && sw.matchCount === 0, (e) => e.child(

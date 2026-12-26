@@ -1,9 +1,9 @@
 import { canPreview, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
-import { h_flex } from 'gpui-base';
+import { h_flex, v_flex } from 'gpui-base';
 import { hc, notify, openOverlay, props, run, setShared, shared } from 'herdr';
 import { sendWithForceRetry } from '../lib/answer-dispatch.js';
-import { resolveTargetMachine } from '../lib/channels.js';
+import { INSPECTOR_DATA_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
@@ -14,6 +14,7 @@ import { formatSessionDisplayLabel, formatSessionMonogram } from '../lib/session
 import { getGlobalViewMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { detectProvider } from '../providers/index.js';
+import { renderFeedTitleBar } from './feedbar.js';
 import { personaAccentColor } from './persona-avatar.js';
 import { badge, dot, headerDivider, icon, miniBtn, uiIcon, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
@@ -32,8 +33,16 @@ export const renderThreadBar = (ctx) => {
   const stop = (_e, cx) => cx.stop_propagation();
   const liveDraft = activeTarget?.address ? String(shared(DRAFTS_KEY)?.[activeTarget.address] || '').trim() : '';
   const draftPreview = liveDraft.replace(/\s+/g, ' ').slice(0, 28) + (liveDraft.length > 28 ? '…' : '');
+  const insp = shared(INSPECTOR_DATA_KEY);
+  const titleBar = renderFeedTitleBar({
+    ...ctx,
+    paneId: 'thread',
+    target: activeTarget,
+    activePersona: activeTarget?.address ? personaMap.get(activeTarget.address) : null,
+    nativeState: insp?.address === activeTarget?.address ? insp : null,
+  });
 
-  return h_flex().w_full().h(40).min_w(0).px(10).gap(5).items_center().bg(t.chrome)
+  const tabRow = h_flex().w_full().h(40).min_w(0).px(10).gap(5).items_center().bg(t.chrome)
     .border_b(1).border_color(t.border).text_color(t.foreground).overflow_hidden()
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
     .child(h_flex().id('th-tabs-scroll').flex_1().min_w(0).h(36).gap(4).items_center().overflow_x_scroll()
@@ -125,6 +134,10 @@ export const renderThreadBar = (ctx) => {
     ))
     .child(headerDivider(t))
     .child(viewModeToggle('th', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
+
+  return v_flex().size_full().min_w(0).overflow_hidden().bg(t.chrome)
+    .child(tabRow)
+    .when(Boolean(titleBar), (e) => e.child(titleBar));
 };
 
 export const renderPaneHeader = (ctx) => {

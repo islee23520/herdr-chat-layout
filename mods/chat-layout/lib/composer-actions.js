@@ -1,8 +1,9 @@
 import { appHome, checking, exec, hc, notify, pickFiles, readTextFile, run, setShared, shared, terminals } from 'herdr';
 import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
-import { DORI_HC_SENT_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, isGuiConfigCommand } from './channels.js';
+import { DORI_FEED_KEY, DORI_HC_SENT_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, isGuiConfigCommand } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
+import { parseDoriAgentMentions, sendDoriAgentMessage } from './dori-room-dispatch.js';
 import { DORI_INFO_KEY, formatDoriSourceLabel } from './dori-state.js';
 import { resolveEffectiveDoriReplyTarget } from './dori-threads.js';
 import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSessionDraft, updateActiveAttachments } from './draft-sync.js';
@@ -132,14 +133,22 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
     notify({ title: '전송할 대상 없음', body: '현재 채널에 열려 있는 에이전트가 없습니다.', level: 'warning' });
     return;
   }
+  const directHc = target.isDori && view.doriHcTarget?.address ? view.doriHcTarget : null;
+  const doriFeed = target.isDori ? view.transcripts.get(target.address) : null;
+  const doriRoom = target.isDori ? (doriFeed?.agentRoom || shared(DORI_FEED_KEY)?.agentRoom || null) : null;
+  const doriAgentReply = target.isDori && !directHc ? (view.doriAgentReplyTarget || null) : null;
+  const doriRoute = target.isDori && !directHc ? parseDoriAgentMentions(text, doriRoom, doriAgentReply, target.name || 'Dori') : null;
+  if (doriRoute?.mode === 'invalid') {
+    notify({ title: '에이전트 발신 불가', body: doriRoute.error, level: 'error' });
+    return;
+  }
   view.syncingDraft = true;
   try { view.ta.set_value(''); } finally { view.syncingDraft = false; }
   view.draft = '';
-  view.slashManualOpen = false;
-  view.slashDismissedAt = null;
-  view.mentionManualOpen = false;
-  view.fileManualOpen = false;
-  view.fileDismissedAt = null;
+  view.slashManualOpen = false; view.slashDismissedAt = null;
+  view.mentionManualOpen = false; view.doriMentionManualOpen = false;
+  view.doriRecipientPickerOpen = false; view.doriMentionDismissedAt = null;
+  view.fileManualOpen = false; view.fileDismissedAt = null;
   view.attachments = [];
   clearSessionDraft(view, target.address, { setShared });
   if (!files.length && handleVoiceSlashCommand(text, view, target, target.isDori || target.isRoom ? 'generic' : detectProvider(target), cx, { appHome, checking, exec, hc, notify, readTextFile, setShared, shared, terminals })) {
@@ -154,10 +163,10 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   cx.timer?.after?.(10000, (wCx) => {
     if (view.sending && view._sendSeq === sendToken) { view.sending = false; wCx.notify(); }
   });
-  view.forceRefreshUntil = Date.now() + 8000;
+  const isDirectAgent = doriRoute?.mode === 'direct-agent' || doriRoute?.mode === 'mixed';
+  view.forceRefreshUntil = Date.now() + (isDirectAgent ? 65000 : 8000);
   setShared(TARGET_KEY, target.address);
-  const directHc = target.isDori && view.doriHcTarget?.address ? view.doriHcTarget : null;
-  const replyTarget = target.isDori && !directHc ? resolveEffectiveDoriReplyTarget(view, view.transcripts.get(target.address)?.turns || [], formatDoriSourceLabel) : null;
+  const replyTarget = target.isDori && !directHc && !isDirectAgent ? resolveEffectiveDoriReplyTarget(view, doriFeed?.turns || [], formatDoriSourceLabel) : null;
   const persona = target.isDori ? null : (extra.activePersona || resolveSessionPersona(target, shared(PERSONAS_KEY)));
   const outboundText = (target.isDori || text.startsWith('/')) ? text : formatPersonaOutboundText(text, persona);
   view.answerDrafts?.delete?.(target.address);
@@ -167,26 +176,35 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   view.scrollToBottom(cx, true);
   cx.spawn(async (cx) => {
     try {
-      const res = directHc
-        ? await uploadAndSend({ address: directHc.address, status: directHc.status || '' }, text, files, entry, { force: true })
-        : (target.isDori
-          ? await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget)
-          : await uploadAndSend(target, outboundText, files, entry, { force: true }));
+      let res;
+      if (directHc) res = await uploadAndSend({ address: directHc.address, status: directHc.status || '' }, text, files, entry, { force: true });
+      else if (target.isDori && doriRoute?.mode === 'direct-agent') res = await sendDoriAgentMessage({ info: shared(DORI_INFO_KEY), text, route: doriRoute, turns: doriFeed?.turns || [], replyTarget: doriAgentReply, exec, appHome });
+      else if (target.isDori && doriRoute?.mode === 'mixed') {
+        const dRes = await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget);
+        const aRes = await sendDoriAgentMessage({ info: shared(DORI_INFO_KEY), text, route: doriRoute, turns: doriFeed?.turns || [], replyTarget: doriAgentReply, exec, appHome, threadIdOverride: dRes?.id || '', noOwnerLog: true });
+        res = { ok: Boolean(dRes?.ok || aRes?.ok), restore: Boolean(!dRes?.ok && !aRes?.ok), error: aRes?.error || dRes?.error || null, threadId: aRes?.threadId || dRes?.id || '', dispatched: aRes?.dispatched || [], errors: aRes?.errors || [] };
+      } else if (target.isDori) res = await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget);
+      else res = await uploadAndSend(target, outboundText, files, entry, { force: true });
       if (directHc && res.ok) {
         setShared(DORI_HC_SENT_KEY, { address: directHc.address, text: text || `${files.length}개 파일`, at: nowHHMM(), seq: Date.now() + Math.random() });
         notify({ title: `${directHc.title || directHc.key || directHc.address}로 전송됨`, body: text ? text.slice(0, 80) : `${files.length}개 파일 업로드`, level: 'info' });
       } else if (target.isDori && !directHc) {
         entry.status = res.ok ? 'sent' : 'error';
         entry.error = res.error || null;
-        if (res.ok) view.doriReplyTarget = null;
-        else notify({ title: `${target.name || 'Dori'} 전송 실패`, body: entry.error, level: 'error' });
+        if (res.ok) {
+          view.doriReplyTarget = null;
+          if (isDirectAgent) {
+            view.doriAgentReplyTarget = null;
+            if (res.threadId && res.dispatched?.length) view.doriAgentPending = { threadId: res.threadId, targets: res.dispatched, startedAt: Date.now(), expiresAt: Date.now() + 65000 };
+            if (res.errors?.length) notify({ title: '일부 에이전트 발신 실패', body: res.errors.join(' / ').slice(0, 140), level: 'warning' });
+          }
+        } else notify({ title: isDirectAgent ? '에이전트 발신 실패' : `${target.name || 'Dori'} 전송 실패`, body: entry.error, level: 'error' });
       }
       if (res.restore) {
         if (shared(TARGET_KEY) === target.address && !String(view.draft || '').trim()) {
           view.syncingDraft = true;
           try { view.ta?.set_value(text); } finally { view.syncingDraft = false; }
-          view.draft = text;
-          view.attachments = files;
+          view.draft = text; view.attachments = files;
         }
         if (!(view.draftsByAddr instanceof Map)) view.draftsByAddr = new Map();
         if (!(view.attachmentsByAddr instanceof Map)) view.attachmentsByAddr = new Map();
@@ -202,6 +220,10 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
           if (!target.isDori) view.refreshNative(cx, target, true, true);
           publishWorkspaceSync(sentTo);
         });
+        if (isDirectAgent) {
+          cx.timer.after(3500, (c2) => view.refreshTranscript(c2, target.address, true));
+          cx.timer.after(9000, (c3) => view.refreshTranscript(c3, target.address, true));
+        }
       }
     } finally {
       view.sending = false;

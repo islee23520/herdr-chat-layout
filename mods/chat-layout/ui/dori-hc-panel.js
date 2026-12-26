@@ -110,7 +110,7 @@ export const renderDoriOverviewHcCard = (view, insp, hcState, t) => {
       .child(uiIcon('terminal', 12, t.accent))
       .child(div().text_size(10).font_semibold().text_color(t.muted).child('열린 HC 세션'))
       .when(c.blockedCount > 0, (e) => e.child(semPill(`대기 ${c.blockedCount}`, sem.blocked)))
-      .when(c.workingCount > 0, (e) => e.child(semPill(`작업중 ${c.workingCount}`, sem.working)))
+      .when(c.workingCount > 0, (e) => e.child(semPill(`응답 중 ${c.workingCount}`, sem.working)))
       .when(c.activeCount > 0, (e) => e.child(badge(`${c.activeCount}`, t, false)))
       .child(div().flex_1())
       .child(miniAct('dori-ov-go-hc', 'HC 탭', true, t, (_ev, nextCx) => {
@@ -200,7 +200,7 @@ export const renderDoriHcPanel = (view, insp, hcState, t, _query = '', cx = null
         .child(uiIcon('terminal', 12, t.accent))
         .child(div().text_size(10.5).font_semibold().text_color(t.foreground).child('도리 HC 세션'))
         .when(c.blockedCount > 0, (e) => e.child(semPill(`승인대기 ${c.blockedCount}`, sem.blocked)))
-        .when(c.workingCount > 0, (e) => e.child(semPill(`작업중 ${c.workingCount}`, sem.working)))
+        .when(c.workingCount > 0, (e) => e.child(semPill(`응답 중 ${c.workingCount}`, sem.working)))
         .when(c.notDoneCount > 0, (e) => e.child(semPill(`미완료 ${c.notDoneCount}`, t.accent)))
         .when(c.doneLiveCount > 0, (e) => e.child(semPill(`완료 ${c.doneLiveCount}`, sem.done)))
         .child(div().flex_1())

@@ -180,7 +180,7 @@ export const fetchDoriThread = async (info, { exec, appHome, readTextFile }) => 
   if (!res?.stdout) return { raw: '', turns: [], sources: [], waiting: false, updatedAt: nowHHMM(), error: '메시지 로그를 읽지 못했습니다.', loading: false };
   try {
     const parsed = JSON.parse(res.stdout);
-    const merged = mergeDoriMessages(parsed.inbound, parsed.outbox, info.label || 'Dori', parsed.external || []);
+    const merged = mergeDoriMessages(parsed.inbound, parsed.outbox, info.label || 'Dori', parsed.external || [], parsed.agentRoom || null);
     const machine = info.machine || null;
     const turns = merged.turns.map((tn) => ({ ...tn, images: extractImages(tn.text, '~/.dori', machine) }));
     return { raw: '', turns, sources: collectDoriSources(turns), agentRoom: parsed.agentRoom || null, hc: parsed.hc || null, waiting: merged.waiting, updatedAt: nowHHMM(), error: null, loading: false };

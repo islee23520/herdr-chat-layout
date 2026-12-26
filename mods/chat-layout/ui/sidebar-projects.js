@@ -2,9 +2,11 @@ import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { Input, h_flex } from 'gpui-base';
 import {
-  appHome, checking, layout, notify, openOverlay, readTextFile, run, setShared, shared, writeTextFile,
+  appHome, checking, layout, notify, openOverlay, readTextFile, run, setShared, shared, spaces, writeTextFile,
 } from 'herdr';
+import { orderItemsBySpaceOrder, reorderSpaceIds } from '../lib/agent-order.js';
 import { DEFAULT_AGENT_KEY, TARGET_KEY } from '../lib/channels.js';
+import { computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { buildLaunchCommand } from '../lib/launcher.js';
@@ -12,7 +14,7 @@ import { isPinned, makeItemPin, makeSpacePin } from '../lib/pins.js';
 import { makeRoomAddress } from '../lib/project-room.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
-import { toggleArchiveAndSave, unarchiveAndSave } from '../lib/sidebar-archive.js';
+import { setSpaceOrderAndSave, toggleArchiveAndSave, unarchiveAndSave } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
 import { pinBtn } from './sidebar-pins.js';
@@ -98,10 +100,16 @@ const itemPin = (item) => {
 };
 
 export const buildProjectRows = ({
-  view, t, col, projects, pins, activeTarget, doriSelected, searching, archivedSet,
+  view, t, col, projects, spaceList = spaces(), spaceOrder = [], pins, activeTarget, doriSelected, searching, archivedSet,
 }) => {
   const narrow = (view?.sidebarWidth || 216) < 250;
-  const flatItems = projects.flatMap((p) => p.items.map((item) => ({ project: p, item })));
+  const flatItems = orderItemsBySpaceOrder(
+    projects.flatMap((p) => p.items.map((item) => ({ project: p, item }))),
+    spaceList,
+    spaceOrder,
+  );
+  const spIds = [...new Set(flatItems.map(({ item }) => item.space?.id).filter(Boolean))];
+  const spDrag = view.drag?.kind === 'space' ? view.drag : null;
   const nameCounts = new Map();
   for (const { item } of flatItems) {
     const nm = String(item.isWorktree ? (item.branch || item.label) : item.label).toLowerCase();
@@ -123,14 +131,39 @@ export const buildProjectRows = ({
     const name = String(rawName || 'workspace').replace(/^#+\s*/, '');
     const dupName = (nameCounts.get(name.toLowerCase()) || 0) > 1;
     const showMachine = Boolean(item.machine && (!narrow || dupName));
+    const sid = item.space?.id || '';
+    const dir = sid && spDrag ? dragDirection(spIds, spDrag.fromId, sid) : null;
+    const isDragged = Boolean(sid && spDrag && spDrag.fromId === sid && spDrag.overId && spDrag.overId !== sid);
+    const showLine = Boolean(sid && spDrag && spDrag.overId === sid && spDrag.fromId !== sid && dir);
     rows.push(
-      h_flex().id(`pj-item-${item.key}`).h(30).mx(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+      h_flex().id(`pj-item-${item.key}`).relative().h(30).mx(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
         .bg(active ? t.selected : '#00000000')
+        .when(isDragged, (e) => e.opacity(0.5))
+        .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
         .hover((st) => st.bg(active ? t.selected : t.hover))
         .on_mouse_down('right', (_e, cx) => {
-          if (item.space?.id) { cx.stop_propagation(); view.openMenu('space', { id: item.space.id }, cx); }
+          if (sid) { cx.stop_propagation(); view.openMenu('space', { id: sid }, cx); }
         })
-        .on_click((_e, cx) => { openItem(view, item, cx); })
+        .on_mouse_down('left', (_e, cx) => {
+          if (!sid) return;
+          cx.stop_propagation();
+          startDrag(view, 'space', sid);
+        })
+        .on_mouse_move((_e, cx) => { if (sid) hoverDrag(view, 'space', sid, cx); })
+        .on_mouse_up('left', (_e, cx) => {
+          cx.stop_propagation();
+          if (sid) {
+            const res = finishDrag(view, 'space', sid, cx);
+            if (res?.moved) {
+              const nextOrder = reorderSpaceIds(spIds, res.fromId, sid);
+              if (nextOrder) saveSidebarState(cx, (d) => setSpaceOrderAndSave(nextOrder, d));
+              const mv = computeSpaceMoveTarget(spaces(), res.fromId, sid);
+              if (mv) run('space.move', mv);
+              return;
+            }
+          }
+          openItem(view, item, cx);
+        })
         .child(dot(item.status, t))
         .child(div().flex_shrink(0).text_size(12).font_semibold().text_color(active ? t.accent : t.dim).child('#'))
         .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(active ? t.foreground : t.muted).child(name))

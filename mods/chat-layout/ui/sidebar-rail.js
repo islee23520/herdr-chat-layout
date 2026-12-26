@@ -1,12 +1,15 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { run, setShared, settings, spaces } from 'herdr';
+import { collectFlatSpaceEntries, reorderSpaceIds } from '../lib/agent-order.js';
 import { TARGET_KEY, describeAgent } from '../lib/channels.js';
 import { clearDrag, computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
+import { setSpaceOrderAndSave } from '../lib/sidebar-archive.js';
 import { COMPACT_SIDEBAR_PX, effectiveSidebarWidth, isCompactSidebar } from '../lib/sidebar-groups.js';
 import { openLauncherOverlay } from './launcher.js';
 import { botAvatar, dot, uiIcon } from './primitives.js';
+import { saveSidebarState } from './sidebar-projects.js';
 
 export { COMPACT_SIDEBAR_PX, isCompactSidebar };
 
@@ -41,20 +44,19 @@ const iconTile = (id, label, active, status, t, onClick, tip = '') =>
 
 export const renderSidebarRail = (ctx) => {
   const {
-    view, t, channel, allMachineGroups = [], blockedAgents = [],
+    view, t, channel, allMachineGroups = [], spaceList = spaces(), spaceOrder = [], blockedAgents = [],
     doriTarget = null, doriSelected = false, chatAgents = [], paneMap, activeTarget = null,
   } = ctx;
   const sem = semanticTokens(t);
 
   const tiles = [];
   const spIds = [];
-  for (const mg of allMachineGroups) {
-    for (const spEntry of mg.spaces || []) {
-      const s = spEntry.space;
-      const wsList = spEntry.workspaces?.length ? spEntry.workspaces : [{ key: s.id, isSingle: true, label: s.name, space: s, tabItems: spEntry.tabItems, subItems: spEntry.subItems, summary: spEntry.summary }];
-      if (wsList.length === 1) spIds.push(s.id);
-      for (const ws of wsList) tiles.push({ s, ws, multi: wsList.length >= 2 });
-    }
+  const { spaces: flatSpaces } = collectFlatSpaceEntries(allMachineGroups, spaceList, spaceOrder);
+  for (const spEntry of flatSpaces) {
+    const s = spEntry.space;
+    const wsList = spEntry.workspaces?.length ? spEntry.workspaces : [{ key: s.id, isSingle: true, label: s.name, space: s, tabItems: spEntry.tabItems, subItems: spEntry.subItems, summary: spEntry.summary }];
+    if (wsList.length === 1) spIds.push(s.id);
+    for (const ws of wsList) tiles.push({ s, ws, multi: wsList.length >= 2 });
   }
   const spDrag = view.drag?.kind === 'space' ? view.drag : null;
   const aggStatus = chatAgents.some((a) => a.status === 'blocked')
@@ -117,18 +119,23 @@ export const renderSidebarRail = (ctx) => {
           }, ws.label);
         }
         const dir = spDrag ? dragDirection(spIds, spDrag.fromId, s.id) : null;
-        const sameMach = Boolean(spDrag && (spDrag.meta?.machine ?? null) === (s.machine ?? null));
-        const isDragged = Boolean(sameMach && spDrag.fromId === s.id && spDrag.overId && spDrag.overId !== s.id);
-        const showLine = Boolean(sameMach && spDrag.overId === s.id && spDrag.fromId !== s.id && dir);
+        const isDragged = Boolean(spDrag && spDrag.fromId === s.id && spDrag.overId && spDrag.overId !== s.id);
+        const showLine = Boolean(spDrag && spDrag.overId === s.id && spDrag.fromId !== s.id && dir);
         return iconTile(`rail-sp-${s.id}`, monogram(s.name), active, ws.summary?.aggStatus || s.status || 'idle', t, null, s.name)
           .when(isDragged, (e) => e.opacity(0.5))
           .when(showLine, (e) => e.child(div().absolute().left(2).right(2).h(2).rounded(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
-          .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', s.id, { machine: s.machine ?? null }); })
-          .on_mouse_move((_e, cx) => hoverDrag(view, 'space', s.id, cx, (d) => (d.meta?.machine ?? null) === (s.machine ?? null)))
+          .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', s.id); })
+          .on_mouse_move((_e, cx) => hoverDrag(view, 'space', s.id, cx))
           .on_mouse_up('left', (_e, cx) => {
             cx.stop_propagation();
             const res = finishDrag(view, 'space', s.id, cx);
-            if (res?.moved) { const mv = computeSpaceMoveTarget(spaces(), res.fromId, s.id); if (mv) run('space.move', mv); return; }
+            if (res?.moved) {
+              const nextOrder = reorderSpaceIds(spIds, res.fromId, s.id);
+              if (nextOrder) saveSidebarState(cx, (d) => setSpaceOrderAndSave(nextOrder, d));
+              const mv = computeSpaceMoveTarget(spaces(), res.fromId, s.id);
+              if (mv) run('space.move', mv);
+              return;
+            }
             if (ws.summary?.primaryItem) { view.selectItem(ws.summary.primaryItem, false, cx); return; }
             setShared(TARGET_KEY, null);
             run('space.select', { id: s.id });

@@ -1,7 +1,7 @@
-import { checking, openOverlay, run, setShared, shared } from 'herdr';
+import { checking, run, setShared, shared } from 'herdr';
 import { isRealReviewSession } from './artifact-review.js';
 import { publishSessionArtifacts } from './artifact-sync.js';
-import { ARTIFACT_KEY, COMPOSER_INSERT_KEY, DORI_ACTION_KEY, DORI_FEED_KEY, REFRESH_PULSE_KEY, SIDEBAR_PANEL_KEY, shouldTriggerTargetSync } from './channels.js';
+import { ARTIFACT_KEY, COMPOSER_INSERT_KEY, DORI_ACTION_KEY, DORI_FEED_KEY, FEED_ARTIFACT_KEY, REFRESH_PULSE_KEY, SIDEBAR_PANEL_KEY, shouldTriggerTargetSync } from './channels.js';
 import { DORI_INFO_KEY } from './dori-state.js';
 import { applyPendingDoriAction } from './dori-threads.js';
 import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear, updateActiveDraft } from './draft-sync.js';
@@ -82,19 +82,31 @@ export const openSessionImageViewer = (entry, ref, currentAddr, openImageModalFn
   run('layout.show', { id: 'artifact-pane' });
 };
 
-export const openSessionArtifactViewer = (art, currentAddr) => {
+const pushFeedArtifactDepth = (art, currentAddr = '') => {
   if (!art?.path) return;
   const session = isRealReviewSession(art.session) ? art.session : (isRealReviewSession(currentAddr) ? currentAddr : '');
-  setShared(ARTIFACT_KEY, { path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session, machine: art.machine || null, openReview: Boolean(art.openReview), pinned: true });
-  setShared(SIDEBAR_PANEL_KEY, 'artifacts');
-  run('layout.show', { id: 'artifact-pane' });
+  const ownerAddr = String(currentAddr || art.ownerAddr || session || '');
+  const ref = {
+    path: art.path,
+    name: art.name || baseName(art.path),
+    kind: art.kind || '',
+    session,
+    machine: art.machine || null,
+    rel: art.rel || '',
+    openReview: Boolean(art.openReview),
+    ownerAddr,
+    seq: Date.now(),
+    pinned: true,
+  };
+  setShared(ARTIFACT_KEY, ref);
+  setShared(FEED_ARTIFACT_KEY, ref);
+  run('layout.show', { id: 'feed' });
+  run('layout.hide', { id: 'thread' });
 };
 
-export const openSessionArtifactModal = (art) => {
-  if (!art?.path) return;
-  run('layout.hide', { id: 'artifact-pane' });
-  openOverlay({ mod: 'chat-layout', props: { role: 'artifact-viewer', path: art.path, name: art.name || baseName(art.path), kind: art.kind || '', session: art.session || '', machine: art.machine || null }, kind: 'dialog', width: 860, height: 640 });
-};
+export const openSessionArtifactViewer = (art, currentAddr) => pushFeedArtifactDepth(art, currentAddr);
+
+export const openSessionArtifactModal = (art, currentAddr = '') => pushFeedArtifactDepth(art, currentAddr);
 
 export const toggleReportsFilter = (view, activeTarget) => {
   if (activeTarget?.isRoom) {
@@ -135,6 +147,8 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
     return;
   }
   if (d.switched) {
+    const openDepth = shared(FEED_ARTIFACT_KEY);
+    if (openDepth?.ownerAddr && openDepth.ownerAddr !== activeTarget.address) setShared(FEED_ARTIFACT_KEY, null);
     switchViewDraftState(view, prevAddr, activeTarget.address, { setShared, shared });
     view.roomFilterPersonaAddr = '';
     view.roomDefaultTargetAddr = '';

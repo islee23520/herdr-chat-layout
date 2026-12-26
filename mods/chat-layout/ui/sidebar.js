@@ -2,6 +2,7 @@ import { openHistory } from './history.js';
 import { div } from 'gpui-kit';
 import { InputState, h_flex, v_flex } from 'gpui-base';
 import { machines, run, setAgentOrder, setShared, settings, shared, spaces } from 'herdr';
+import { orderAgentsBySpaceOrder } from '../lib/agent-order.js';
 import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, SIDEBAR_STATE_KEY, describeAgent, isRealAgent } from '../lib/channels.js';
 import { openHcSessionInChat } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText, formatDoriHcStatusMeta } from '../lib/dori-hc-sessions.js';
@@ -54,8 +55,11 @@ export const renderSidebar = (ctx) => {
   const dori = shared(DORI_INFO_KEY);
   const doriHcData = shared(DORI_FEED_KEY)?.hc || null;
   const hiddenDoriAddrs = collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals });
+  const spaceList = spaces();
+  const sidebarState = normalizeSidebarState(shared(SIDEBAR_STATE_KEY));
+  const spaceOrder = sidebarState.spaceOrder || [];
   const chatAgents = allAgents.filter((a) => isRealAgent(a) && !hiddenDoriAddrs.has(a.address));
-  setAgentOrder(chatAgents.map((a) => a.address));
+  setAgentOrder(orderAgentsBySpaceOrder(chatAgents, spaceList, allPanes, spaceOrder).map((a) => a.address));
   const hasDef = Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
@@ -68,12 +72,11 @@ export const renderSidebar = (ctx) => {
   const col = view.collapsed || (view.collapsed = new Map());
   const doriHcList = doriHc?.active || [];
   const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
-  const allMachineGroups = groupSessionsByMachine({ machineList: machines(), spaceList: spaces(), allPanes, allAgents, liveTerminals, hiddenAddrs: hiddenDoriAddrs });
+  const allMachineGroups = groupSessionsByMachine({ machineList: machines(), spaceList, allPanes, allAgents, liveTerminals, hiddenAddrs: hiddenDoriAddrs });
   const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
   const workingCount = chatAgents.filter((a) => a.status === 'working').length;
-  if (isCompactSidebar(view.sidebarWidth)) return renderSidebarRail({ view, t, channel, allMachineGroups, blockedAgents, doriTarget, doriSelected, chatAgents, paneMap, activeTarget });
+  if (isCompactSidebar(view.sidebarWidth)) return renderSidebarRail({ view, t, channel, allMachineGroups, spaceList, spaceOrder, blockedAgents, doriTarget, doriSelected, chatAgents, paneMap, activeTarget });
 
-  const sidebarState = normalizeSidebarState(shared(SIDEBAR_STATE_KEY));
   const query = view.sidebarQuery || '';
   const searchOpen = Boolean(view.sidebarSearchInput && (view.sidebarSearchOpen || query));
   const archivedSet = new Set(sidebarState.archived.map((e) => e.key));
@@ -83,7 +86,7 @@ export const renderSidebar = (ctx) => {
     .filter((i) => i.canQuickArchive && !archivedSet.has(i.key))
     .map((i) => ({ ...i.archiveEntry, status: i.status }));
   const mainRows = buildProjectRows({
-    view, t, col, projects, pins, activeTarget, doriSelected, searching: Boolean(query), archivedSet,
+    view, t, col, projects, spaceList, spaceOrder, pins, activeTarget, doriSelected, searching: Boolean(query), archivedSet,
   });
 
   const sectionToggle = (id, key, label, count, accent = false, action = null) => {
@@ -238,6 +241,6 @@ export const renderSidebar = (ctx) => {
       .child(dot(aggStatus, t))
       .child(uiIcon('globe', 11, t.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`머신 ${allMachineGroups.length} · 에이전트 ${chatAgents.length}`))
-      .when(workingCount > 0, (e) => e.child(footerBadge(`${workingCount} 작업중`, sem.working)))
+      .when(workingCount > 0, (e) => e.child(footerBadge(`${workingCount} 응답 중`, sem.working)))
       .when(blockedAgents.length > 0, (e) => e.child(footerBadge(`${blockedAgents.length} 대기`, sem.blocked))));
 };

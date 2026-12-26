@@ -23,7 +23,7 @@ import { hydratePersonas } from './lib/personas.js';
 import { roomSentKey } from './lib/project-room.js';
 import { openPersonaEditor, selectProjectRoom } from './lib/room-actions.js';
 import { hydratePins } from './lib/pins.js';
-import { buildComposerMenuState, refreshFileCatalog } from './lib/file-mention-actions.js';
+import { buildComposerMenuState, refreshFileCatalog, resetComposerDraftMentions, toggleComposerMentionCmd } from './lib/file-mention-actions.js';
 import { hydrateSidebarState } from './lib/sidebar-archive.js';
 import { syncMeasuredWidth } from './lib/sidebar-groups.js';
 import { PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, clearSplitDrag, getSplitDrag, hasFeedSplits, setPaneTarget } from './lib/split-layout.js';
@@ -46,7 +46,7 @@ import { initKeySettings } from './ui/keys-settings.js';
 import { initArtifactSidebar, renderRightSidebar } from './ui/right-sidebar.js';
 import { initAnswerInput, renderAnswerCard } from './ui/answer-card.js';
 import { renderDoriSourceBar } from './ui/dori-bar.js';
-import { renderFeedHeader, renderFeedTabStrip, renderFeedTitleBar } from './ui/feedbar.js';
+import { renderFeedHeader, renderFeedTitleBar } from './ui/feedbar.js';
 import { renderStatusInspector } from './ui/inspector.js';
 import { renderLauncherOverlay } from './ui/launcher.js';
 import { initMachinesPage, renderMachinesOverlay } from './ui/machines-page.js';
@@ -57,7 +57,7 @@ import { renderSlashOverlay } from './ui/slash-menu.js';
 import { renderSlotHeader } from './ui/slot-header.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
-import { openImageModal, renderArtifactViewer, renderImageViewer } from './ui/viewers.js';
+import { openImageModal, renderArtifactViewer, renderFeedArtifactDepth, renderImageViewer } from './ui/viewers.js';
 
 export default class Chat extends View {
   init(_props, cx) {
@@ -94,17 +94,14 @@ export default class Chat extends View {
     this.ta.on('change', (_e, cx) => {
       if (this.syncingDraft) return;
       const tgt = own();
-      updateActiveDraft(this, tgt?.address, this.ta.value(), { setShared }); this.slashSel = 0; this.slashTop = 0; this.mentionSel = 0; this.fileSel = 0; this.fileTop = 0;
-      if (this.fileDismissedAt && this.fileDismissedAt !== this.draft) this.fileDismissedAt = null;
-      if (this.slashDismissedAt && this.slashDismissedAt !== this.draft) this.slashDismissedAt = null;
-      if (this.personaMentionDismissedAt && this.personaMentionDismissedAt !== this.draft) this.personaMentionDismissedAt = null;
+      updateActiveDraft(this, tgt?.address, this.ta.value(), { setShared });
+      resetComposerDraftMentions(this);
       const cur = resolveCursorOffset(this.ta, this.draft);
-      this.personaMentionSel = 0; this.personaMentionTop = 0;
       if (detectSlashQuery(this.draft, false, null, cur).open) this.refreshSlash(cx, tgt, false);
-      else if (!tgt?.isRoom && detectFileMention(this.draft, false, null, cur).open) refreshFileCatalog(this, cx, tgt, activeSpace()?.folder || '', false);
+      else if (!tgt?.isRoom && !tgt?.isDori && detectFileMention(this.draft, false, null, cur).open) refreshFileCatalog(this, cx, tgt, activeSpace()?.folder || '', false);
       cx.notify();
     });
-    this.ta.on('focus', (_e, cx) => { this.inputFocused = true; syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' }); cx.notify(); });
+    this.ta.on('focus', (_e, cx) => { this.inputFocused = true; this.scrollToBottom(cx, true); syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' }); cx.notify(); });
     this.ta.on('blur', (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.ta.on('paste_other', (_e, cx) => pasteClipboardImage(this, cx, { appHome, checking, exec, fs, notify, shared, getTargetAddress: () => own()?.address || resolveFeedPaneAddress(props()?.paneId || PRIMARY_FEED_ID, { shared, isSplit: hasFeedSplits(layout()) }) }));
     if (checking()) return;
@@ -132,7 +129,7 @@ export default class Chat extends View {
   moveSlashSel(delta, cx) { moveSlashSel(this, this.ownTarget(), delta, cx); } confirmSlashSel(cx, runNow) { confirmSlashSel(this, this.ownTarget(), cx, runNow); }
   setViewMode(mode, cx) { setExplicitView(this, mode, cx); } toggleChatTerminal(cx) { toggleExclusiveView(this, cx); } stepAgent(cx, delta) { stepAgentTarget(this, cx, delta); } stepSpace(cx, delta) { stepSpaceTarget(this, cx, delta); } stepTab(cx, delta) { stepTabTarget(this, cx, delta); } selectTabNum(cx, n) { selectTabByIndex(this, cx, n); }
   openMoveTo(cx, target = null) { openMoveDialog(target || this.ownTarget(), cx, { appHome, checking, openOverlay, readTextFile, notify }); } openMenu(kind, targetObj, cx) { openContextMenu(kind, targetObj, cx, { appHome, checking, openOverlay, readTextFile }); }
-  openImageViewer(entry, ref) { openSessionImageViewer(entry, ref, this.ownTarget()?.address, openImageModal); } openArtifactViewer(art) { openSessionArtifactViewer(art, this.ownTarget()?.address); } openArtifactModal(art) { openSessionArtifactModal(art); } startArtifactSync(cx) { runStartArtifactSync(this, cx); }
+  openImageViewer(entry, ref) { openSessionImageViewer(entry, ref, this.ownTarget()?.address, openImageModal); } openArtifactViewer(art) { openSessionArtifactViewer(art, this.ownTarget()?.address); } openArtifactModal(art) { openSessionArtifactModal(art, this.ownTarget()?.address); } startArtifactSync(cx) { runStartArtifactSync(this, cx); }
 
   selectItem(item, openTerminal, cx) {
     const role = props()?.role, split = hasFeedSplits(layout());
@@ -170,7 +167,7 @@ export default class Chat extends View {
         else if (cmd === 'voice-call') { const cur = this.ownTarget(); startOrToggleCallMode(this, cur, cur?.isDori || cur?.isRoom ? 'generic' : detectProvider(cur), cx, voiceCallDeps()); }
         else if (cmd === 'move-to') this.openMoveTo(cx);
         else if (cmd === 'toggle-reports') toggleReportsFilter(this, this.ownTarget());
-        else if (cmd === 'open-mention') { this.personaMentionManualOpen = !this.personaMentionManualOpen; this.personaMentionDismissedAt = null; this.personaMentionSel = 0; this.personaMentionTop = 0; this.focusComposer(cx); }
+        else if (cmd === 'open-mention') toggleComposerMentionCmd(this, this.ownTarget(), cx);
         else if (cmd === 'refresh') { const cur = this.ownTarget(); if (cur?.address) { this.refreshTranscript(cx, cur.address, true); this.refreshNative(cx, cur, true, true); this.refreshSlash(cx, cur, true); } }
         cx.notify();
       }
@@ -244,17 +241,19 @@ export default class Chat extends View {
     const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
     const sp = buildFeedSplitProps(this, paneId, activeTarget, { layout, run, shared, setShared, allSpaces, allPanes, allAgents, liveTerminals });
     const feedCtx = { ...baseCtx, ...menus, ...sp.splitMeta, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, onSplitRight: sp.onSplitRight, onSplitDown: sp.onSplitDown, onClosePane: sp.onClosePane, onSwapPane: sp.onSwapPane, onTogglePaneMode: sp.onTogglePaneMode, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(roomSentKey(activeTarget)) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
-    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx);
+    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx), depthArt = renderFeedArtifactDepth({ ...feedCtx, cx });
     return v_flex().id(`feed-root-${paneId}`).relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .on_mouse_up('left', (_e, cx) => { clearDrag(this, cx); clearSplitDrag({ setShared }); }).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(renderFeedHeader(feedCtx)).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
-      .when(!activeTarget?.isDori, (el) => el.child(renderFeedTabStrip(feedCtx) || div()))
-      .child(v_flex().id(`feed-scroll-${paneId}`).track_scroll(this.scroll)
-        .on_size_change((s, cx) => { const room = Math.round(s.height / (settings()?.zoom || 1)); if (room !== this.videoRoom) { this.videoRoom = room; cx.notify(); } })
-        .flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
-        .on_scroll_wheel((e, cx) => { const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.(), next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0); if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; cx.notify(); } })
-        .children(buildFeedChildren(feedCtx)))
-      .when(Boolean(feedCtx.pendingPrompt), (el) => el.child(renderAnswerCard(feedCtx)))
-      .child(renderComposer(feedCtx)).child(renderStatusInspector(feedCtx) || div());
+      .child(renderFeedHeader(feedCtx)).when(!activeTarget?.isDori, (el) => el.child(renderFeedTitleBar(feedCtx) || div())).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
+      .when(Boolean(depthArt), (el) => el.child(depthArt))
+      .when(!depthArt, (el) => el
+        .child(v_flex().id(`feed-scroll-${paneId}`).track_scroll(this.scroll)
+          .on_size_change((s, cx) => { const room = Math.round(s.height / (settings()?.zoom || 1)); if (room !== this.videoRoom) { this.videoRoom = room; cx.notify(); } })
+          .flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
+          .on_scroll_wheel((e, cx) => { const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.(), next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0); if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; cx.notify(); } })
+          .children(buildFeedChildren(feedCtx)))
+        .when(Boolean(feedCtx.pendingPrompt), (x) => x.child(renderAnswerCard(feedCtx)))
+        .child(renderComposer(feedCtx)))
+      .child(renderStatusInspector(feedCtx) || div());
   }
 }

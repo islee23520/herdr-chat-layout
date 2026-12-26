@@ -144,8 +144,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-check", action="store_true", help="Skip running herdr-app check")
     parser.add_argument("--install-app", action="store_true", help="Install herdr-app first if missing")
     parser.add_argument("--json", action="store_true", help="Print structured JSON summary")
+    parser.add_argument("--fleet", action="store_true", help="Also deploy to all connected hc machines via deploy_fleet.py")
     parser.add_argument("--windows-preview", action="store_true", help="Build and install the WebView2 child panel (.NET 8 SDK)")
     args = parser.parse_args(argv)
+    if args.fleet:
+        repo_dir = Path(__file__).resolve().parent
+        cmd = [sys.executable, "-B", str(repo_dir / "deploy_fleet.py")] + (["--json"] if args.json else [])
+        return subprocess.run(cmd, check=False).returncode
 
     herdr_bin = find_herdr_app()
     if not herdr_bin and args.install_app:

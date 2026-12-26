@@ -4,7 +4,7 @@ import { appHome, checking, closeOverlay, exec, hc, notify, props, readTextFile,
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
 import { filterArtifactItems, formatArtifactTimestamp, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
-import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY } from '../lib/channels.js';
+import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
 import { parseSizeLine, parseSvgSize } from '../lib/image-zoom.js';
 import { isImgArt } from '../lib/media.js';
@@ -204,6 +204,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
               const nextRef = { path: item.path, name: item.name, kind: item.kind, session: item.session || listBundle.address || '', machine: nextMachine, pinned: true };
               if (listBundle.address) view.selectedBySession?.set(listBundle.address, item.path);
               setShared(ARTIFACT_KEY, nextRef);
+              if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, { ...nextRef, ownerAddr: listBundle.address || shared(TARGET_KEY) || '', seq: Date.now() });
               if (img) {
                 const k = nextMachine ? 'remote' : 'local';
                 view.imgCache?.ensure?.(nextCx, { key: `${k}|${k === 'remote' ? nextMachine : ''}|${item.path}`, src: item.path, label: item.name, kind: k, machine: nextMachine, explicit: true });

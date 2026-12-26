@@ -58,8 +58,9 @@ export const renderDoriAgentRoomPanel = (view, insp, t, query = '', cx = null) =
       .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
         .child(uiIcon('bot', 13, t.accent))
         .child(div().text_size(10.5).font_semibold().text_color(t.foreground).child('공유 에이전트 룸'))
-        .child(badge(`${summary.enabledAgentCount}/${summary.allAgentCount} agents`, t, summary.enabledAgentCount > 0))
+        .child(badge(`${summary.readyAgentCount}/${summary.enabledAgentCount} ready`, t, summary.readyAgentCount > 0))
         .child(badge(`maxHop ${summary.maxHops}`, t, false))
+        .child(badge(`cooldown ${summary.cooldownSec}s`, t, false))
         .child(div().flex_1())
         .child(reloadBtn('room-reload', view.doriSbLoading, t, (_ev, nextCx) => ensureDoriSidebarFeed(view, insp, nextCx, true))))
       .child(h_flex().w_full().gap(5).items_center().flex_wrap()
@@ -104,9 +105,9 @@ export const renderDoriAgentRoomPanel = (view, insp, t, query = '', cx = null) =
         .children(summary.agents.map((ag, idx) =>
           h_flex().id(`room-ag-${idx}`).px(7).py(5).gap(6).items_center().rounded(6).bg(t.raised)
             .child(svg(resolveAgentIconPath(ag)).size(14).flex_shrink(0).text_color(ag.enabled ? t.accent : sem.subtleText))
-            .child(dot(ag.enabled ? 'done' : 'idle', t))
+            .child(dot(ag.enabled && ag.ready ? 'done' : 'idle', t))
             .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(ag.name))
-            .child(badge(ag.transport.toUpperCase(), t, ag.transport === 'mcp'))
+            .child(badge(ag.webhookReady ? 'WEBHOOK' : (ag.ready ? ag.transport.toUpperCase() : '미연결'), t, Boolean(ag.webhookReady || ag.ready)))
             .child(miniAct(`room-ag-ask-${idx}`, `@${ag.id}`, true, t, (_ev, nextCx) => {
               quoteToChat(insp, formatRoomMentionDraft(ag.room || defaultRoomId, ag.id));
               nextCx.notify();

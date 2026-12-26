@@ -4,6 +4,7 @@ import { hc, notify, run, setShared, shared } from 'herdr';
 import { WORKSPACE_SYNC_KEY, isGuiConfigCommand } from '../lib/channels.js';
 import { emitFeedPulse, openConfigPanel } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
+import { isVerboseOn, toggleVerboseMode } from '../lib/settings-store.js';
 import { claimSync, emitWorkspaceSync } from '../lib/workspace-sync.js';
 import { probeAgentConfig, updateAgentConfig } from '../providers/tui-probes.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
@@ -216,5 +217,17 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
                 .child(String(opt));
             })));
         }))
-    ));
+    ))
+    .child(
+      v_flex().gap(6).p(8).rounded(7).bg(t.surface).border(1).border_color(t.border)
+        .child(h_flex().items_center().justify_between()
+          .child(div().text_size(9.5).font_semibold().text_color(sem.subtleText).child('채팅 레이아웃 표시'))
+          .child(div().text_size(9.5).text_color(t.dim).child('v0.1.0')))
+        .child(h_flex().id('cfg-tg-verbose').gap(6).items_center().cursor_pointer().py(2)
+          .on_click((_e, nextCx) => toggleVerboseMode(nextCx))
+          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child('도구 호출 상세 (Verbose)'))
+          .child(h_flex().h(24).px(8).rounded(6).items_center().justify_center().text_size(9.5).font_semibold()
+            .bg(isVerboseOn() ? alpha(t.accent, 0.22) : t.raised).border(1).border_color(isVerboseOn() ? t.accent : t.border)
+            .text_color(isVerboseOn() ? t.accent : t.muted).child(isVerboseOn() ? 'ON' : 'OFF')))
+    );
 };

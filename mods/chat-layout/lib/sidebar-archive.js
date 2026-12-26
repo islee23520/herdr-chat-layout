@@ -2,7 +2,7 @@ import { SIDEBAR_STATE_KEY } from './channels.js';
 
 const MAX_ARCHIVED = 200;
 const KINDS = ['space', 'workspace', 'item'];
-export const DEFAULT_SIDEBAR_STATE = Object.freeze({ viewMode: 'projects', archived: Object.freeze([]) });
+export const DEFAULT_SIDEBAR_STATE = Object.freeze({ viewMode: 'projects', archived: Object.freeze([]), spaceOrder: Object.freeze([]) });
 
 const text = (v) => (v ? String(v) : '');
 const normalizeEntry = (raw) => {
@@ -20,9 +20,16 @@ export const normalizeSidebarState = (raw) => {
     const entry = normalizeEntry(item);
     if (entry && !byKey.has(entry.key)) byKey.set(entry.key, entry);
   }
+  const spaceOrder = [];
+  const seenSp = new Set();
+  for (const id of Array.isArray(raw?.spaceOrder) ? raw.spaceOrder : []) {
+    const s = String(id || '').trim();
+    if (s && !seenSp.has(s)) { seenSp.add(s); spaceOrder.push(s); }
+  }
   return {
     viewMode: raw?.viewMode === 'machines' ? 'machines' : 'projects',
     archived: [...byKey.values()].slice(-MAX_ARCHIVED),
+    spaceOrder: spaceOrder.slice(0, MAX_ARCHIVED),
   };
 };
 
@@ -51,6 +58,7 @@ export const archiveCompletedEntries = (state, entries) =>
   addEntries(state, (entries || []).filter((e) => e?.status === 'idle' || e?.status === 'done'));
 
 export const setSidebarViewMode = (state, mode) => normalizeSidebarState({ ...state, viewMode: mode });
+export const setSidebarSpaceOrder = (state, spaceOrder) => normalizeSidebarState({ ...state, spaceOrder });
 
 const trimSlash = (s) => s.replace(/[\\/]+$/, '');
 const stateDir = (appHome) => `${trimSlash(appHome())}/data/chat-layout`;
@@ -104,6 +112,7 @@ const updateAndSave = async (change, deps) => {
 export const toggleArchiveAndSave = (entry, deps) => updateAndSave((s) => toggleArchiveEntry(s, entry), deps);
 export const unarchiveAndSave = (key, deps) => updateAndSave((s) => unarchiveKey(s, key), deps);
 export const setViewModeAndSave = (mode, deps) => updateAndSave((s) => setSidebarViewMode(s, mode), deps);
+export const setSpaceOrderAndSave = (order, deps) => updateAndSave((s) => setSidebarSpaceOrder(s, order), deps);
 export const archiveCompletedAndSave = (entries, deps) => updateAndSave((s) => archiveCompletedEntries(s, entries), deps);
 
 const CONTAINERS = ['src', 'dev', 'code', 'projects', 'repos', 'work', 'workspace', 'git', 'github', '_scratch', 'root', '~'];

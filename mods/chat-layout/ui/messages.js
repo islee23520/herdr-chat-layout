@@ -16,6 +16,7 @@ import { SUB_VIEW_KEY, getMainSubordinatesMemo, mergeMainChatTimeline, resolveSu
 import { isSentEntryReflected } from '../lib/transcript.js';
 import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
+import { renderDoriRoomAgentTurn } from './dori-mention-menu.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderWorkBlock } from './message-parts.js';
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
 import { badge, botAvatar, icon, uiIcon } from './primitives.js';
@@ -99,6 +100,10 @@ export const buildFeedChildren = (ctx) => {
       return;
     }
     const msgKey = `turn-${addr}-${idx}`;
+    if (target?.isDori && turn?.roomAgent) {
+      children.push(renderDoriRoomAgentTurn(turn, msgKey, idx, ctx, availW));
+      return;
+    }
     const expanded = isMsgExpanded(view, msgKey);
     const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine });
     const { work, text, turnTime, rp, showText, disp, showFold } = model;

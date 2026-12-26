@@ -1,3 +1,5 @@
+import { buildAgentBusTurns } from './dori-mentions.js';
+import { isSyntheticRoomInbound, isSyntheticRoomOutbox } from './dori-room-dispatch.js';
 import { doriThreadKey, parseBoundThreadFromPrefix } from './dori-threads.js';
 
 export const DORI_PREFIX = 'dori://';
@@ -175,9 +177,9 @@ const normalizeExternalTurn = (tn, botLabel) => {
   };
 };
 
-export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', externalTurns = []) => {
-  const inbound = parseJsonLines(inboundLines).filter((x) => x.id && x.text);
-  const outbox = parseJsonLines(outboxLines).filter((x) => x.text);
+export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', externalTurns = [], agentRoom = null) => {
+  const inbound = parseJsonLines(inboundLines).filter((x) => x.id && x.text && !isSyntheticRoomInbound(x));
+  const outbox = parseJsonLines(outboxLines).filter((x) => x.text && !isSyntheticRoomOutbox(x));
   const repliesById = new Map();
   const usedOut = new Set();
 
@@ -224,11 +226,12 @@ export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', 
 
   const lastIn = inbound.length > 0 ? inbound[inbound.length - 1] : null;
   const waiting = Boolean(lastIn && !(repliesById.get(String(lastIn.id))?.length));
-  const keptDirect = directTurns.slice(-60);
+  const keptDirect = directTurns.slice(-80);
+  const busTurns = buildAgentBusTurns(agentRoom, outbox, botLabel, inbound);
   const extList = (Array.isArray(externalTurns) ? externalTurns : [])
     .map((tn) => normalizeExternalTurn(tn, botLabel)).filter(Boolean).slice(-40);
-  if (extList.length === 0) return { turns: keptDirect, waiting, pendingCount };
-  const combined = [...keptDirect, ...extList].map((tn, ord) => {
+  if (extList.length === 0 && busTurns.length === 0) return { turns: keptDirect, waiting, pendingCount };
+  const combined = [...keptDirect, ...busTurns, ...extList].map((tn, ord) => {
     const ms = tn.at ? Date.parse(tn.at) : Number.NaN;
     return { tn, ord, ms: Number.isFinite(ms) ? ms : null };
   });

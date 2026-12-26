@@ -23,7 +23,7 @@ export const miniStatusTag = (status, t) => {
   const sem = semanticTokens(t);
   if (status === 'working') {
     return h_flex().h(18).px(4).gap(4).flex_shrink(0).items_center().justify_center()
-      .text_size(9.5).font_medium().text_color(sem.working).child(dot('working', t)).child('작업중');
+      .text_size(9.5).font_medium().text_color(sem.working).child(dot('working', t)).child('응답 중');
   }
   if (status === 'blocked') {
     return h_flex().h(18).px(4).gap(4).flex_shrink(0).items_center().justify_center()

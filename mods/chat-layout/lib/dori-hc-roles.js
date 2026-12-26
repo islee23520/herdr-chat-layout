@@ -1,7 +1,7 @@
 const ANSI_RE = /\x1B(?:\][^\x07\x1B]*(?:\x07|\x1B\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g;
 
 const STATUS_META = {
-  blocked: { label: '승인 대기', dot: 'blocked', tone: 'blocked' }, working: { label: '작업중', dot: 'working', tone: 'working' },
+  blocked: { label: '승인 대기', dot: 'blocked', tone: 'blocked' }, working: { label: '응답 중', dot: 'working', tone: 'working' },
   'not-done': { label: '미완료', dot: 'blocked', tone: 'working' }, ready: { label: '보고 완료', dot: 'done', tone: 'info' },
   waiting: { label: '대기', dot: 'idle', tone: 'working' }, done: { label: '완료', dot: 'done', tone: 'done' },
   idle: { label: '실행중', dot: 'idle', tone: 'muted' }, open: { label: '열림', dot: 'idle', tone: 'info' },

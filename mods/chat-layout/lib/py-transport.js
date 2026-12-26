@@ -1,6 +1,20 @@
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const bootCache = new Map();
 const binCache = new Map();
+const remoteStageCache = new Map();
+const MAX_INLINE_BOOT = 24000;
+const CHUNK_B64_LEN = 12000;
+const CACHE_MISS_CODE = 79;
+
+const fnvHashHex = (str) => {
+  let h1 = 0x811c9dc5, h2 = 0x9e3779b1;
+  for (let i = 0; i < str.length; i += 1) {
+    const c = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((c + i) & 0xffff), 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}_${str.length.toString(16)}`;
+};
 
 const utf8Bytes = (str) => {
   const out = [];
@@ -106,19 +120,56 @@ export const parseProbeJson = (stdout) => {
   }
 };
 
+const runCachedScriptCode = (tag) =>
+  `import os,runpy,sys,tempfile;p=os.path.join(tempfile.gettempdir(),'hcl-p','${tag}.py');sys.exit(${CACHE_MISS_CODE}) if not os.path.isfile(p) else (sys.argv.__setitem__(0,p),runpy.run_path(p,run_name='__main__'))`;
+
+const stageRemoteScript = async ({ exec, cmd, pre, machine, tag, source, deadline }) => {
+  const key = `${machine}:${tag}`;
+  if (remoteStageCache.has(key)) return remoteStageCache.get(key);
+  const job = (async () => {
+    const b64 = toBase64(utf8Bytes(source));
+    const tmpTag = `${tag}_${Math.floor(Math.random() * 1e6).toString(36)}`;
+    for (let i = 0; i < b64.length; i += CHUNK_B64_LEN) {
+      const rem = deadline - Date.now();
+      if (rem <= 0) return false;
+      const chunk = b64.slice(i, i + CHUNK_B64_LEN);
+      const isLast = i + CHUNK_B64_LEN >= b64.length;
+      const mode = i === 0 ? 'wb' : 'ab';
+      const fin = isLast ? `;os.replace(t,os.path.join(d,'${tag}.py'))` : '';
+      const py = `import base64,os,tempfile;d=os.path.join(tempfile.gettempdir(),'hcl-p');os.makedirs(d,exist_ok=True);t=os.path.join(d,'${tmpTag}.tmp');open(t,'${mode}').write(base64.b64decode('${chunk}'))${fin}`;
+      const r = await exec(cmd, [...pre, '-B', '-X', 'utf8', '-c', py], { on: machine, timeout: rem }).catch(() => null);
+      if (r?.code !== 0) return false;
+    }
+    return true;
+  })();
+  remoteStageCache.set(key, job);
+  const ok = await job;
+  if (!ok) remoteStageCache.delete(key);
+  return ok;
+};
+
 export const execPythonProbe = async ({ exec, scriptPath = '', source = '', args = [], machine = null, timeout = 10000, appHomePath = '' }) => {
   const mk = machine || '__local__';
   const useLocalFile = !machine && Boolean(scriptPath);
-  const tailArgs = useLocalFile ? [scriptPath, ...args] : ['-c', encodeRemotePyBootstrap(source), ...args];
   if (!useLocalFile && !source) return null;
-  // The caller's timeout covers the whole probe, including interpreter fallback.
+  const boot = useLocalFile ? '' : encodeRemotePyBootstrap(source);
+  const useRemoteCache = Boolean(machine && !useLocalFile && (boot.length > MAX_INLINE_BOOT || isWindowsTarget(machine, appHomePath)));
+  const tag = useRemoteCache ? fnvHashHex(source) : '';
+  const tailArgs = useLocalFile ? [scriptPath, ...args] : ['-c', useRemoteCache ? runCachedScriptCode(tag) : boot, ...args];
   const deadline = Date.now() + timeout;
   const candidates = buildPythonCandidates(machine, appHomePath, binCache.get(mk) || '');
   for (const [cmd, pre] of candidates) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     const opts = machine ? { on: machine, timeout: remaining } : { timeout: remaining };
-    const res = await exec(cmd, [...pre, '-B', '-X', 'utf8', ...tailArgs], opts).catch(() => null);
+    let res = await exec(cmd, [...pre, '-B', '-X', 'utf8', ...tailArgs], opts).catch(() => null);
+    if (useRemoteCache && res?.code === CACHE_MISS_CODE) {
+      const staged = await stageRemoteScript({ exec, cmd, pre, machine, tag, source, deadline });
+      const rem2 = deadline - Date.now();
+      if (staged && rem2 > 0) {
+        res = await exec(cmd, [...pre, '-B', '-X', 'utf8', ...tailArgs], { on: machine, timeout: rem2 }).catch(() => null);
+      }
+    }
     if (res?.code === 0) {
       binCache.set(mk, `${cmd}|${pre.join(',')}`);
       return res;

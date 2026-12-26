@@ -90,11 +90,12 @@ const extractResumeId = (argv) => {
 const extractScreenHint = (rawScreenText) => {
   const raw = String(rawScreenText || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
   if (!raw.trim()) return '';
-  const skip = /^(?:[─━═│┌┐└┘├┤┬┴┼▀▄█░▒▓\s>❯$#•·*+\-=~|]+|Antigravity(?:\s+CLI)?|Gemini\s|Claude\s|GPT-|Codex|OpenAI|Google AI|Statusline|Full logs at|ctrl\+|alt\+|shift\+|esc\s|Type\s|Ask\s|Try\s|Use\s|Press\s|Tip:|Welcome|MCP|accept-edits|Ctx\s+\d|G5h\s|G7d\s|3P\d|codex\s+7d|claude\s+7d|mem:|dag\s+\d|\/(?:help|plan|goal|boost|compact|resume|model|clear))/i;
+  const skip = /^(?:[─━═│┌┐└┘├┤┬┴┼▀▄█░▒▓\s>❯$#•·*+\-=~|⚠⎿⚡▸●○↓↑?]+|\[hc\]|Antigravity(?:\s+CLI)?|Gemini\s|Claude\s|GPT-|Codex|OpenAI|Google AI|Statusline|Full logs at|command failed:|exit status\s+\d|Used\s+\d+\s+tools?|Used\s+[A-Z]\w+\s*\(|Ran\s+\d+\s+commands?|Thought\s+for\s|Spawned\s+\d+|Swarm\(|Agent\(|READY\b|WORKING\b|BLOCKED\b|IDLE\b|ctrl\+|alt\+|shift\+|esc\s|Type\s|Ask\s|Try\s|Use\s|Press\s|Tip:|Welcome|MCP|accept-edits|Ctx\s+\d|G5h\s|G7d\s|3P\d|codex\s+7d|claude\s+7d|mem:|dag\s+\d|goal\s+G\d|todo\s+\d|ultrawork|\/(?:help|plan|goal|boost|compact|resume|model|clear))/i;
+  const chromeSub = /(?:⚠|⎿|Statusline|exit status \d|ctrl\+o to expand|for shortcuts|accept-edits|kibitz:|\[hc\] only its screen|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b)/i;
   const pathLike = /(?:^~?\/(?:home|Users|tmp|var|opt|usr|etc)\/|[A-Za-z]:\\|https?:\/\/)/;
   const lines = raw.split(/\r?\n/)
     .map((s) => s.replace(/^[│┃\s•·>❯]+/, '').trim())
-    .filter((s) => s.length >= 14 && s.length <= 90 && !skip.test(s) && !pathLike.test(s) && /[A-Za-z가-힣]{5}/.test(s));
+    .filter((s) => s.length >= 14 && s.length <= 90 && !skip.test(s) && !chromeSub.test(s) && !pathLike.test(s) && /[A-Za-z가-힣]{5}/.test(s));
   const picked = [];
   for (let i = lines.length - 1; i >= 0 && picked.length < 4; i -= 1) {
     const clean = lines[i].slice(0, 56).trim();
@@ -118,7 +119,8 @@ const runProbeScript = async (provider, target, rawScreenText = '') => {
   const spaceHint = String(target.spaceName || '').trim();
   const screenHint = extractScreenHint(rawScreenText);
   const resumeId = extractResumeId(target.fgArgv);
-  const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeId];
+  const titleHint = String(target.statusTitle || target.title || '').trim();
+  const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeId, titleHint];
   const res = await runRemotePy(src, args, machine, 10000, scriptPath);
   return parseProbeJson(res?.stdout);
 };

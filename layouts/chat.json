@@ -13,7 +13,7 @@
       { "id": "sidebar", "type": "block", "size": { "px": 232 }, "min": 56, "max": 360, "content": { "mod": "chat-layout", "props": { "role": "sidebar" } } },
       { "id": "feed", "type": "block", "size": { "weight": 1 }, "min": 340, "content": { "mod": "chat-layout", "props": { "role": "feed" } } },
       { "id": "thread", "type": "column", "hidden": true, "size": { "weight": 1 }, "min": 320, "children": [
-        { "id": "thread-title", "type": "block", "size": { "px": 40 }, "content": { "mod": "chat-layout", "props": { "role": "thread" } } },
+        { "id": "thread-title", "type": "block", "size": { "px": 68 }, "content": { "mod": "chat-layout", "props": { "role": "thread" } } },
         { "id": "terminals", "type": "block", "content": { "tab": "active", "pane": { "gap": 5, "radius": 0, "background": "background", "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "accent" }, "header": { "content": { "mod": "chat-layout", "props": { "role": "pane" } }, "height": 32, "position": "top", "reveal": "always" } } } },
         { "id": "thread-status", "type": "block", "size": { "px": 32 }, "content": { "mod": "chat-layout", "props": { "role": "statusbar" } } }
       ] },

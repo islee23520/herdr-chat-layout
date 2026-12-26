@@ -1,13 +1,6 @@
-import {
-  agents, checking, exec, focused, hc, home, layout, panes, readTextFile, setShared, shared, spaces, terminals, watchFolder, window as appWindow,
-} from 'herdr';
-import {
-  buildArtifactListBundle, buildInspectorBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef,
-} from './artifact-state.js';
-import {
-  ARTIFACT_KEY, ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, buildChannelItems,
-  collectLiveChildren, describeSubTerminal, findNode, resolveTargetMachine,
-} from './channels.js';
+import { agents, checking, exec, focused, hc, home, layout, panes, readTextFile, setShared, shared, spaces, terminals, watchFolder, window as appWindow } from 'herdr';
+import { buildArtifactListBundle, buildInspectorBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef } from './artifact-state.js';
+import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, resolveTargetMachine } from './channels.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { extractDoriMediaArtifacts } from './dori-threads.js';
@@ -15,6 +8,7 @@ import { baseName } from './format.js';
 import { IMG_EXT_RE, normalizeFilePath } from './media.js';
 import { collectProjectSessions, isRoomAddress, makeRoomTarget, parseRoomAddress } from './project-room.js';
 import { sameArtifactBundle, sameInspectorBundle } from './perf-memo.js';
+import { buildPythonCandidates } from './py-transport.js';
 import { needsPanelRefresh, startWorkspaceWatcher } from './workspace-sync.js';
 import { detectProvider, probeProvider } from '../providers/index.js';
 
@@ -103,8 +97,8 @@ export const runLoadArtifact = (view, cx, artOverride, propsObj, force = false, 
       }
       if (text == null) {
         const opts = machine ? { on: machine, timeout: 8000 } : { timeout: 6000 };
-        for (const py of ['python3', 'python']) {
-          const res = await exec(py, ['-B', '-X', 'utf8', '-c', READ_TEXT_PY, fp], opts).catch(() => null);
+        for (const [py, pre] of buildPythonCandidates(machine)) {
+          const res = await exec(py, [...pre, '-B', '-X', 'utf8', '-c', READ_TEXT_PY, fp], opts).catch(() => null);
           if (res?.code === 0) { text = res.stdout ?? ''; break; }
         }
       }

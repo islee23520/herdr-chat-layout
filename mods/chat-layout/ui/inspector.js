@@ -40,7 +40,7 @@ export const renderStatusInspector = (ctx) => {
         .child(uiIcon('message', 11, t.accent))
         .child(div().text_size(10.5).font_semibold().text_color(t.foreground).flex_shrink(0).child(`# ${target.spaceName || ''} 채널`))
         .child(statusChip(t).child(div().text_size(9.5).text_color(t.muted).child(`${target.memberCount || 0}명 참여`)))
-        .when((target.workingCount || 0) > 0, (e) => e.child(statusChip(t, { bg: alpha(sem.working, 0.16) }).child(div().text_size(9.5).font_semibold().text_color(sem.working).child(`작업중 ${target.workingCount}`))))
+        .when((target.workingCount || 0) > 0, (e) => e.child(statusChip(t, { bg: alpha(sem.working, 0.16) }).child(div().text_size(9.5).font_semibold().text_color(sem.working).child(`응답 중 ${target.workingCount}`))))
         .when((target.blockedCount || 0) > 0, (e) => e.child(statusChip(t, { bg: alpha(sem.blocked, 0.16) }).child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child(`대기 ${target.blockedCount}`))))
         .child(div().flex_1().min_w(0))
         .child(div().min_w(0).truncate().text_size(9.5).text_color(t.dim).child('@이름 또는 To 바로 개별 세션 통신')));

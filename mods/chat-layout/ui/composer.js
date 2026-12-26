@@ -6,18 +6,18 @@ import { appHome, checking, exec, hc, notify, readTextFile, setShared, shared } 
 import { handlePasteAction, pasteClipboardImage } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
 import { openLauncherOverlay } from './launcher.js';
+import { toggleDoriAgentMenu } from '../lib/dori-mentions.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { resolveEffectiveDoriReplyTarget } from '../lib/dori-threads.js';
 import { extractTerminalDraft, updateActiveAttachments, updateActiveDraft } from '../lib/draft-sync.js';
-import { insertFileMention, moveFileSel, toggleFileMenu } from '../lib/file-mention-actions.js';
+import { handleComposerMenuKey, toggleFileMenu } from '../lib/file-mention-actions.js';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
-import { insertMention, moveMentionSel } from '../lib/mentions.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { startOrToggleCallMode, triggerSmartVoiceDictate } from '../lib/voice-call-actions.js';
 import { renderVoiceCallControls, voiceCallDeps } from './voice-call-bar.js';
-import { insertPersonaMention, movePersonaMentionSel } from '../lib/room-actions.js';
 import { renderDoriReplyBanner } from './dori-bar.js';
 import { renderDoriHcTargetBanner } from './dori-hc-header.js';
+import { renderDoriAgentMentionMenu, renderDoriAgentReplyBanner, renderDoriComposerToBar } from './dori-mention-menu.js';
 import { renderFileMentionMenu } from './file-mention-menu.js';
 import { renderMentionMenu } from './mention-menu.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
@@ -33,16 +33,17 @@ const pasteDeps = (target) => ({
 export const renderComposer = (ctx) => {
   const {
     view, t, target, channel, canSend, provider, slashOpen,
-    mentionOpen, mentionItems = [], mentionDet,
-    personaMentionOpen, personaMentionItems = [], personaMentionDet, activePersona,
-    fileOpen, fileItems = [], fileDet,
+    mentionOpen, mentionItems = [], doriMentionOpen, doriMentionItems = [],
+    personaMentionOpen, personaMentionItems = [], activePersona,
+    fileOpen, fileItems = [],
   } = ctx;
   const sem = semanticTokens(t);
-  const anyMenu = Boolean(slashOpen || mentionOpen || personaMentionOpen || fileOpen);
-  const hasMenuItems = Boolean((personaMentionOpen && personaMentionItems.length > 0) || (fileOpen && fileItems.length > 0) || (mentionOpen && mentionItems.length > 0) || (slashOpen && Array.isArray(ctx.slashItems) && ctx.slashItems.length > 0));
+  const anyMenu = Boolean(slashOpen || mentionOpen || doriMentionOpen || personaMentionOpen || fileOpen);
+  const hasMenuItems = Boolean((doriMentionOpen && doriMentionItems.length > 0) || (personaMentionOpen && personaMentionItems.length > 0) || (fileOpen && fileItems.length > 0) || (mentionOpen && mentionItems.length > 0) || (slashOpen && Array.isArray(ctx.slashItems) && ctx.slashItems.length > 0));
   const sendChords = shared(SHORTCUTS_KEY)?.map?.['chat-layout.send'] ?? ['enter'];
   const sendTooltip = sendChords.length ? `메시지 전송 (${sendChords.map(formatKeystroke).join(' / ')})` : '메시지 전송 (버튼 클릭)';
-  const showTargetBar = !target || Boolean(!target.isRoom && target.isSubAgent);
+  const showDoriToBar = Boolean(target?.isDori && !view.doriHcTarget?.address);
+  const showTargetBar = !showDoriToBar && (!target || Boolean(!target.isRoom && target.isSubAgent) || Boolean(target.isDori && view.doriHcTarget?.address));
   const pCol = activePersona ? personaAccentColor(activePersona.colorIdx, t) : t.foreground;
   let lastUserText = '';
   const turnList = ctx.turns || [];
@@ -117,6 +118,7 @@ export const renderComposer = (ctx) => {
     ))
     .when(slashOpen, (e) => e.child(renderSlashMenu(ctx)))
     .when(Boolean(mentionOpen), (e) => e.child(renderMentionMenu(ctx)))
+    .when(Boolean(doriMentionOpen), (e) => e.child(renderDoriAgentMentionMenu(ctx)))
     .when(Boolean(personaMentionOpen), (e) => e.child(renderPersonaMentionMenu(ctx)))
     .when(Boolean(fileOpen), (e) => e.child(renderFileMentionMenu(ctx)))
     .when(Boolean(termDraft), (e) => e.child(
@@ -133,12 +135,14 @@ export const renderComposer = (ctx) => {
           }).child('가져오기'))
     ))
     .when(Boolean(target?.isDori && view.doriHcTarget?.address), (e) => e.child(renderDoriHcTargetBanner(ctx)))
-    .when(Boolean(target?.isDori && !view.doriHcTarget?.address && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => e.child(renderDoriReplyBanner(ctx)))
+    .when(Boolean(target?.isDori && !view.doriHcTarget?.address), (e) => { const b = renderDoriAgentReplyBanner(ctx); return b ? e.child(b) : e; })
+    .when(Boolean(target?.isDori && !view.doriHcTarget?.address && !view.doriAgentReplyTarget && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => e.child(renderDoriReplyBanner(ctx)))
     .when(Boolean(target?.isRoom), (e) => e.child(renderRoomComposerBar(ctx)))
     .child(
       v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(14).mt(anyMenu ? 0 : 6).rounded(8)
         .border(1).border_color(view.inputFocused ? t.accent : t.input).bg(t.surface)
         .on_drop((e, cx) => { if (e?.paths?.length) { cx.stop_propagation(); appendAttachments(view, e.paths, cx); } })
+        .when(showDoriToBar, (el) => el.child(renderDoriComposerToBar(ctx)))
         .when(showTargetBar, (el) => el.child(
           h_flex().w_full().min_w(0).h(24).overflow_hidden().px(12).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.5))
             .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.muted).child('To'))
@@ -163,21 +167,11 @@ export const renderComposer = (ctx) => {
             .on_action('chat_layout_voice_toggle', (_e, cx) => triggerSmartVoiceDictate(view, target, provider, cx, voiceCallDeps()))
             .on_action('chat_layout_voice_call', (_e, cx) => startOrToggleCallMode(view, target, provider, cx, voiceCallDeps()))
             .on_action('chat_layout_move_to', (_e, cx) => view.openMoveTo(cx))
-            .on_action('chat_layout_slash_up', (_e, cx) => personaMentionOpen ? movePersonaMentionSel(view, personaMentionItems, -1, cx) : (fileOpen ? moveFileSel(view, fileItems, -1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, -1, cx) : view.moveSlashSel(-1, cx))))
-            .on_action('chat_layout_slash_down', (_e, cx) => personaMentionOpen ? movePersonaMentionSel(view, personaMentionItems, 1, cx) : (fileOpen ? moveFileSel(view, fileItems, 1, cx) : (mentionOpen ? moveMentionSel(view, mentionItems, 1, cx) : view.moveSlashSel(1, cx))))
-            .on_action('chat_layout_slash_tab', (_e, cx) => personaMentionOpen ? insertPersonaMention(view, personaMentionDet, personaMentionItems[view.personaMentionSel || 0], cx, { updateActiveDraft, setShared }) : (fileOpen ? insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx) : (mentionOpen ? insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx) : view.confirmSlashSel(cx, false))))
-            .on_action('chat_layout_slash_enter', (_e, cx) => {
-              if (personaMentionOpen && personaMentionItems.length) { insertPersonaMention(view, personaMentionDet, personaMentionItems[view.personaMentionSel || 0], cx, { updateActiveDraft, setShared }); return; }
-              if (fileOpen && fileItems.length) { insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx); return; }
-              if (mentionOpen && mentionItems.length) { insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx); return; }
-              if (slashOpen) view.confirmSlashSel(cx, true);
-            })
-            .on_action('chat_layout_slash_esc', (_e, cx) => {
-              if (personaMentionOpen) { view.personaMentionManualOpen = false; view.personaMentionDismissedAt = view.draft; cx.notify(); }
-              else if (fileOpen) { view.fileManualOpen = false; view.fileDismissedAt = view.draft; cx.notify(); }
-              else if (mentionOpen) { view.mentionManualOpen = false; cx.notify(); }
-              else view.closeSlashMenu(cx);
-            })
+            .on_action('chat_layout_slash_up', (_e, cx) => handleComposerMenuKey('up', ctx, cx))
+            .on_action('chat_layout_slash_down', (_e, cx) => handleComposerMenuKey('down', ctx, cx))
+            .on_action('chat_layout_slash_tab', (_e, cx) => handleComposerMenuKey('tab', ctx, cx))
+            .on_action('chat_layout_slash_enter', (_e, cx) => handleComposerMenuKey('enter', ctx, cx))
+            .on_action('chat_layout_slash_esc', (_e, cx) => handleComposerMenuKey('esc', ctx, cx))
             .on_action('chat_layout_agent_prev', (_e, cx) => view.stepAgent(cx, -1))
             .on_action('chat_layout_agent_next', (_e, cx) => view.stepAgent(cx, 1))
             .on_action('chat_layout_tab_prev', (_e, cx) => view.stepTab(cx, -1))
@@ -211,17 +205,18 @@ export const renderComposer = (ctx) => {
               .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
               .child(uiIcon('image', 12, t.muted)).child('이미지'))
             .child(renderVoiceCallControls(ctx))
-            .child(h_flex().id('file-mention-btn').tooltip(target?.isRoom ? '세션 @멘션' : '파일 경로 @첨부').h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-              .bg((target?.isRoom ? personaMentionOpen : fileOpen) ? t.selected : '#00000000')
-              .text_size(11).font_medium().text_color((target?.isRoom ? personaMentionOpen : fileOpen) ? t.foreground : t.muted)
+            .child(h_flex().id('file-mention-btn').tooltip(target?.isDori ? '연결 에이전트 @호출' : (target?.isRoom ? '세션 @멘션' : '파일 경로 @첨부')).h(26).px(7).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+              .bg((target?.isDori ? doriMentionOpen : (target?.isRoom ? personaMentionOpen : fileOpen)) ? t.selected : '#00000000')
+              .text_size(11).font_medium().text_color((target?.isDori ? doriMentionOpen : (target?.isRoom ? personaMentionOpen : fileOpen)) ? t.foreground : t.muted)
               .hover((st) => st.bg(t.hover).text_color(t.foreground))
               .on_click((_e, cx) => {
+                if (target?.isDori) { toggleDoriAgentMenu(view, cx, false); return; }
                 if (!target?.isRoom) { toggleFileMenu(view, target, channel?.folder || '', cx); return; }
                 if ((view.personaMentionManualOpen = !view.personaMentionManualOpen)) {
                   view.personaMentionDismissedAt = null; view.slashManualOpen = false; view.mentionManualOpen = false; view.personaMentionSel = 0; view.personaMentionTop = 0; view.focusComposer?.(cx);
                 }
                 cx.notify();
-              }).child(target?.isRoom ? '@ 멘션' : '@ 파일'))
+              }).child(target?.isDori ? '@ 에이전트' : (target?.isRoom ? '@ 멘션' : '@ 파일')))
             .when(canPreview(), (e) => e.child(
               h_flex().id('open-preview').tooltip('Windows 미디어/문서 미리보기').h(26).px(7).gap(4).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
                 .text_size(11).font_medium().text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
