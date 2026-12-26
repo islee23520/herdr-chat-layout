@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execPythonProbe } from '../mods/chat-layout/lib/py-transport.js';
@@ -47,8 +48,9 @@ test('deploy_fleet.py packs a clean versioned bundle excluding bytecode and gene
     { encoding: 'utf8' },
   );
   const info = JSON.parse(out.trim());
+  const expectedVersion = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
   assert.ok(info.count > 80);
-  assert.equal(info.version, '0.1.0');
+  assert.equal(info.version, expectedVersion);
   assert.equal(info.hasPyc, false);
   assert.equal(info.hasLayout, true);
   assert.equal(info.hasDepth, true);

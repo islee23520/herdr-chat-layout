@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { openOverlay, run, setShared, shared } from 'herdr';
-import { DORI_FEED_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY } from '../lib/channels.js';
+import { DORI_FEED_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
@@ -89,10 +89,11 @@ export const renderFeedHeader = (ctx) => {
     const label = formatSessionDisplayLabel(s, p);
     const kids = subCounts.get(s.address) || s.subCount || 0;
     const shortId = bareAddr(s.address);
+    const chipMach = resolveTargetMachine(s) || 'local';
     const canClose = !s.isSubAgent && Boolean(s.tabId || s.paneId);
     const closeKey = `hdr-close-${s.address}`;
     const closing = canClose && view.isConfirming(closeKey);
-    return h_flex().id(`hdr-ag-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${shortId}) · 우클릭 메뉴`)
+    return h_flex().id(`hdr-ag-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId}) · 우클릭 메뉴`)
       .h(24).pl(3).pr(canClose ? 4 : 7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .bg(active ? alpha(acc, 0.2) : t.raised).border(1).border_color(active ? acc : alpha(t.border, 0.75))
       .hover((st) => st.bg(active ? alpha(acc, 0.26) : t.hover).border_color(acc))
@@ -166,6 +167,7 @@ export const renderFeedTitleBar = (ctx) => {
   const title = deriveSessionTitle({ target, nativeState, transcript, persona: activePersona, channel }) || formatSessionDisplayLabel(target, activePersona) || target.name || bareAddr(target.address);
   if (!title) return null;
   const pid = ctx.paneId || 'feed', label = formatSessionDisplayLabel(target, activePersona), spaceTag = String(channel?.name || target.spaceName || '').replace(/^#+\s*/, '').trim();
+  const mach = resolveTargetMachine(target), machLabel = mach || 'local';
   const meta = [spaceTag ? `#${spaceTag}` : '', target.branch, nativeState?.model].filter(Boolean).join(' · ');
   const todoTotal = nativeState?.todoTotal || nativeState?.todos?.length || 0, todoDone = nativeState?.todoDone || 0;
   const canMove = !target.isSubAgent && Boolean(target.paneId || target.tabId);
@@ -173,8 +175,13 @@ export const renderFeedTitleBar = (ctx) => {
   const qBtn = (id, iconName, text, tip, onClick) => h_flex().id(`ft-${id}-${pid}`).tooltip(tip).h(20).px(text ? 6 : 5).gap(3).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
     .bg(t.raised).border(1).border_color(alpha(t.border, 0.7)).text_size(9.5).font_medium().text_color(t.muted)
     .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground)).on_click(onClick).child(uiIcon(iconName, 10, t.muted)).when(Boolean(text), (e) => e.child(text));
+  const machPill = h_flex().id(`ft-mach-${pid}`).tooltip(`실행 머신: ${machLabel}`).h(19).px(5).gap(3).rounded(4).flex_shrink(0).items_center()
+    .bg(mach ? alpha(t.accent, 0.14) : t.raised).border(1).border_color(alpha(mach ? t.accent : t.border, 0.7))
+    .child(uiIcon('cpu', 9.5, mach ? t.accent : t.muted))
+    .child(div().max_w(86).truncate().text_size(9.5).font_semibold().text_color(mach ? t.accent : t.muted).child(machLabel));
   return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).h(28).flex_shrink(0).px(12).gap(5).items_center().bg(t.surface).border_b(1).border_color(alpha(t.border, 0.7))
     .child(dot(target.status, t)).child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.foreground).child(title))
+    .child(machPill)
     .when(Boolean(label && label !== title), (e) => e.child(badge(label, t, false).max_w(120).truncate()))
     .when(Boolean(meta), (e) => e.child(div().flex_shrink(0).max_w(160).truncate().text_size(10).text_color(t.muted).child(meta)))
     .when(Boolean(target.address), (e) => e.child(qBtn('edit', 'pencil', '', '세션 이름 · 역할 편집', (_ev, cx) => { cx.stop_propagation(); openPersonaEditor(target, activePersona, { openOverlay }); })))

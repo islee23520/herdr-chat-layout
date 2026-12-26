@@ -130,7 +130,8 @@ export const buildProjectRows = ({
     const rawName = item.isWorktree ? (item.branch || item.label) : item.label;
     const name = String(rawName || 'workspace').replace(/^#+\s*/, '');
     const dupName = (nameCounts.get(name.toLowerCase()) || 0) > 1;
-    const showMachine = Boolean(item.machine && (!narrow || dupName));
+    const machineTag = item.machine ? (project.machineLabel || item.machine) : 'local';
+    const showMachine = Boolean(machineTag && ((view?.sidebarWidth || 232) >= 160 || dupName));
     const sid = item.space?.id || '';
     const dir = sid && spDrag ? dragDirection(spIds, spDrag.fromId, sid) : null;
     const isDragged = Boolean(sid && spDrag && spDrag.fromId === sid && spDrag.overId && spDrag.overId !== sid);
@@ -169,7 +170,7 @@ export const buildProjectRows = ({
         .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(active ? t.foreground : t.muted).child(name))
         .when(!narrow && mainCount > 1, (e) => e.child(badge(String(mainCount), t, false)))
         .when(item.isWorktree && !narrow, (e) => e.child(badge('wt', t, false)))
-        .when(showMachine, (e) => e.child(badge(project.machineLabel, t, false).max_w(58).truncate()))
+        .when(showMachine, (e) => e.child(badge(machineTag, t, Boolean(item.machine)).max_w(64).truncate()))
         .when(!narrow && Boolean(miniStatusTag(item.status, t)), (e) => e.child(miniStatusTag(item.status, t)))
         .when(Boolean(pin && (!narrow || isPinned(pins, pin.key))), (e) => e.child(pinBtn(`pin-pj-${item.key}`, pin, isPinned(pins, pin.key), t)))
         .when(!narrow, (e) => e.child(archiveBtn(`arch-pj-${item.key}`, item.archiveEntry, t, archivedSet.has(item.key))))

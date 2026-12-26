@@ -1,6 +1,8 @@
 {
   "layout:chat": {
     "ctrl-shift-\\": "chat-layout.toggle-thread",
+    "ctrl-shift-|": "chat-layout.toggle-thread",
+    "ctrl-|": "chat-layout.toggle-thread",
     "alt-shift-up": "chat-layout.agent-prev",
     "alt-shift-down": "chat-layout.agent-next",
     "ctrl-shift-pageup": "chat-layout.space-prev",

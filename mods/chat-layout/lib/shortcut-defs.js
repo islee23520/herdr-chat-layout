@@ -6,7 +6,7 @@ export const SHORTCUT_DEFS = [
   { id: 'chat-layout.resume', label: '이전 세션 이어가기 (Resume)', composerAction: 'chat_layout_resume', defaults: ['ctrl-shift-r'], composerOnly: true },
   { id: 'chat-layout.latest', label: '최신 메시지로 이동', composerAction: 'chat_layout_latest', defaults: ['ctrl-shift-down'], composerOnly: true },
   { id: 'chat-layout.new-chat', label: '새 세션 · 런처 열기', composerAction: 'chat_layout_new_chat', defaults: ['ctrl-alt-n'], composerOnly: true },
-  { id: 'chat-layout.toggle-thread', label: '채팅 / 터미널 전환', composerAction: 'chat_layout_toggle_thread', defaults: ['ctrl-shift-\\'] },
+  { id: 'chat-layout.toggle-thread', label: '채팅 / 터미널 전환', composerAction: 'chat_layout_toggle_thread', defaults: ['ctrl-shift-\\', 'ctrl-shift-|', 'ctrl-|'] },
   { id: 'chat-layout.agent-prev', label: '이전 에이전트로 이동', composerAction: 'chat_layout_agent_prev', defaults: ['alt-shift-up'] },
   { id: 'chat-layout.agent-next', label: '다음 에이전트로 이동', composerAction: 'chat_layout_agent_next', defaults: ['alt-shift-down'] },
   { id: 'chat-layout.space-prev', label: '이전 워크스페이스', composerAction: 'chat_layout_space_prev', defaults: ['ctrl-shift-pageup'] },
