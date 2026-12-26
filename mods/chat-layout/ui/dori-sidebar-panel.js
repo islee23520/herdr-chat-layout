@@ -13,6 +13,7 @@ import {
   ensureDoriSidebarFeed, miniAct, renderSlackMsgCard, renderThreadRow, sendDoriFeedAction,
 } from './dori-slack-cards.js';
 import { badge, reloadBtn, uiIcon } from './primitives.js';
+import { renderWebMessengerQuickStrip } from './web-messenger-panel.js';
 import { openImageModal } from './viewers.js';
 
 const statusBadge = (label, color) =>
@@ -141,6 +142,7 @@ export const renderDoriSlackPanel = (view, insp, t, query = '', cx = null) => {
   });
   const activeTh = state.activeThread;
   return v_flex().w_full().min_w(0).p(10).gap(8)
+    .child(renderWebMessengerQuickStrip('slack', t, cx))
     .child(h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
       .child(miniAct('dori-sl-src-all', '전체 메신저', srcFilter === 'external', t, (_ev, nextCx) => {
         view.doriSbSource = 'external'; view.doriSbThreadKey = ''; nextCx.notify();
