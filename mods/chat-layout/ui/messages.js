@@ -13,6 +13,7 @@ import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { classifyRoomMessage } from '../lib/project-room.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
 import { SUB_VIEW_KEY, getMainSubordinatesMemo, mergeMainChatTimeline, resolveSubViewState } from '../lib/subagent-feed.js';
 import { isSentEntryReflected } from '../lib/transcript.js';
 import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
@@ -129,8 +130,8 @@ export const buildFeedChildren = (ctx) => {
               const rainbowEl = renderRainbowInlineBody(msgKey, showText, t);
               const magicBar = rainbowEl ? null : renderMessageMagicStrip(msgKey, showText, t);
               return e.child(
-                v_flex().max_w_full().min_w(0).overflow_hidden().px(14).py(9).rounded(12)
-                  .bg(t.surface).border(1).border_color(t.border)
+                v_flex().max_w_full().min_w(0).overflow_hidden().px(14).py(10).rounded(14)
+                  .bg(alpha(t.accent, sem.dark ? 0.2 : 0.14)).border(1).border_color(alpha(t.accent, 0.5))
                   .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, showText, view))
                   .when(Boolean(magicBar), (x) => x.child(magicBar))
                   .child(rainbowEl || renderSelectableText(msgKey, showText, t, userSelCtx))
@@ -152,17 +153,20 @@ export const buildFeedChildren = (ctx) => {
       .on_mouse_down('right', onRightCopy(msgKey, text, view))
       .child(renderMarkdownBlocks(msgKey, disp.text, t, agentSelCtx))
       .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t))) : null;
+    const tm = persona ? resolveTeammateForSession(persona) : null;
+    const senderLabel = persona?.isCustom ? (persona.displayName || target?.name || 'Agent') : (tm?.name || persona?.displayName || target?.name || 'Agent');
+    const roleLabel = persona?.role && persona.role !== senderLabel ? persona.role : (tm?.role || '');
     children.push(
       h_flex().w_full().min_w(0).gap(10).items_start()
-        .child(target?.avatarRel ? botAvatar(target.avatarRel, 28, null, t) : (persona ? personaAvatar(persona, target?.status, t, { size: 28, onClick: openEdit }) : icon(target?.program, t, 28)))
-        .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
+        .child(target?.avatarRel ? botAvatar(target.avatarRel, 34, null, t) : (persona ? personaAvatar(persona, target?.status, t, { size: 34, onClick: openEdit }) : icon(target?.program, t, 34)))
+        .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(5)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
             .child(persona
               ? div().cursor_pointer().rounded(4).text_size(12.5).font_semibold().text_color(t.foreground)
                   .hover((st) => st.text_color(accent)).on_click(openEdit)
-                  .child(persona.displayName || target?.name || 'Agent')
-              : div().text_size(12.5).font_semibold().text_color(t.foreground).child(target?.name || 'Agent'))
-            .when(Boolean(persona?.role && persona.role !== persona.displayName), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(persona.role)))
+                  .child(senderLabel)
+              : div().text_size(12.5).font_semibold().text_color(t.foreground).child(senderLabel))
+            .when(Boolean(roleLabel), (e) => e.child(personaRolePill(roleLabel, accent, t)))
             .when(Boolean(extMeta), (e) => e.child(extMeta))
             .when(Boolean(turn.model), (e) => e.child(div().text_size(10).text_color(t.dim).child(`· ${turn.model}`)))
             .when(Boolean(turnTime), (e) => e.child(div().text_size(10).text_color(t.dim).child(turnTime)))
@@ -175,7 +179,8 @@ export const buildFeedChildren = (ctx) => {
           .when(!isReport, (e) => e
             .when(Boolean(workEl), (x) => x.child(workEl))
             .when(Boolean(bodyEl), (x) => x.child(
-              v_flex().w_full().min_w(0).overflow_hidden().py(2).child(bodyEl)
+              v_flex().w_full().min_w(0).overflow_hidden().px(13).py(9).rounded(12)
+                .bg(alpha(t.surface, 0.82)).border(1).border_color(alpha(t.border, 0.72)).child(bodyEl)
             ))
             .children(cards)
             .when(Boolean(artStrip), (x) => x.child(artStrip))

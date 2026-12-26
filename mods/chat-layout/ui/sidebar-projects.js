@@ -1,6 +1,6 @@
 import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
-import { Input, h_flex } from 'gpui-base';
+import { Input, h_flex, v_flex } from 'gpui-base';
 import {
   appHome, checking, layout, notify, openOverlay, readTextFile, run, setShared, shared, spaces, writeTextFile,
 } from 'herdr';
@@ -16,6 +16,10 @@ import { selectProjectRoom } from '../lib/room-actions.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { setSpaceOrderAndSave, toggleArchiveAndSave, unarchiveAndSave } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
+import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
+import { personaAvatar } from './persona-avatar.js';
 import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
 import { pinBtn } from './sidebar-pins.js';
 
@@ -133,12 +137,17 @@ export const buildProjectRows = ({
     const machineTag = item.machine ? (project.machineLabel || item.machine) : 'local';
     const showMachine = Boolean(machineTag && ((view?.sidebarWidth || 232) >= 160 || dupName));
     const sid = item.space?.id || '';
+    const leadSess = item.primaryItem || sessions.find((s) => s && !s.isSubAgent) || sessions[0] || { address: item.key, spaceName: name };
+    const leadPersona = resolveSessionPersona(leadSess, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY));
+    const leadTm = resolveTeammateForSession(leadPersona);
+    const subMeta = [leadTm?.name, leadPersona?.role && leadPersona.role !== leadTm?.name ? leadPersona.role : leadTm?.role].filter(Boolean).join(' · ');
     const dir = sid && spDrag ? dragDirection(spIds, spDrag.fromId, sid) : null;
     const isDragged = Boolean(sid && spDrag && spDrag.fromId === sid && spDrag.overId && spDrag.overId !== sid);
     const showLine = Boolean(sid && spDrag && spDrag.overId === sid && spDrag.fromId !== sid && dir);
     rows.push(
-      h_flex().id(`pj-item-${item.key}`).relative().h(30).mx(6).px(6).gap(4).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
+      h_flex().id(`pj-item-${item.key}`).relative().h(44).mx(6).mb(2).px(7).gap(7).items_center().min_w(0).overflow_hidden().rounded(8).cursor_pointer()
         .bg(active ? t.selected : '#00000000')
+        .border(1).border_color(active ? alpha(t.accent, 0.55) : '#00000000')
         .when(isDragged, (e) => e.opacity(0.5))
         .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
         .hover((st) => st.bg(active ? t.selected : t.hover))
@@ -165,13 +174,15 @@ export const buildProjectRows = ({
           }
           openItem(view, item, cx);
         })
-        .child(dot(item.status, t))
-        .child(div().flex_shrink(0).text_size(12).font_semibold().text_color(active ? t.accent : t.dim).child('#'))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(active ? t.foreground : t.muted).child(name))
-        .when(!narrow && mainCount > 1, (e) => e.child(badge(String(mainCount), t, false)))
-        .when(item.isWorktree && !narrow, (e) => e.child(badge('wt', t, false)))
-        .when(showMachine, (e) => e.child(badge(machineTag, t, Boolean(item.machine)).max_w(64).truncate()))
-        .when(!narrow && Boolean(miniStatusTag(item.status, t)), (e) => e.child(miniStatusTag(item.status, t)))
+        .child(personaAvatar(leadPersona, item.status, t, { size: 26, showTool: false, bgCutout: active ? t.selected : t.chrome }))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(h_flex().w_full().min_w(0).gap(4).items_center()
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(active ? t.foreground : t.muted).child(name))
+            .when(!narrow && mainCount > 1, (e) => e.child(badge(String(mainCount), t, false)))
+            .when(showMachine, (e) => e.child(badge(machineTag, t, Boolean(item.machine)).max_w(58).truncate())))
+          .child(h_flex().w_full().min_w(0).gap(4).items_center()
+            .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.dim).child(subMeta || (item.isWorktree ? 'worktree' : 'session')))
+            .when(!narrow && Boolean(miniStatusTag(item.status, t)), (e) => e.child(miniStatusTag(item.status, t)))))
         .when(Boolean(pin && (!narrow || isPinned(pins, pin.key))), (e) => e.child(pinBtn(`pin-pj-${item.key}`, pin, isPinned(pins, pin.key), t)))
         .when(!narrow, (e) => e.child(archiveBtn(`arch-pj-${item.key}`, item.archiveEntry, t, archivedSet.has(item.key))))
     );

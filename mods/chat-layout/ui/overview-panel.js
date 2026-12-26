@@ -11,6 +11,7 @@ import { ensureAgentConfigLoaded } from './config-panel.js';
 import { ensureWorkspaceDagsLoaded, renderOverviewDagCard } from './dag-panel.js';
 import { ensureWorkspaceGitLoaded, renderOverviewGitCard } from './git-panel.js';
 import { renderOrchestrationGraphCard } from './orchestration-graph.js';
+import { personaAvatar } from './persona-avatar.js';
 import { badge, dot, miniBtn, uiIcon } from './primitives.js';
 import { ensureWorkerLoaded } from './swarm-worker-view.js';
 
@@ -113,8 +114,8 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
               const killKey = sub.address ? `ov-sub-${sub.address}` : '';
               const killing = killKey ? view.isConfirming(killKey) : false;
               const stDot = sub.status === 'working' ? 'working' : (sub.status === 'blocked' ? 'blocked' : (sub.status === 'done' ? 'done' : 'idle'));
-              return h_flex().id(`ov-sub-${i}`).px(7).py(5).gap(5).items_center().rounded(6).bg(t.raised)
-                .child(dot(stDot, t))
+              return h_flex().id(`ov-sub-${i}`).px(7).py(5).gap(6).items_center().rounded(6).bg(t.raised)
+                .child(personaAvatar({ address: sub.address || sub.name, name: sub.name, colorIdx: i }, stDot, t, { size: 22, showTool: false, bgCutout: t.raised }))
                 .child(badge(sub.kind === 'swarm' ? 'SWARM' : (sub.kind === 'hc' ? 'HC' : 'AGENT'), t, sub.kind === 'swarm'))
                 .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(sub.name))
                 .when(Boolean(sub.address), (el) => el
@@ -210,7 +211,7 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
   ].filter((s) => Boolean(s.el));
   const ordered = [...sections.filter((s) => s.active), ...sections.filter((s) => !s.active)].map((s) => s.el);
 
-  const orchCard = provider === 'agy' ? renderOrchestrationGraphCard(view, view.configState?.data, insp, t, { defaultOpen: false, idPrefix: 'ov-orch' }) : null;
+  const orchCard = provider === 'agy' ? renderOrchestrationGraphCard(view, view.configState?.data, insp, t, { defaultOpen: true, idPrefix: 'ov-orch' }) : null;
   return v_flex().w_full().min_w(0).p(10).gap(8)
     .when(Boolean(orchCard), (e) => e.child(orchCard))
     .when(!summary.hasAnyMatch, (e) => e.child(

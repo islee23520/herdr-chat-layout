@@ -85,15 +85,14 @@ export const renderTopBar = (ctx) => {
         .when(!compactTop, (x) => x.child(chrome.paletteHint)))))
     .when(!quickStrip, (el) => el
       .child(h_flex().flex_shrink(0).gap(6).items_center()
-        .child(uiIcon('message', 13, t.muted))
-        .child(div().text_size(12.5).font_semibold().text_color(t.muted).child('herdr')))
-      .when(Boolean(sessionTitle), (x) => x.child(
+        .child(uiIcon('message', 13, t.accent))
+        .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child('Gild')))
+      .when(Boolean(sessionMeta), (x) => x.child(
         h_flex().id('top-session-title').tooltip([sessionTitle, sessionMeta].filter(Boolean).join(' · ')).flex_1().min_w(0).overflow_hidden().gap(6).items_center().px(6)
           .child(dot(insp?.status || 'idle', t))
-          .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(sessionTitle))
-          .when(Boolean(sessionMeta), (m) => m.child(badge(sessionMeta, t, false).max_w(140).truncate()))
+          .child(badge(sessionMeta, t, false).max_w(220).truncate())
       ))
-      .when(!sessionTitle, (x) => x.child(div().flex_1().min_w(4)))
+      .when(!sessionMeta, (x) => x.child(div().flex_1().min_w(4)))
       .child(own(h_flex().id('top-palette-bar').tooltip(`명령 팔레트 열기 (${chrome.paletteHint})`).flex_shrink(0).h(26).px(compactTop ? 7 : 8).gap(5).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
