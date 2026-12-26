@@ -3,6 +3,7 @@ import { Input, InputState, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, exec, hc, notify, readTextFile, run, setShared, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
+import { resolveAdjacentArtifact, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
 import {
   ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY,
 } from '../lib/channels.js';
@@ -97,8 +98,29 @@ export const renderFeedArtifactDepth = (ctx) => {
   }
 
   const listBundle = shared(ARTIFACT_LIST_KEY) || {};
-  const listItems = Array.isArray(listBundle.items) ? listBundle.items : [];
-  const matched = listItems.find((it) => it.path === path);
+  const listItems = sortArtifactsNewestFirst(Array.isArray(listBundle.items) ? listBundle.items : []);
+  const curArtIdx = listItems.findIndex((it) => it.path === path);
+  const hasMultiArts = listItems.length > 1;
+  const matched = curArtIdx >= 0 ? listItems[curArtIdx] : null;
+  const stepArtifact = (delta, nextCx) => {
+    const { next } = resolveAdjacentArtifact(listItems, path, delta);
+    if (!next?.path) return;
+    const nextMach = next.machine ?? listBundle.machine ?? artMachine ?? null;
+    const nextImg = isImgArt(next);
+    const nextCached = nextImg ? view.imgCache?.get?.(`${nextMach ? 'remote' : 'local'}|${nextMach || ''}|${next.path}`) : null;
+    const nextRef = {
+      path: next.path, name: next.name || baseName(next.path), kind: next.kind || (nextImg ? 'image' : ''),
+      session: next.session || listBundle.address || reviewSession || '', machine: nextMach,
+      rel: nextCached?.status === 'ready' ? nextCached.rel : '', ownerAddr: art.ownerAddr || target?.address || '', seq: Date.now(), pinned: true,
+    };
+    view.depthZoom = 1; view.artReviewOpen = false;
+    setShared(ARTIFACT_KEY, nextRef); setShared(FEED_ARTIFACT_KEY, nextRef);
+    if (nextImg) {
+      const k = nextMach ? 'remote' : 'local';
+      view.imgCache?.ensure?.(nextCx, { key: `${k}|${nextMach || ''}|${next.path}`, src: next.path, label: nextRef.name, kind: k, machine: nextMach, explicit: true });
+    } else view.loadArtifact?.(nextCx, nextRef, false);
+    nextCx?.notify?.();
+  };
   const reviewSession = resolveReviewSessionAddr(art.session ? art : matched, listBundle, target?.address || shared(TARGET_KEY));
   const canApprove = !imgMode && Boolean(reviewSession);
   if (art.openReview && view._artReviewOpenedFor !== `${path}|${art.seq || 0}`) {
@@ -146,7 +168,9 @@ export const renderFeedArtifactDepth = (ctx) => {
         nextCx.stop_propagation();
         if (view.artReviewOpen) { view.artReviewOpen = false; nextCx.notify(); return; }
         closeFeedArtifactDepth(view, nextCx);
-      } else if (imgMode && (k === '+' || k === '=')) { nextCx.stop_propagation(); setZoom(zoom + 0.25, nextCx); }
+      } else if (!view.artReviewOpen && hasMultiArts && (k === 'left' || k === 'arrowleft' || k === '[')) { nextCx.stop_propagation(); stepArtifact(-1, nextCx); }
+      else if (!view.artReviewOpen && hasMultiArts && (k === 'right' || k === 'arrowright' || k === ']')) { nextCx.stop_propagation(); stepArtifact(1, nextCx); }
+      else if (imgMode && (k === '+' || k === '=')) { nextCx.stop_propagation(); setZoom(zoom + 0.25, nextCx); }
       else if (imgMode && (k === '-' || k === '_')) { nextCx.stop_propagation(); setZoom(zoom - 0.25, nextCx); }
       else if (imgMode && k === '0') { nextCx.stop_propagation(); setZoom(1, nextCx); }
     })
@@ -154,6 +178,10 @@ export const renderFeedArtifactDepth = (ctx) => {
       h_flex().id('feed-art-bar').w_full().min_w(0).overflow_hidden().min_h(40).flex_shrink(0).px(12).py(6).gap(6).items_center()
         .bg(t.chrome).border_b(1).border_color(t.border)
         .child(depthBtn('feed-art-back', 'chevron-left', compact ? '' : '대화', false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx), t.foreground, '대화로 돌아가기 (Esc)'))
+        .when(hasMultiArts, (e) => e
+          .child(depthBtn('feed-art-prev', 'chevron-left', '', false, t, (_ev, nextCx) => stepArtifact(-1, nextCx), t.muted, '이전 아티팩트 (←)'))
+          .child(div().flex_shrink(0).px(2).text_size(9.5).font_semibold().text_color(t.muted).child(`${curArtIdx >= 0 ? curArtIdx + 1 : 1}/${listItems.length}`))
+          .child(depthBtn('feed-art-next', 'chevron-right', '', false, t, (_ev, nextCx) => stepArtifact(1, nextCx), t.muted, '다음 아티팩트 (→)')))
         .child(uiIcon(imgMode ? 'image' : 'file-text', 13, imgMode ? t.accent : t.muted))
         .child(
           v_flex().flex_1().min_w(0).gap(1)

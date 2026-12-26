@@ -24,6 +24,15 @@ export const artifactTimestampMs = (item) => {
 export const sortArtifactsNewestFirst = (items = []) =>
   [...(Array.isArray(items) ? items : [])].sort((a, b) => artifactTimestampMs(b) - artifactTimestampMs(a));
 
+export const resolveAdjacentArtifact = (items = [], currentPath = '', delta = 1) => {
+  const list = sortArtifactsNewestFirst(items);
+  if (list.length < 2 || !delta) return { list, index: list.findIndex((it) => it?.path === currentPath), next: null };
+  const idx = list.findIndex((it) => it?.path === currentPath);
+  const step = delta > 0 ? 1 : -1;
+  const nextIdx = idx < 0 ? (step > 0 ? 0 : list.length - 1) : (idx + step + list.length) % list.length;
+  return { list, index: idx, next: list[nextIdx], nextIndex: nextIdx };
+};
+
 export const formatArtifactTimestamp = (rawOrMs, nowMs = Date.now()) => {
   const ms = typeof rawOrMs === 'object' ? artifactTimestampMs(rawOrMs) : (Number(rawOrMs) > 0 && Number(rawOrMs) < 1e12 ? Math.round(Number(rawOrMs) * 1000) : Math.round(Number(rawOrMs) || 0));
   if (!ms) return '';

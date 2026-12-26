@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { resolveAdjacentArtifact } from '../mods/chat-layout/lib/artifact-state.js';
 import { applySlashInsert, detectSlashQuery, filterSlashCommands, formatSlashInsert } from '../mods/chat-layout/lib/slash.js';
 import { extractMagicKeywords, rainbowCharPairs, rainbowPalette, tokenizeRainbowLines } from '../mods/chat-layout/lib/keyword-highlight.js';
 import { canonicalizePersonaStore, fromCanonicalAddress, mergePersonaStores, toCanonicalAddress } from '../mods/chat-layout/lib/persona-sync.js';
@@ -167,4 +168,15 @@ test('agy collect_artifacts discovers .tempmediaStorage, nested scratch/subfolde
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('resolveAdjacentArtifact steps newest-first and wraps cleanly across docs and images', () => {
+  const items = [
+    { name: 'old.md', path: '/a/old.md', mtime: 100 },
+    { name: 'mid.png', path: '/a/mid.png', mtime: 200 },
+    { name: 'new.md', path: '/a/new.md', mtime: 300 },
+  ];
+  assert.equal(resolveAdjacentArtifact(items, '/a/new.md', 1).next.name, 'mid.png');
+  assert.equal(resolveAdjacentArtifact(items, '/a/old.md', 1).next.name, 'new.md');
+  assert.equal(resolveAdjacentArtifact(items, '/a/new.md', -1).next.name, 'old.md');
 });
