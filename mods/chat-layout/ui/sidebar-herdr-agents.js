@@ -10,6 +10,7 @@ import { PINNED_KEY, makeItemPin, savePins } from '../lib/pins.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
+import { endFocusScrub, startFocusScrub, stepFocusScrub } from '../lib/sidebar-scrub.js';
 import { personaAvatar } from './persona-avatar.js';
 import { uiIcon, uiSpinner } from './primitives.js';
 
@@ -43,7 +44,7 @@ const renderHerdrStatusGlyph = (status, t, sem, compactBlocked = false) => {
   return div().size(7).mx(2).flex_shrink(0).rounded(99).border(1.5).border_color(t.dim);
 };
 
-const renderSubRow = (sub, activeAddr, t, sem, byPriority) => {
+const renderSubRow = (sub, activeAddr, t, sem) => {
   const on = activeAddr === sub.address;
   return h_flex().id(`hag-sub-${sub.address}`).h(25).mx(6).pl(26 + sub.depth * 10).pr(7).gap(6).items_center().min_w(0).rounded(6).cursor_pointer()
     .bg(on ? t.raised : '#00000000')
@@ -56,7 +57,7 @@ const renderSubRow = (sub, activeAddr, t, sem, byPriority) => {
     })
     .child(div().w(9).h(15).mt(-5).flex_shrink(0).border_l(1.5).border_b(1.5).rounded_bl(5).border_color(alpha(t.border, 0.95)))
     .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(on ? t.foreground : t.muted).child(sub.name))
-    .child(renderHerdrStatusGlyph(sub.status, t, sem, byPriority));
+    .child(renderHerdrStatusGlyph(sub.status, t, sem, false));
 };
 
 export const renderHerdrAgentsSection = ({
@@ -96,9 +97,8 @@ export const renderHerdrAgentsSection = ({
     for (const item of grp.items) {
       const on = activeAddr === item.address;
       const idleDim = item.status === 'idle' && !on;
-      const fullLabel = model.byPriority || item.pinned;
-      const primary = fullLabel ? item.spaceName : item.detail;
-      const secondary = fullLabel && item.detail && item.detail.toLowerCase() !== item.spaceName.toLowerCase()
+      const primary = item.spaceName;
+      const secondary = item.detail && item.detail.toLowerCase() !== item.spaceName.toLowerCase()
         ? `· ${item.detail}`
         : '';
       const subKey = `herdr-sub:${item.address}`;
@@ -114,25 +114,40 @@ export const renderHerdrAgentsSection = ({
         machine: item.machine, paneId: item.paneId, spaceId: item.spaceId,
       });
 
+      const selectThisRow = (cx) => {
+        view.selectItem({
+          address: item.address,
+          machine: item.machine,
+          cwd: pane?.cwd || '',
+          spaceId: item.spaceId,
+          tabId: item.agent.tab,
+          paneId: item.paneId,
+          name: item.detail,
+          spaceName: item.spaceName,
+          program: item.agent.program,
+          status: item.status,
+          isAgent: true,
+        }, false, cx);
+        emitFeedPulse(item.address, { focus: true });
+      };
+
       rows.push(
         h_flex().id(`hag-row-${item.address}`).h(30).mx(6).px(7).gap(7).items_center().min_w(0).rounded(7).cursor_pointer()
           .bg(on ? t.selected : '#00000000')
           .hover((s) => s.bg(on ? t.selected : t.hover))
-          .on_click((_e, cx) => {
-            view.selectItem({
-              address: item.address,
-              machine: item.machine,
-              cwd: pane?.cwd || '',
-              spaceId: item.spaceId,
-              tabId: item.agent.tab,
-              paneId: item.paneId,
-              name: item.detail,
-              spaceName: item.spaceName,
-              program: item.agent.program,
-              status: item.status,
-              isAgent: true,
-            }, false, cx);
-            emitFeedPulse(item.address, { focus: true });
+          .on_mouse_down('left', (_e, cx) => {
+            cx.stop_propagation();
+            startFocusScrub(view, item.address);
+            selectThisRow(cx);
+          })
+          .on_mouse_move((_e, cx) => {
+            if (!stepFocusScrub(view, item.address)) return;
+            cx.stop_propagation();
+            selectThisRow(cx);
+          })
+          .on_mouse_up('left', (_e, cx) => {
+            cx.stop_propagation();
+            if (endFocusScrub(view)) cx.notify();
           })
           .child(personaAvatar(persona, null, t, { size: 18, showTool: false, bgCutout: on ? t.selected : t.chrome }))
           .child(h_flex().flex_1().min_w(0).gap(4).items_center().overflow_hidden()
@@ -156,11 +171,11 @@ export const renderHerdrAgentsSection = ({
               .on_click((_ev, cx) => { cx.stop_propagation(); toggleAgentPin(view, item, pin, cx); })
               .child(uiIcon('pin', 10.5, item.pinned ? t.accent : t.dim))
           )
-          .child(renderHerdrStatusGlyph(item.status, t, sem, model.byPriority && !item.pinned))
+          .child(renderHerdrStatusGlyph(item.status, t, sem, false))
       );
 
       if (!subsFolded && item.subs.length > 0) {
-        for (const sub of item.subs) rows.push(renderSubRow(sub, activeAddr, t, sem, model.byPriority));
+        for (const sub of item.subs) rows.push(renderSubRow(sub, activeAddr, t, sem));
       }
     }
   }

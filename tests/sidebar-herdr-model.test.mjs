@@ -8,6 +8,13 @@ import {
   spaceMarkColor,
   spaceMarkGlyph,
 } from '../mods/chat-layout/lib/sidebar-herdr-model.js';
+import {
+  buildScrubTargets,
+  collectVisibleSidebarAgentOrder,
+  endFocusScrub,
+  startFocusScrub,
+  stepFocusScrub,
+} from '../mods/chat-layout/lib/sidebar-scrub.js';
 
 test('spaceMarkGlyph, spaceMarkColor, and formatGitTail follow Herdr canonical space rules', () => {
   assert.equal(spaceMarkGlyph('# herdr-chat-layout'), 'H');
@@ -47,32 +54,53 @@ test('buildHerdrSpacesModel groups real spaces by machine without duplicating mu
   assert.equal(model.groups[1].spaces[0].gitTail, '');
 });
 
-test('buildHerdrAgentsModel supports Priority and Grouped sorts plus nested live sub-agents', () => {
+test('buildHerdrAgentsModel uses stable Pinned + space-ordered Agents without volatile Priority/Grouped jumps and exports exact visible nav order', () => {
+  const spacesModel = buildHerdrSpacesModel({
+    machineList: [{ name: 'remote-a', layout: 'ready' }],
+    spaceList: [
+      { id: 'sp2', name: 'app-b', machine: 'remote-a', active: false },
+      { id: 'sp1', name: 'app-a', machine: null, active: true },
+    ],
+    allPanes: [
+      { pane: 'p1', space: 'sp1', terminal: 't1', cwd: '/work/app-a' },
+      { pane: 'p2', space: 'sp1', terminal: 't2', cwd: '/work/app-a' },
+      { pane: 'p3', space: 'sp2', terminal: 'remote-a/t9', cwd: '/srv/app-b' },
+    ],
+    allAgents: [
+      { address: 't1', space: 'sp1', pane: 'p1', status: 'working', program: { agent: true, name: 'AGY' } },
+      { address: 't2', space: 'sp1', pane: 'p2', status: 'done', program: { agent: true, name: 'Codex' } },
+      { address: 'remote-a/t9', space: 'sp2', pane: 'p3', status: 'blocked', program: { agent: true, name: 'AGY' } },
+    ],
+  });
   const chatAgents = [
-    { address: 't1', space: 'sp1', space_name: 'app-a', pane: 'p1', status: 'working', title: 'Sidebar work', program: { agent: true, name: 'AGY' } },
     { address: 'remote-a/t9', space: 'sp2', space_name: 'app-b', pane: 'p3', status: 'blocked', title: 'Approve PR', program: { agent: true, name: 'AGY' } },
+    { address: 't1', space: 'sp1', space_name: 'app-a', pane: 'p1', status: 'working', title: 'Sidebar work', program: { agent: true, name: 'AGY' } },
     { address: 't2', space: 'sp1', space_name: 'app-a', pane: 'p2', status: 'done', title: 'Tests pass', program: { agent: true, name: 'Codex' } },
   ];
   const liveTerminals = [
     { address: 't1', state: 'live', status: 'working' },
     { address: 't1-sub', parent: 't1', state: 'live', status: 'working', name: 'codex-reviewer' },
   ];
-  const prio = buildHerdrAgentsModel({ chatAgents, liveTerminals, sortMode: 'priority' });
-  assert.equal(prio.totalAgents, 3);
-  assert.equal(prio.needsCount, 1);
-  assert.equal(prio.groups[0].label, 'Needs you');
-  assert.equal(prio.groups[0].items[0].address, 'remote-a/t9');
-  assert.equal(prio.groups[1].label, 'Working');
-  assert.equal(prio.groups[1].items[0].subs.length, 1);
-  assert.equal(prio.groups[1].items[0].subs[0].name, 'codex-reviewer');
+  const model = buildHerdrAgentsModel({ chatAgents, liveTerminals, spacesModel });
+  assert.equal(model.totalAgents, 3);
+  assert.equal(model.needsCount, 1);
+  assert.equal(model.groups.length, 1);
+  assert.equal(model.groups[0].label, 'Agents');
+  // Local space sp1 (t1, t2) comes before remote-a space sp2 (remote-a/t9), matching the left sidebar visually
+  assert.deepEqual(model.groups[0].items.map((x) => x.address), ['t1', 't2', 'remote-a/t9']);
+  assert.equal(model.groups[0].items[0].subs[0].name, 'codex-reviewer');
 
-  const grouped = buildHerdrAgentsModel({ chatAgents, liveTerminals, sortMode: 'grouped' });
-  assert.equal(grouped.groups.length, 2);
-  assert.equal(grouped.groups[0].label, 'app-a');
-  assert.equal(grouped.groups[0].items.length, 2);
+  assert.deepEqual(
+    collectVisibleSidebarAgentOrder({ activeTab: 'spaces', spacesModel, agentsModel: model }),
+    ['t1', 't2', 'remote-a/t9'],
+  );
+  assert.deepEqual(
+    collectVisibleSidebarAgentOrder({ activeTab: 'agents', spacesModel, agentsModel: model }),
+    ['t1', 't2', 'remote-a/t9'],
+  );
 });
 
-test('buildHerdrAgentsModel respects pins by id/key and optimistic pinOverrides for unpin', () => {
+test('buildHerdrAgentsModel respects pins by id/key and optimistic pinOverrides for unpin and places pinned first in visible nav order', () => {
   const now = 10000;
   const chatAgents = [
     { address: 'mac/t1', space: 'sp1', space_name: 'app-a', pane: 'p1', status: 'working', pinned: true, program: { agent: true, name: 'AGY' } },
@@ -85,6 +113,7 @@ test('buildHerdrAgentsModel respects pins by id/key and optimistic pinOverrides 
   });
   assert.equal(withJsonPin.groups[0].label, 'Pinned');
   assert.deepEqual(withJsonPin.groups[0].items.map((x) => x.address), ['mac/t1', 't2']);
+  assert.deepEqual(collectVisibleSidebarAgentOrder({ activeTab: 'agents', agentsModel: withJsonPin }), ['mac/t1', 't2']);
 
   const unpinned = buildHerdrAgentsModel({
     chatAgents,
@@ -92,5 +121,28 @@ test('buildHerdrAgentsModel respects pins by id/key and optimistic pinOverrides 
     pinOverrides: { 'mac/t1': { pinned: false, at: now - 500 } },
     now,
   });
-  assert.equal(unpinned.groups[0].label, 'Working');
+  assert.equal(unpinned.groups[0].label, 'Agents');
+});
+
+test('sidebar focus scrub builds ordered targets and deduplicates drag glide transitions cleanly', () => {
+  const entries = buildScrubTargets({
+    visibleOrder: ['t1', 'remote-a/t9'],
+    doriTarget: { address: 'dori://local', name: 'Direct', status: 'idle', isDori: true },
+    chatAgents: [
+      { address: 't1', space: 'sp1', space_name: 'app-a', pane: 'p1', status: 'working', program: { name: 'AGY' } },
+      { address: 'remote-a/t9', space: 'sp2', space_name: 'app-b', pane: 'p3', status: 'blocked', program: { name: 'OmO' } },
+    ],
+    paneMap: new Map([['p1', { cwd: '/work/app-a' }], ['p3', { cwd: '/srv/app-b' }]]),
+  });
+  assert.deepEqual(entries.map((e) => e.address), ['dori://local', 't1', 'remote-a/t9']);
+
+  const view = {};
+  assert.equal(stepFocusScrub(view, 't1'), false);
+  assert.equal(startFocusScrub(view, 'dori://local'), true);
+  assert.equal(stepFocusScrub(view, 'dori://local'), false);
+  assert.equal(stepFocusScrub(view, 't1'), true);
+  assert.equal(stepFocusScrub(view, 't1'), false);
+  assert.equal(stepFocusScrub(view, 'remote-a/t9'), true);
+  assert.equal(endFocusScrub(view), true);
+  assert.equal(stepFocusScrub(view, 't1'), false);
 });

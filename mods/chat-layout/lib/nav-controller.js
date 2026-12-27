@@ -17,7 +17,22 @@ export const stepAgentTarget = (view, cx, delta, applyTargetView, getCurrentTarg
   const hidden = collectDoriManagedAddresses({ doriInfo, hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals: live });
   const rawItems = filterNavigableAgents(agents(), allP, live).filter((a) => !hidden.has(a.address)).map((a) => describeAgent(a, paneMap));
   const savedOrder = shared(SIDEBAR_STATE_KEY)?.spaceOrder || [];
-  const agentItems = orderAgentsBySpaceOrder(rawItems, spaces(), allP, savedOrder);
+  const fallbackItems = orderAgentsBySpaceOrder(rawItems, spaces(), allP, savedOrder);
+  const visibleOrder = shared('chat-layout.visible-agent-order');
+  let agentItems = fallbackItems;
+  if (Array.isArray(visibleOrder) && visibleOrder.length > 0) {
+    const byAddr = new Map(fallbackItems.map((it) => [it.address, it]));
+    const ordered = [];
+    const used = new Set();
+    for (const addr of visibleOrder) {
+      const hit = byAddr.get(addr);
+      if (hit && !used.has(addr)) { used.add(addr); ordered.push(hit); }
+    }
+    for (const it of fallbackItems) {
+      if (!used.has(it.address)) ordered.push(it);
+    }
+    agentItems = ordered;
+  }
   const doriTarget = doriInfo?.detected ? makeDoriTarget(doriInfo) : null;
   const item = pickNextAgentTarget(agentItems, doriTarget, getCurrentTarget()?.address, delta);
   if (!item) return;

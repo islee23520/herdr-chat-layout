@@ -6,13 +6,6 @@ export const SPACE_COLOR_MAP = {
   ansi6: '#22a99a', ansi3: '#e3814f', ansi4: '#5b8def',
   ansi5: '#8b7cf6', ansi2: '#3fae6a', ansi1: '#d9649a',
 };
-export const AGENT_RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
-export const PRIORITY_SECTIONS = [
-  { rank: 4, id: 'sec-4', label: 'Needs you', status: 'blocked' },
-  { rank: 2, id: 'sec-2', label: 'Working', status: 'working' },
-  { rank: 3, id: 'sec-3', label: 'Done', status: 'done' },
-  { rank: 1, id: 'sec-1', label: 'Idle', status: 'idle' },
-];
 
 const hashIdx = (str, len) => {
   let h = 2166136261;
@@ -151,6 +144,7 @@ export const buildHerdrSpacesModel = ({
       active: Boolean(s.active),
       status: s.status || primaryAgent?.status || null,
       agentCount: spAgents.length,
+      agents: spAgents,
       primaryAgent,
       panes: spPanes,
       archiveKey: archKey,
@@ -174,7 +168,7 @@ export const buildHerdrAgentsModel = ({
   paneMap = new Map(),
   pins = [],
   pinOverrides = null,
-  sortMode = 'priority',
+  spacesModel = null,
   query = '',
   changedMap = {},
   now = Date.now(),
@@ -189,6 +183,15 @@ export const buildHerdrAgentsModel = ({
     if (p?.key) pinSet.add(String(p.key));
   }
   const listed = new Map(chatAgents.map((a) => [a.address, a.status || 'idle']));
+  const spaceRank = new Map();
+  if (spacesModel?.groups) {
+    let idx = 0;
+    for (const g of spacesModel.groups) {
+      for (const sp of (g.spaces || [])) {
+        if (sp?.id && !spaceRank.has(sp.id)) { spaceRank.set(sp.id, idx); idx += 1; }
+      }
+    }
+  }
 
   const buildTree = (parentAddr, depth = 0) => {
     if (depth > 3) return [];
@@ -212,7 +215,8 @@ export const buildHerdrAgentsModel = ({
   }
 
   const rows = [];
-  for (const a of chatAgents) {
+  for (let i = 0; i < chatAgents.length; i += 1) {
+    const a = chatAgents[i];
     const ov = pinOverrides && pinOverrides[a.address];
     const hasFreshOv = Boolean(ov && now - (ov.at || 0) < 4000);
     const pinned = hasFreshOv
@@ -224,8 +228,6 @@ export const buildHerdrAgentsModel = ({
     const machine = a.address?.includes('/') ? a.address.split('/')[0] : null;
     if (q && !`${spaceName} ${detail} ${a.address} ${machine || ''}`.toLowerCase().includes(q)) continue;
     const subs = subsByParent.get(a.address) || [];
-    const ownRank = AGENT_RANK[a.status] || 1;
-    const subRank = subs.reduce((m, s) => Math.max(m, AGENT_RANK[s.status === 'done' ? 'idle' : s.status] || 0), 0);
     rows.push({
       agent: a,
       address: a.address,
@@ -236,34 +238,21 @@ export const buildHerdrAgentsModel = ({
       machine,
       status: a.status || 'idle',
       pinned,
-      rank: Math.max(ownRank, subRank),
+      spRank: spaceRank.has(a.space) ? spaceRank.get(a.space) : 99999,
+      origIdx: i,
       sinceMs: changedMap[a.address]?.at || 0,
       subs,
     });
   }
 
-  const byPriority = sortMode !== 'grouped';
-  const pinnedRows = rows.filter((r) => r.pinned);
-  const rest = rows.filter((r) => !r.pinned);
-  if (byPriority) rest.sort((x, y) => y.rank - x.rank || y.sinceMs - x.sinceMs || (y.agent.seq || 0) - (x.agent.seq || 0));
+  const sortStable = (arr) => arr.sort((x, y) => (x.spRank - y.spRank) || (x.origIdx - y.origIdx));
+  const pinnedRows = sortStable(rows.filter((r) => r.pinned));
+  const rest = sortStable(rows.filter((r) => !r.pinned));
 
   const groups = [];
   if (pinnedRows.length) groups.push({ id: 'pinned', label: 'Pinned', status: null, items: pinnedRows });
-  if (byPriority) {
-    for (const sec of PRIORITY_SECTIONS) {
-      const items = rest.filter((r) => r.rank === sec.rank);
-      if (items.length) groups.push({ id: sec.id, label: sec.label, status: sec.status, items });
-    }
-  } else {
-    const bySpace = new Map();
-    for (const r of rest) {
-      const gid = `sp-${r.spaceId || r.spaceName}`;
-      if (!bySpace.has(gid)) bySpace.set(gid, { id: gid, label: r.spaceName || 'Workspace', status: null, items: [] });
-      bySpace.get(gid).items.push(r);
-    }
-    groups.push(...bySpace.values());
-  }
+  if (rest.length) groups.push({ id: 'all', label: 'Agents', status: null, items: rest });
 
   const needsCount = rows.filter((r) => r.status === 'blocked').length;
-  return { groups, totalAgents: rows.length, needsCount, byPriority };
+  return { groups, totalAgents: rows.length, needsCount };
 };

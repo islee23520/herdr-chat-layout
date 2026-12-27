@@ -14,6 +14,7 @@ import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
 import { effectiveSidebarWidth, groupSessionsByMachine, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { buildHerdrAgentsModel, buildHerdrSpacesModel } from '../lib/sidebar-herdr-model.js';
+import { buildScrubTargets, collectVisibleSidebarAgentOrder, endFocusScrub } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
 import { badge, botAvatar, dot, uiIcon } from './primitives.js';
@@ -21,6 +22,7 @@ import { renderHerdrAgentsSection } from './sidebar-herdr-agents.js';
 import { renderHerdrSpacesSection } from './sidebar-herdr-spaces.js';
 import { SEARCH_PLACEHOLDER, renderSearchBar, sidebarDeps } from './sidebar-projects.js';
 import { isCompactSidebar, renderSidebarRail } from './sidebar-rail.js';
+import { renderSessionScrubRail } from './sidebar-scrub.js';
 
 export const initSidebarControls = (view, cx, deps = {}) => {
   if (!view.sidebarHydrated) {
@@ -65,8 +67,10 @@ export const renderSidebar = (ctx) => {
   const spaceList = spaces();
   const sidebarState = normalizeSidebarState(shared(SIDEBAR_STATE_KEY));
   const spaceOrder = sidebarState.spaceOrder || [];
-  const chatAgents = allAgents.filter((a) => isRealAgent(a) && !hiddenDoriAddrs.has(a.address));
-  setAgentOrder(orderAgentsBySpaceOrder(chatAgents, spaceList, allPanes, spaceOrder).map((a) => a.address));
+  const chatAgents = orderAgentsBySpaceOrder(
+    allAgents.filter((a) => isRealAgent(a) && !hiddenDoriAddrs.has(a.address)),
+    spaceList, allPanes, spaceOrder,
+  );
   const hasDef = Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
@@ -88,15 +92,20 @@ export const renderSidebar = (ctx) => {
   const searchOpen = Boolean(view.sidebarSearchInput && (view.sidebarSearchOpen || query));
   const archivedSet = new Set(sidebarState.archived.map((e) => e.key));
   const changedMap = trackAgentChanges(view, chatAgents);
-  const sortMode = shared('agents.sort') === 'grouped' ? 'grouped' : 'priority';
   const spacesModel = buildHerdrSpacesModel({
     machineList: machines(), spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, query,
   });
   const agentsModel = buildHerdrAgentsModel({
-    chatAgents, liveTerminals, paneMap, pins, pinOverrides: view.pinOverrides, sortMode, query, changedMap,
+    chatAgents, liveTerminals, paneMap, pins, pinOverrides: view.pinOverrides, spacesModel, query, changedMap,
   });
 
   const activeTab = shared('chat-layout.sidebar-tab') === 'agents' ? 'agents' : 'spaces';
+  const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel });
+  setAgentOrder(visibleOrder);
+  setShared('chat-layout.visible-agent-order', visibleOrder);
+  const scrubEntries = buildScrubTargets({ visibleOrder, doriTarget, chatAgents, paneMap });
+  const scrubActiveAddr = doriSelected ? (doriTarget?.address || '') : (activeTarget?.address || '');
+  const scrubRail = renderSessionScrubRail({ view, t, entries: scrubEntries, activeAddr: scrubActiveAddr });
   const aggStatus = blockedAgents.length > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
   const tightSb = (view.sidebarWidth || 220) < 215;
 
@@ -118,7 +127,7 @@ export const renderSidebar = (ctx) => {
 
   return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
-    .on_mouse_up('left', (_e, cx) => { clearDrag(view, cx); cx.notify(); })
+    .on_mouse_up('left', (_e, cx) => { clearDrag(view, cx); endFocusScrub(view); cx.notify(); })
     .on_size_change((sz, cx) => {
       const rawW = Math.round(Number(sz?.width) || 0);
       if (rawW > 0 && Math.abs((view.rawSidebarWidth || 0) - rawW) >= 4) { view.rawSidebarWidth = rawW; setShared(SIDEBAR_WIDTH_KEY, rawW); }
@@ -157,7 +166,8 @@ export const renderSidebar = (ctx) => {
           .child(uiIcon('sparkles', 12, t.accent))
       )))
     .when(searchOpen, (e) => e.child(renderSearchBar(view.sidebarSearchInput, t, (cx) => toggleSearch(view, cx))))
-    .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_hidden().overflow_y_scrollbar().pb(12)
+    .child(h_flex().flex_1().min_h(0).w_full().min_w(0).overflow_hidden()
+      .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).min_w(0).overflow_hidden().overflow_y_scrollbar().pb(12)
       .when(Boolean(doriTarget), (el) => el
         .child(h_flex().id('dori-direct-row').h(36).mx(6).mt(4).px(8).gap(7).items_center().min_w(0).overflow_hidden().rounded(8).cursor_pointer()
           .bg(doriSelected ? t.selected : t.surface)
@@ -203,20 +213,11 @@ export const renderSidebar = (ctx) => {
       .when(activeTab === 'agents', (x) => x
         .child(h_flex().id('sec-agents-hdr').h(24).px(12).gap(6).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(agentsModel.needsCount > 0 ? `${agentsModel.needsCount} needs you` : '실행 중인 에이전트'))
-          .child(div().flex_1())
-          .child(h_flex().id('sec-agents-sort').tooltip(sortMode === 'priority' ? '정렬: 우선순위 (클릭해 스페이스별 전환)' : '정렬: 스페이스별 (클릭해 우선순위 전환)')
-            .h(20).px(5).gap(3).rounded(5).items_center().justify_center().cursor_pointer()
-            .bg(t.surface).border(1).border_color(t.border).text_size(9.5).font_medium().text_color(t.muted)
-            .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-            .on_click((_e, cx) => {
-              cx.stop_propagation();
-              setShared('agents.sort', sortMode === 'priority' ? 'grouped' : 'priority');
-              cx.notify();
-            })
-            .child(sortMode === 'priority' ? 'Priority' : 'Grouped')))
+          .child(div().flex_1()))
         .child(renderHerdrAgentsSection({
           view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap,
         }))))
+      .when(Boolean(scrubRail), (el) => el.child(scrubRail)))
     .child(h_flex().id('sidebar-machines-footer').tooltip('머신 · 메시 연결 상태 페이지 열기').h(32).flex_shrink(0).px(8).gap(4).items_center().min_w(0).overflow_hidden().cursor_pointer()
       .border_t(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .on_click(() => openMachinesOverlay())
