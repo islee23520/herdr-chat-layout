@@ -4,6 +4,7 @@ import { Scrollbar, TextView, h_flex, v_flex } from 'gpui-base';
 import { settings } from 'herdr';
 import { alpha, baseName, semanticTokens } from '../lib/format.js';
 import { IMG_EXT_RE, normalizeFilePath } from '../lib/media.js';
+import { isHtmlArt } from '../lib/html-preview.js';
 import { fitColumnWidths, parseRenderedBlocks } from '../lib/markdown-blocks.js';
 import { formatGfmTable } from '../lib/markdown-structure.js';
 import { copyTextToClipboard, handleTextSelectionChange, selectionHighlightColor } from '../lib/message-copy.js';
@@ -17,7 +18,7 @@ const handleMdLink = (url, cx, selCtx) => {
   if (/^https?:\/\//i.test(raw)) { cx?.open_url?.(raw); return; }
   const view = selCtx?.view;
   if (!view) return;
-  const cleaned = normalizeFilePath(raw.replace(/#.*$/, ''));
+  const cleaned = normalizeFilePath(raw.replace(/[?#].*$/, ''));
   if (!cleaned) return;
   const machine = selCtx?.machine || null;
   if (!machine && canPreview() && /^[a-z]:[\\/].*\.(md|markdown|mp4|webm|m4v|mov|html?|gltf|glb|fbx)$/i.test(cleaned)) {
@@ -36,7 +37,8 @@ const handleMdLink = (url, cx, selCtx) => {
     view.openImageViewer({ src: cleaned, label: baseName(cleaned) }, { src: cleaned, label: baseName(cleaned), machine });
     return;
   }
-  view.openArtifactViewer({ path: cleaned, name: baseName(cleaned), machine });
+  const kind = isHtmlArt(cleaned) ? 'html' : '';
+  view.openArtifactViewer({ path: cleaned, name: baseName(cleaned), machine, ...(kind ? { kind } : {}) });
 };
 
 const attachInteractive = (el, blockId, t, selCtx) => {

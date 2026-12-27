@@ -3,12 +3,13 @@ import { h_flex, v_flex } from 'gpui-base';
 import { appHome, exec, notify, openOverlay, setShared, shared } from 'herdr';
 import { pickLocalAvatarImage, resetCustomDoriAvatar, uploadCustomDoriAvatar } from '../lib/dori-custom-avatar.js';
 import { DORI_INFO_KEY, GILD_DEFAULT_AVATAR_REL } from '../lib/dori-state.js';
+import { USER_AVATAR_KEY, USER_AVATAR_PRESETS, USER_DEFAULT_AVATAR_REL, isCustomUserAvatarRel, resetCustomUserAvatar, resolveUserAvatarRel, setUserAvatarPreset, uploadCustomUserAvatar } from '../lib/user-avatar.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import {
   isNotificationsOn, isSoundsOn, isVerboseOn,
   setAllAlertsCAS, toggleNotificationsMode, toggleSoundsCAS, toggleVerboseMode,
 } from '../lib/settings-store.js';
-import { botAvatar, uiIcon } from './primitives.js';
+import { botAvatar, uiIcon, userAvatar } from './primitives.js';
 
 export const renderTopAlertsBtn = ({ t, compact = false, tight = false, own }) => {
   const notifOn = isNotificationsOn();
@@ -95,6 +96,74 @@ export const renderAlertsSettings = ({ t }) => {
     }))
     .child(div().px(4).pt(2).text_size(10).text_color(t.dim)
       .child('변경 시 로컬 및 연결된 HC 머신 설정에 자동 반영됩니다.'))
+    .child((() => {
+      const dori = shared(DORI_INFO_KEY);
+      const uState = shared(USER_AVATAR_KEY);
+      const uRel = resolveUserAvatarRel(uState);
+      const isCustom = isCustomUserAvatarRel(uState?.rel);
+      const activePreset = isCustom ? '' : (uState?.preset || 'neutral');
+      const hasOverride = uRel !== USER_DEFAULT_AVATAR_REL;
+      const onUserUpload = (_e, cx) => {
+        cx.spawn(async (ncx) => {
+          const picked = await pickLocalAvatarImage({ exec });
+          if (!picked) return;
+          const up = await uploadCustomUserAvatar(dori, picked, { exec, appHome });
+          if (up.ok) {
+            setShared(USER_AVATAR_KEY, { rel: up.rel, preset: '', version: up.version, sha256: up.sha256 });
+            notify({ title: '내 프로필 사진 변경됨', body: '로컬 및 연결 머신에 동기화되었습니다.', level: 'info' });
+          } else {
+            notify({ title: '프로필 업로드 실패', body: up.error || '이미지 형식을 확인해 주세요.', level: 'error' });
+          }
+          ncx.notify();
+        });
+      };
+      const onPickPreset = (presetId) => (_e, cx) => {
+        setShared(USER_AVATAR_KEY, { rel: '', preset: presetId, version: Date.now(), sha256: '' });
+        cx.notify();
+        cx.spawn(async (ncx) => {
+          await setUserAvatarPreset(dori, presetId, { exec, appHome });
+          ncx.notify();
+        });
+      };
+      const onUserReset = (_e, cx) => {
+        cx.spawn(async (ncx) => {
+          await resetCustomUserAvatar(dori, { exec, appHome });
+          setShared(USER_AVATAR_KEY, { rel: '', preset: 'neutral', version: 0, sha256: '' });
+          notify({ title: '기본 프로필 복원됨', body: '젠더 뉴트럴 기본 프로필이 적용됩니다.', level: 'info' });
+          ncx.notify();
+        });
+      };
+      return v_flex().gap(6)
+        .child(div().px(2).pt(6).text_size(10).font_semibold().text_color(t.muted).child('MY PROFILE AVATAR'))
+        .child(v_flex().id('sw-user-avatar-card').px(10).py(9).gap(8).rounded(8)
+          .bg(t.surface).border(1).border_color(t.border)
+          .child(h_flex().gap(10).items_center()
+            .child(userAvatar(uRel, 34, t))
+            .child(v_flex().flex_1().min_w(0).gap(1)
+              .child(div().text_size(12).font_semibold().text_color(t.foreground).truncate().child('내 프로필 사진'))
+              .child(div().text_size(10).text_color(t.dim).truncate().child(isCustom ? '커스텀 사진 적용 중 · 전 머신 동기화' : (activePreset !== 'neutral' ? '선택한 프리셋 적용 중 · 전 머신 동기화' : '기본(젠더 뉴트럴) 프로필 사용 중'))))
+            .child(h_flex().gap(5).flex_shrink(0).items_center()
+              .child(h_flex().id('sw-user-avatar-upload').h(24).px(8).rounded(6).items_center().justify_center().cursor_pointer()
+                .bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
+                .text_size(10).font_semibold().text_color(t.accent)
+                .hover((s) => s.bg(alpha(t.accent, 0.26)))
+                .on_click(onUserUpload).child('사진 업로드'))
+              .when(hasOverride, (x) => x.child(
+                h_flex().id('sw-user-avatar-reset').h(24).px(7).rounded(6).items_center().justify_center().cursor_pointer()
+                  .bg(t.raised).border(1).border_color(t.border)
+                  .text_size(10).font_medium().text_color(t.muted)
+                  .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                  .on_click(onUserReset).child('기본 복원')
+              ))))
+          .child(h_flex().gap(5).flex_wrap().items_center().children(USER_AVATAR_PRESETS.map((p) => {
+            const sel = activePreset === p.id;
+            return h_flex().id(`sw-user-preset-${p.id}`).tooltip(`프로필 프리셋: ${p.label}`).p(2).rounded(99).cursor_pointer()
+              .border(sel ? 2 : 1).border_color(sel ? t.foreground : alpha(t.border, 0.7))
+              .hover((s) => s.border_color(t.foreground))
+              .on_click(onPickPreset(p.id))
+              .child(userAvatar(p.rel, 22, t));
+          }))));
+    })())
     .when(Boolean(shared(DORI_INFO_KEY)?.detected), (el) => {
       const dori = shared(DORI_INFO_KEY);
       const hasCustom = Boolean(dori?.customAvatarRel);

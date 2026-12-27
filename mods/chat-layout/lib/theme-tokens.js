@@ -120,7 +120,7 @@ const pickContrast = (candidate, bg, dark, fallback) => {
 };
 
 const SEM_CACHE = new Map();
-let activeGonowdTheme = null;
+let activeGilddTheme = null;
 
 const normalizeTokenInput = (payload) => {
   if (!payload || typeof payload !== 'object') return null;
@@ -188,26 +188,26 @@ const normalizeTokenInput = (payload) => {
   };
 };
 
-export const applyGonowdThemeTokens = (payload, opts = {}) => {
+export const applyGilddThemeTokens = (payload, opts = {}) => {
   const next = normalizeTokenInput(payload);
-  if (!next) return { applied: false, reason: 'invalid', tokens: activeGonowdTheme };
-  if (!opts.force && activeGonowdTheme && next.generation > 0 && next.generation < activeGonowdTheme.generation) {
-    return { applied: false, reason: 'stale', tokens: activeGonowdTheme };
+  if (!next) return { applied: false, reason: 'invalid', tokens: activeGilddTheme };
+  if (!opts.force && activeGilddTheme && next.generation > 0 && next.generation < activeGilddTheme.generation) {
+    return { applied: false, reason: 'stale', tokens: activeGilddTheme };
   }
-  activeGonowdTheme = next;
+  activeGilddTheme = next;
   SEM_CACHE.clear();
-  return { applied: true, tokens: activeGonowdTheme };
+  return { applied: true, tokens: activeGilddTheme };
 };
 
-export const getGonowdThemeTokens = () => activeGonowdTheme;
+export const getGilddThemeTokens = () => activeGilddTheme;
 
-export const resetGonowdThemeTokens = () => {
-  activeGonowdTheme = null;
+export const resetGilddThemeTokens = () => {
+  activeGilddTheme = null;
   SEM_CACHE.clear();
 };
 
 export const resolveActiveTheme = (baseTheme = {}, sharedTheme = null) => {
-  const live = sharedTheme && typeof sharedTheme === 'object' && sharedTheme.background ? sharedTheme : activeGonowdTheme;
+  const live = sharedTheme && typeof sharedTheme === 'object' && sharedTheme.background ? sharedTheme : activeGilddTheme;
   if (live) return { ...baseTheme, ...live };
   if (baseTheme?.background?.toLowerCase() === '#ffffff') {
     return { ...baseTheme, foreground: '#1d1d1f', chrome: '#f5f5f7', muted: '#5f636c', dim: '#737783', accent: '#0066cc', selected: '#e4effc', hover: '#ebedf1', border: '#e5e6e9', input: '#d7d9df' };

@@ -90,25 +90,25 @@ export const classifySpaceRole = ({
   };
 };
 
-export const formatSpaceRoleMeta = (role, { compact = false } = {}) => {
+export const formatSpaceRoleMeta = (role, { compact = false, veryCompact = false } = {}) => {
   if (!role || role.roleKind === 'empty') return null;
   if (role.roleKind === 'agent' || role.roleKind === 'mixed') {
     if (role.blockedCount > 0) {
       return {
-        label: compact ? `에이전트 ${role.agentCount}` : `에이전트 ${role.agentCount} · 대기`,
+        label: veryCompact ? `${role.agentCount}` : (compact ? `에이전트 ${role.agentCount}` : `에이전트 ${role.agentCount} · 대기`),
         tone: 'blocked',
         parentHint: '',
       };
     }
     if (role.workingCount > 0) {
       return {
-        label: compact ? `에이전트 ${role.agentCount}` : `에이전트 ${role.agentCount} · 작업 중`,
+        label: veryCompact ? `${role.agentCount}` : (compact ? `에이전트 ${role.agentCount}` : `에이전트 ${role.agentCount} · 작업 중`),
         tone: 'working',
         parentHint: '',
       };
     }
     return {
-      label: compact ? `${role.agentCount}` : `에이전트 ${role.agentCount}`,
+      label: (compact || veryCompact) ? `${role.agentCount}` : `에이전트 ${role.agentCount}`,
       tone: role.doneCount > 0 ? 'done' : 'idle',
       parentHint: '',
     };
@@ -120,13 +120,13 @@ export const formatSpaceRoleMeta = (role, { compact = false } = {}) => {
         : (role.primaryParent.spaceName ? `← ${role.primaryParent.spaceName}` : ''))
       : '';
     return {
-      label: compact ? `보조 ${role.shellCount}` : `보조 셸 ${role.shellCount}`,
+      label: veryCompact ? `셸${role.shellCount}` : (compact ? `보조 ${role.shellCount}` : `보조 셸 ${role.shellCount}`),
       tone: 'subshell',
       parentHint,
     };
   }
   return {
-    label: `셸 ${role.shellCount}`,
+    label: veryCompact ? `셸${role.shellCount}` : `셸 ${role.shellCount}`,
     tone: 'shell',
     parentHint: '',
   };

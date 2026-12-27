@@ -12,8 +12,9 @@ import { appendAttachments, runSendMessage } from './lib/composer-actions.js';
 import { clearDrag } from './lib/drag-reorder.js';
 import { activeSpace, applyTargetView, getCurrentTarget, isHidden, publishSessionArtifacts, resolveRoomForAddr, runLoadArtifact, runNativeRefresh, runRoomRefresh, runStartArtifactSync, runTranscriptRefresh, selectTabByIndex, setExplicitView, setGlobalViewMode, stepAgentTarget, stepSpaceTarget, stepTabTarget, tickTopSync, toggleExclusiveView } from './lib/controller.js';
 import { runInitDori } from './lib/dori-client.js';
-import { startGonowdBridge, stopGonowdBridge } from './lib/gonowd-bridge.js';
-import { GONOWD_THEME_KEY } from './lib/gonowd-client.js';
+import { startGilddBridge, stopGilddBridge } from './lib/gildd-bridge.js';
+import { GILDD_THEME_KEY } from './lib/gildd-client.js';
+import { hydrateUserAvatar } from './lib/user-avatar.js';
 import { hydrateAttributionStore } from './lib/gonow-attribution.js';
 import { enrichDoriHcTarget } from './lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from './lib/dori-state.js';
@@ -71,7 +72,7 @@ export default class Chat extends View {
     const p = props(); if (isToastOverlayProps(p)) { maybeSuppressToast(p); return; }
     initChatViewDefaults(this, p, ScrollHandle); this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking }); this.slashCatalog = new SlashCatalog(); this.fileCatalog = new FileCatalog();
     const role = p?.role; if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
-    if (role === 'top' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydrateSpaceFolders({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); hydrateAttributionStore({ appHome, readTextFile, setShared, checking }); startPersonaSyncLoop(this, cx, { exec, appHome, fs, readTextFile, shared, setShared, checking, visible: () => appWindow()?.visible }); startAutoUpdateLoop(this, cx, { exec, appHome, readTextFile, shared, setShared, run, notify, checking, visible: () => appWindow()?.visible, isWin: appWindow()?.platform === 'windows' }); hydrateSidebarState({ appHome, readTextFile, setShared, shared, checking }); hydrateVerboseMode(); startGonowdBridge(this, cx, { appHome, readTextFile, setShared, shared, checking, visible: () => appWindow()?.visible, wsConnectFn: (u, o) => WebSocket.connect(u, o) }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
+    if (role === 'top' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydrateSpaceFolders({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); hydrateAttributionStore({ appHome, readTextFile, setShared, checking }); startPersonaSyncLoop(this, cx, { exec, appHome, fs, readTextFile, shared, setShared, checking, visible: () => appWindow()?.visible }); startAutoUpdateLoop(this, cx, { exec, appHome, readTextFile, shared, setShared, run, notify, checking, visible: () => appWindow()?.visible, isWin: appWindow()?.platform === 'windows' }); hydrateSidebarState({ appHome, readTextFile, setShared, shared, checking }); hydrateVerboseMode(); hydrateUserAvatar(cx, { exec, appHome, shared, setShared, checking }); startGilddBridge(this, cx, { appHome, readTextFile, setShared, shared, checking, visible: () => appWindow()?.visible, wsConnectFn: (u, o) => WebSocket.connect(u, o) }); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (role === 'sidebar') initSidebarControls(this, cx, { InputState });
     else if (role === 'switcher') initKeySettings(this, cx, { InputState, checking });
     else if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
@@ -119,7 +120,7 @@ export default class Chat extends View {
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
   loadArtifact(cx, artOverride = null, force = false) { runLoadArtifact(this, cx, artOverride, props(), force); }
-  async close() { if (props()?.role === 'right-drawer') clearRightDrawerIfMatches(props()?.overlay, { shared, setShared }); stopGonowdBridge(this); stopWorkspaceWatcher(this); this.sidebarSearchInput?.release?.(); releaseChatViewResources(this, releasePersonaEditor); }
+  async close() { if (props()?.role === 'right-drawer') clearRightDrawerIfMatches(props()?.overlay, { shared, setShared }); stopGilddBridge(this); stopWorkspaceWatcher(this); this.sidebarSearchInput?.release?.(); releaseChatViewResources(this, releasePersonaEditor); }
   isConfirming(key) { return Boolean(this.confirmClose && this.confirmClose.key === key && Date.now() < this.confirmClose.expiresAt); }
   requestClose(key, actionFn, cx) { if (this.isConfirming(key)) { this.confirmClose = null; actionFn(); cx.notify(); return; } this.confirmClose = { key, expiresAt: Date.now() + 4000 }; cx.notify(); if (!checking()) cx.timer.after(4100, (cx) => { if (this.confirmClose?.key === key && Date.now() >= this.confirmClose.expiresAt) { this.confirmClose = null; cx.notify(); } }); }
   focusComposer(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) return; this.ta?.focus(); cx?.timer?.after(60, () => { if (force || !isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) this.ta?.focus(); }); }
@@ -208,7 +209,7 @@ export default class Chat extends View {
 
   render(cx) {
     this._renderCx = cx; const base = theme(), role = props()?.role;
-    const t = resolveActiveTheme(base, shared(GONOWD_THEME_KEY));
+    const t = resolveActiveTheme(base, shared(GILDD_THEME_KEY));
     if (isToastOverlayProps(props())) return renderChatToast({ t });
     if (role === 'history') return renderHistory(this, t);
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });

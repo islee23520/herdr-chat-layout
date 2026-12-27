@@ -1,8 +1,10 @@
 import { normalizeFilePath } from './media.js';
 
-const local = /^[a-z]:[\\/][^:"<>|?*\r\n]+$/i;
+const winLocal = /^[a-z]:[\\/][^:"<>|?*\r\n]+$/i;
+const posixLocal = /^\/(?!\/)[^:"<>|?*\r\n]+$/;
+const isLocal = (p) => winLocal.test(p) || posixLocal.test(p);
 const video = /\.(mp4|webm|mov|m4v)$/i;
-const page = /\.html?$/i;
+const page = /\.html?(?:#[^\s]*)?$/i;
 const loopback = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:[/?#][^\s<>"']*)?$/i;
 
 export function previewLinks(text, machine, cwd = '') {
@@ -15,14 +17,14 @@ export function previewLinks(text, machine, cwd = '') {
       found.set(path, { path, type: 'Web' });
       return;
     }
-    if (explicit && cwd && !local.test(path) && !/^[\\/]|:/.test(path)) path = cwd + '/' + path;
-    if (!local.test(path)) return;
+    if (explicit && cwd && !isLocal(path) && !/^[\\/]|:/.test(path)) path = cwd.replace(/[\\/]+$/, '') + '/' + path;
+    if (!isLocal(path)) return;
     if (video.test(path)) found.set(path, { path, type: 'Video' });
     if (/\.(glb|gltf|fbx)$/i.test(path)) found.set(path, { path, type: '3D' });
     if (/\.(md|markdown)$/i.test(path)) found.set(path, { path, type: 'Document' });
     if (page.test(path)) found.set(path, { path, type: 'HTML' });
   };
-  const tokens = /\]\(<?([^)\r\n]+?)>?\)|[\x60"]([^\x60"\r\n]+)[\x60"]|(?:^|[\s(])((?:https?:\/\/|file:\/\/\/|[a-z]:[\\/])[^\s<>"'\x60)]+)/gim;
+  const tokens = /\]\(<?([^)\r\n]+?)>?\)|[\x60"]([^\x60"\r\n]+)[\x60"]|(?:^|[\s(])((?:https?:\/\/|file:\/\/\/|[a-z]:[\\/]|\/(?!\/))[^\s<>"'\x60)]+)/gim;
   for (const m of text.matchAll(tokens)) add(m[1] || m[2] || m[3].replace(/[.,;]+$/, ''), !!m[1]);
   return [...found.values()];
 }

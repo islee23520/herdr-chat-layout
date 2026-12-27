@@ -3,6 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { setShared } from 'herdr';
 import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
 import { GILD_DEFAULT_AVATAR_REL } from '../lib/dori-state.js';
+import { USER_DEFAULT_AVATAR_REL, isCustomUserAvatarRel, isPresetUserAvatarRel } from '../lib/user-avatar.js';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
 
 export const statusDot = (color, size = 6) =>
@@ -66,6 +67,19 @@ export const botAvatar = (avatarRel, size, fallbackChar, t) => {
   const raw = String(avatarRel || '').trim();
   const src = raw && !raw.startsWith('data/chat-layout/dori-avatar') ? raw : GILD_DEFAULT_AVATAR_REL;
   return image(src).size(size).rounded(r).flex_shrink(0);
+};
+
+export const userAvatar = (avatarRel, size = 30, t = null, { onClick = null, id = null } = {}) => {
+  const raw = String(avatarRel || '').trim();
+  const src = (isCustomUserAvatarRel(raw) || isPresetUserAvatarRel(raw)) ? raw : USER_DEFAULT_AVATAR_REL;
+  const outer = size >= 24 ? size + 4 : size;
+  let card = div().size(size).rounded(99).overflow_hidden().flex_shrink(0).flex().items_center().justify_center()
+    .bg('#ECEBE6').border(1).border_color(t ? alpha(t.border, 0.8) : '#2a2e38')
+    .child(image(src).size(size).rounded(99));
+  let wrap = div().size(outer).flex_shrink(0).flex().items_start().justify_center().child(card);
+  if (id) wrap = wrap.id(id);
+  if (onClick) wrap = wrap.cursor_pointer().tooltip('내 프로필 사진 변경 (프리셋 · 업로드 · 전 머신 동기화)').on_click(onClick);
+  return wrap;
 };
 
 export const reloadBtn = (id, loading, t, onClick, tip = '새로고침') =>

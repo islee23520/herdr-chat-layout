@@ -1,8 +1,8 @@
-import { applyGonowdThemeTokens } from './theme-tokens.js';
+import { applyGilddThemeTokens } from './theme-tokens.js';
 
-export const DEFAULT_GONOWD_URL = 'http://127.0.0.1:8787';
-export const GONOWD_THEME_KEY = 'chat-layout.gonowd-theme';
-export const GONOWD_STATUS_KEY = 'chat-layout.gonowd-status';
+export const DEFAULT_GILDD_URL = 'http://127.0.0.1:8787';
+export const GILDD_THEME_KEY = 'chat-layout.gildd-theme';
+export const GILDD_STATUS_KEY = 'chat-layout.gildd-status';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const BACKOFF_STEPS_MS = [5000, 10000, 30000, 60000];
@@ -10,21 +10,21 @@ const NOOP_WS = (reason) => ({ connected: false, fallback: true, reason, isConne
 
 const readEnv = (env) => (env && typeof env === 'object' ? env : (globalThis?.process?.env || {}));
 
-export const isGonowdEnabled = (env) => {
-  const raw = readEnv(env).GONOWD_ENABLED;
+export const isGilddEnabled = (env) => {
+  const raw = readEnv(env).GILDD_ENABLED;
   if (raw == null || raw === '') return true;
   return !['0', 'false', 'off', 'no'].includes(String(raw).trim().toLowerCase());
 };
 
-export const resolveGonowdUrl = (baseUrl, env) => {
-  const raw = String(baseUrl || readEnv(env).GONOWD_URL || DEFAULT_GONOWD_URL).trim();
+export const resolveGilddUrl = (baseUrl, env) => {
+  const raw = String(baseUrl || readEnv(env).GILDD_URL || DEFAULT_GILDD_URL).trim();
   const m = /^(https?):\/\/(\[::1\]|[^/:?#]+)(?::(\d+))?(?:\/.*)?$/i.exec(raw);
   if (!m || !LOOPBACK_HOSTS.has(m[2].toLowerCase())) return null;
   return `${m[1].toLowerCase()}://${m[2].toLowerCase()}${m[3] ? `:${m[3]}` : ''}`;
 };
 
 export const toEventsWsUrl = (baseUrl, lastEventId = '') => {
-  const clean = resolveGonowdUrl(baseUrl);
+  const clean = resolveGilddUrl(baseUrl);
   if (!clean) return null;
   const wsBase = clean.replace(/^http/i, (s) => (s.toLowerCase() === 'https' ? 'wss' : 'ws'));
   return `${wsBase}/api/events/ws${lastEventId ? `?lastEventId=${encodeURIComponent(String(lastEventId))}` : ''}`;
@@ -61,9 +61,9 @@ const fetchJson = async (url, fetchFn) => {
   }
 };
 
-export const probeGonowdCapability = async ({ baseUrl, env, fetchFn } = {}) => {
-  if (!isGonowdEnabled(env)) return { available: false, disabled: true, fallback: true, reason: 'disabled', baseUrl: null };
-  const url = resolveGonowdUrl(baseUrl, env);
+export const probeGilddCapability = async ({ baseUrl, env, fetchFn } = {}) => {
+  if (!isGilddEnabled(env)) return { available: false, disabled: true, fallback: true, reason: 'disabled', baseUrl: null };
+  const url = resolveGilddUrl(baseUrl, env);
   if (!url) return { available: false, disabled: false, fallback: true, reason: 'non_loopback_url', baseUrl: null };
   const res = await fetchJson(`${url}/api/health`, fetchFn);
   if (!res.ok || !res.data || res.data.ok !== true) {
@@ -81,39 +81,39 @@ export const probeGonowdCapability = async ({ baseUrl, env, fetchFn } = {}) => {
   };
 };
 
-export const fetchGonowdChat = async (address, { baseUrl, env, fetchFn } = {}) => {
-  if (!isGonowdEnabled(env) || !address) return { ok: false, fallback: true, data: null, error: 'disabled_or_empty' };
-  const url = resolveGonowdUrl(baseUrl, env);
+export const fetchGilddChat = async (address, { baseUrl, env, fetchFn } = {}) => {
+  if (!isGilddEnabled(env) || !address) return { ok: false, fallback: true, data: null, error: 'disabled_or_empty' };
+  const url = resolveGilddUrl(baseUrl, env);
   if (!url) return { ok: false, fallback: true, data: null, error: 'non_loopback_url' };
   const res = await fetchJson(`${url}/api/chat?address=${encodeURIComponent(String(address))}`, fetchFn);
   if (!res.ok || !res.data || typeof res.data !== 'object') return { ok: false, fallback: true, data: null, error: res.error || 'chat_failed' };
   return { ok: true, fallback: false, data: res.data, error: null };
 };
 
-export const fetchGonowdDori = async ({ baseUrl, env, fetchFn } = {}) => {
-  if (!isGonowdEnabled(env)) return { ok: false, fallback: true, data: null, error: 'disabled' };
-  const url = resolveGonowdUrl(baseUrl, env);
+export const fetchGilddDori = async ({ baseUrl, env, fetchFn } = {}) => {
+  if (!isGilddEnabled(env)) return { ok: false, fallback: true, data: null, error: 'disabled' };
+  const url = resolveGilddUrl(baseUrl, env);
   if (!url) return { ok: false, fallback: true, data: null, error: 'non_loopback_url' };
   const res = await fetchJson(`${url}/api/dori`, fetchFn);
   if (!res.ok || !res.data || res.data.ok !== true) return { ok: false, fallback: true, data: null, error: res.error || 'dori_failed' };
   return { ok: true, fallback: false, data: res.data, error: null };
 };
 
-export const fetchGonowdTheme = async ({ baseUrl, env, fetchFn, apply = true } = {}) => {
-  if (!isGonowdEnabled(env)) return { ok: false, fallback: true, tokens: null, error: 'disabled' };
-  const url = resolveGonowdUrl(baseUrl, env);
+export const fetchGilddTheme = async ({ baseUrl, env, fetchFn, apply = true } = {}) => {
+  if (!isGilddEnabled(env)) return { ok: false, fallback: true, tokens: null, error: 'disabled' };
+  const url = resolveGilddUrl(baseUrl, env);
   if (!url) return { ok: false, fallback: true, tokens: null, error: 'non_loopback_url' };
   const res = await fetchJson(`${url}/api/theme`, fetchFn);
   if (!res.ok || !res.data || typeof res.data !== 'object') return { ok: false, fallback: true, tokens: null, error: res.error || 'theme_failed' };
-  const applied = apply ? applyGonowdThemeTokens(res.data) : { applied: false, tokens: res.data };
+  const applied = apply ? applyGilddThemeTokens(res.data) : { applied: false, tokens: res.data };
   return { ok: true, fallback: false, applied: applied.applied, tokens: applied.tokens || res.data, error: null };
 };
 
-export const connectGonowdEventsWs = async ({
+export const connectGilddEventsWs = async ({
   baseUrl, env, wsConnectFn, lastEventId = '', onEvent, onThemeChanged, onDisconnect, onResync, applyTheme = true,
 } = {}) => {
-  if (!isGonowdEnabled(env)) return NOOP_WS('disabled');
-  const wsUrl = toEventsWsUrl(resolveGonowdUrl(baseUrl, env), lastEventId);
+  if (!isGilddEnabled(env)) return NOOP_WS('disabled');
+  const wsUrl = toEventsWsUrl(resolveGilddUrl(baseUrl, env), lastEventId);
   if (!wsUrl) return NOOP_WS('non_loopback_url');
   const connect = typeof wsConnectFn === 'function' ? wsConnectFn : await loadDefaultWsConnect();
   if (typeof connect !== 'function') return NOOP_WS('ws_unavailable');
@@ -140,7 +140,7 @@ export const connectGonowdEventsWs = async ({
         try { ev = JSON.parse(raw); } catch { continue; }
         if (!ev || typeof ev !== 'object') continue;
         if (ev.type === 'theme.changed') {
-          const res = applyTheme ? applyGonowdThemeTokens(ev) : { applied: false, tokens: ev.tokens || ev };
+          const res = applyTheme ? applyGilddThemeTokens(ev) : { applied: false, tokens: ev.tokens || ev };
           try { onThemeChanged?.(ev, res); } catch {}
         } else if (ev.type === 'resync') {
           try { onResync?.(ev); } catch {}
@@ -158,10 +158,10 @@ export const connectGonowdEventsWs = async ({
   return { connected: true, fallback: false, reason: null, isConnected: () => active, done, close };
 };
 
-export const createGonowdClient = ({ baseUrl, env, fetchFn, wsConnectFn, nowFn = () => Date.now() } = {}) => {
+export const createGilddClient = ({ baseUrl, env, fetchFn, wsConnectFn, nowFn = () => Date.now() } = {}) => {
   let state = {
-    available: false, disabled: !isGonowdEnabled(env), fallback: true,
-    baseUrl: resolveGonowdUrl(baseUrl, env), version: '', coreId: '',
+    available: false, disabled: !isGilddEnabled(env), fallback: true,
+    baseUrl: resolveGilddUrl(baseUrl, env), version: '', coreId: '',
     lastEventId: '', failures: 0, nextRetryAt: 0, reason: null,
   };
   let wsHandle = null;
@@ -170,9 +170,9 @@ export const createGonowdClient = ({ baseUrl, env, fetchFn, wsConnectFn, nowFn =
     state = { ...state, available: false, fallback: true, failures: state.failures + 1, nextRetryAt: nowFn() + step, reason };
   };
   const probe = async (force = false) => {
-    if (!isGonowdEnabled(env)) { state = { ...state, available: false, disabled: true, fallback: true, reason: 'disabled' }; return state; }
+    if (!isGilddEnabled(env)) { state = { ...state, available: false, disabled: true, fallback: true, reason: 'disabled' }; return state; }
     if (!force && state.fallback && nowFn() < state.nextRetryAt) return state;
-    const res = await probeGonowdCapability({ baseUrl: state.baseUrl || baseUrl, env, fetchFn });
+    const res = await probeGilddCapability({ baseUrl: state.baseUrl || baseUrl, env, fetchFn });
     if (res.available) state = { ...state, ...res, failures: 0, nextRetryAt: 0 };
     else markFallback(res.reason || 'unavailable');
     return state;
@@ -180,7 +180,7 @@ export const createGonowdClient = ({ baseUrl, env, fetchFn, wsConnectFn, nowFn =
   const connectEvents = async (handlers = {}) => {
     await wsHandle?.close?.();
     if (!state.available) return NOOP_WS(state.reason || 'unavailable');
-    wsHandle = await connectGonowdEventsWs({
+    wsHandle = await connectGilddEventsWs({
       baseUrl: state.baseUrl, env, wsConnectFn, lastEventId: state.lastEventId,
       applyTheme: handlers.applyTheme !== false,
       onEvent: (ev) => { if (ev?.id) state = { ...state, lastEventId: String(ev.id) }; handlers.onEvent?.(ev); },
@@ -200,9 +200,9 @@ export const createGonowdClient = ({ baseUrl, env, fetchFn, wsConnectFn, nowFn =
   return {
     probe,
     connectEvents,
-    fetchChat: (address) => guarded(() => fetchGonowdChat(address, { baseUrl: state.baseUrl, env, fetchFn }), { ok: false, data: null }),
-    fetchDori: () => guarded(() => fetchGonowdDori({ baseUrl: state.baseUrl, env, fetchFn }), { ok: false, data: null }),
-    fetchTheme: (apply = true) => guarded(() => fetchGonowdTheme({ baseUrl: state.baseUrl, env, fetchFn, apply }), { ok: false, tokens: null }),
+    fetchChat: (address) => guarded(() => fetchGilddChat(address, { baseUrl: state.baseUrl, env, fetchFn }), { ok: false, data: null }),
+    fetchDori: () => guarded(() => fetchGilddDori({ baseUrl: state.baseUrl, env, fetchFn }), { ok: false, data: null }),
+    fetchTheme: (apply = true) => guarded(() => fetchGilddTheme({ baseUrl: state.baseUrl, env, fetchFn, apply }), { ok: false, tokens: null }),
     close: async () => { await wsHandle?.close?.(); wsHandle = null; },
     isAvailable: () => state.available && !state.fallback,
     isFallback: () => state.fallback,

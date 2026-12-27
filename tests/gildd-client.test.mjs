@@ -6,24 +6,24 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  DEFAULT_GONOWD_URL,
-  connectGonowdEventsWs,
-  createGonowdClient,
-  fetchGonowdChat,
-  fetchGonowdDori,
-  fetchGonowdTheme,
-  isGonowdEnabled,
-  probeGonowdCapability,
-  resolveGonowdUrl,
+  DEFAULT_GILDD_URL,
+  connectGilddEventsWs,
+  createGilddClient,
+  fetchGilddChat,
+  fetchGilddDori,
+  fetchGilddTheme,
+  isGilddEnabled,
+  probeGilddCapability,
+  resolveGilddUrl,
   toEventsWsUrl,
-} from '../mods/chat-layout/lib/gonowd-client.js';
+} from '../mods/chat-layout/lib/gildd-client.js';
 import {
   WCAG_AA_TEXT_RATIO,
-  applyGonowdThemeTokens,
+  applyGilddThemeTokens,
   clampContrast,
   contrastRatio,
-  getGonowdThemeTokens,
-  resetGonowdThemeTokens,
+  getGilddThemeTokens,
+  resetGilddThemeTokens,
   resolveActiveTheme,
   semanticTokens,
 } from '../mods/chat-layout/lib/theme-tokens.js';
@@ -33,7 +33,7 @@ const REPO_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const jsonResp = (data, status = 200) => ({
   ok: status >= 200 && status < 300,
   status,
-  url: DEFAULT_GONOWD_URL,
+  url: DEFAULT_GILDD_URL,
   json: async () => data,
   text: async () => JSON.stringify(data),
 });
@@ -58,40 +58,40 @@ const createFakeSocket = (frames, { failAfter = null } = {}) => {
   };
 };
 
-test('GONOWD_ENABLED=0 bypasses all network calls and falls back cleanly with zero errors', async () => {
-  resetGonowdThemeTokens();
+test('GILDD_ENABLED=0 bypasses all network calls and falls back cleanly with zero errors', async () => {
+  resetGilddThemeTokens();
   let fetchCalls = 0;
   let wsCalls = 0;
-  const env = { GONOWD_ENABLED: '0' };
+  const env = { GILDD_ENABLED: '0' };
   const fetchFn = async () => { fetchCalls += 1; throw new Error('must not be called'); };
   const wsConnectFn = async () => { wsCalls += 1; throw new Error('must not be called'); };
 
-  assert.equal(isGonowdEnabled(env), false);
-  assert.equal(isGonowdEnabled({}), true);
-  assert.equal(isGonowdEnabled({ GONOWD_ENABLED: '1' }), true);
+  assert.equal(isGilddEnabled(env), false);
+  assert.equal(isGilddEnabled({}), true);
+  assert.equal(isGilddEnabled({ GILDD_ENABLED: '1' }), true);
 
-  const probe = await probeGonowdCapability({ env, fetchFn });
+  const probe = await probeGilddCapability({ env, fetchFn });
   assert.equal(probe.available, false);
   assert.equal(probe.disabled, true);
   assert.equal(probe.fallback, true);
 
-  const chat = await fetchGonowdChat('t1', { env, fetchFn });
+  const chat = await fetchGilddChat('t1', { env, fetchFn });
   assert.equal(chat.ok, false);
   assert.equal(chat.fallback, true);
 
-  const dori = await fetchGonowdDori({ env, fetchFn });
+  const dori = await fetchGilddDori({ env, fetchFn });
   assert.equal(dori.ok, false);
   assert.equal(dori.fallback, true);
 
-  const th = await fetchGonowdTheme({ env, fetchFn });
+  const th = await fetchGilddTheme({ env, fetchFn });
   assert.equal(th.ok, false);
   assert.equal(th.fallback, true);
 
-  const ws = await connectGonowdEventsWs({ env, wsConnectFn });
+  const ws = await connectGilddEventsWs({ env, wsConnectFn });
   assert.equal(ws.connected, false);
   assert.equal(ws.fallback, true);
 
-  const client = createGonowdClient({ env, fetchFn, wsConnectFn });
+  const client = createGilddClient({ env, fetchFn, wsConnectFn });
   const st = await client.probe(true);
   assert.equal(st.disabled, true);
   assert.equal(client.isFallback(), true);
@@ -100,14 +100,14 @@ test('GONOWD_ENABLED=0 bypasses all network calls and falls back cleanly with ze
   assert.equal(wsCalls, 0);
 });
 
-test('resolveGonowdUrl and mod.json restrict network access strictly to loopback', () => {
-  assert.equal(DEFAULT_GONOWD_URL, 'http://127.0.0.1:8787');
-  assert.equal(resolveGonowdUrl(undefined, {}), 'http://127.0.0.1:8787');
-  assert.equal(resolveGonowdUrl('http://127.0.0.1:8787/'), 'http://127.0.0.1:8787');
-  assert.equal(resolveGonowdUrl('http://localhost:9999'), 'http://localhost:9999');
-  assert.equal(resolveGonowdUrl('http://[::1]:8787'), 'http://[::1]:8787');
-  assert.equal(resolveGonowdUrl('http://192.168.1.10:8787'), null);
-  assert.equal(resolveGonowdUrl('https://example.com'), null);
+test('resolveGilddUrl and mod.json restrict network access strictly to loopback', () => {
+  assert.equal(DEFAULT_GILDD_URL, 'http://127.0.0.1:8787');
+  assert.equal(resolveGilddUrl(undefined, {}), 'http://127.0.0.1:8787');
+  assert.equal(resolveGilddUrl('http://127.0.0.1:8787/'), 'http://127.0.0.1:8787');
+  assert.equal(resolveGilddUrl('http://localhost:9999'), 'http://localhost:9999');
+  assert.equal(resolveGilddUrl('http://[::1]:8787'), 'http://[::1]:8787');
+  assert.equal(resolveGilddUrl('http://192.168.1.10:8787'), null);
+  assert.equal(resolveGilddUrl('https://example.com'), null);
   assert.equal(toEventsWsUrl('http://127.0.0.1:8787', 'core:42'), 'ws://127.0.0.1:8787/api/events/ws?lastEventId=core%3A42');
 
   const manifest = JSON.parse(fs.readFileSync(path.join(REPO_DIR, 'mods/chat-layout/mod.json'), 'utf8'));
@@ -117,8 +117,8 @@ test('resolveGonowdUrl and mod.json restrict network access strictly to loopback
   assert.ok(hosts.every((h) => h === '127.0.0.1' || h === 'localhost' || h === '::1'));
 });
 
-test('healthy gonowd probe routes fetch and WebSocket theme.changed updates into theme-tokens.js', async () => {
-  resetGonowdThemeTokens();
+test('healthy gildd probe routes fetch and WebSocket theme.changed updates into theme-tokens.js', async () => {
+  resetGilddThemeTokens();
   const seenUrls = [];
   const fetchFn = async (url) => {
     seenUrls.push(url);
@@ -135,7 +135,7 @@ test('healthy gonowd probe routes fetch and WebSocket theme.changed updates into
     if (url.includes('/api/chat?address=sess-1')) {
       return jsonResp({
         terminal: { address: 'sess-1', status: 'idle' },
-        turns: [{ role: 'assistant', text: 'hello from gonowd' }],
+        turns: [{ role: 'assistant', text: 'hello from gildd' }],
         rawScreen: 'assistant output',
         usingNative: true,
       });
@@ -218,7 +218,7 @@ test('healthy gonowd probe routes fetch and WebSocket theme.changed updates into
     ]);
   };
 
-  const client = createGonowdClient({ baseUrl: 'http://127.0.0.1:8787', env: {}, fetchFn, wsConnectFn });
+  const client = createGilddClient({ baseUrl: 'http://127.0.0.1:8787', env: {}, fetchFn, wsConnectFn });
   const st = await client.probe(true);
   assert.equal(st.available, true);
   assert.equal(client.isAvailable(), true);
@@ -226,7 +226,7 @@ test('healthy gonowd probe routes fetch and WebSocket theme.changed updates into
 
   const chat = await client.fetchChat('sess-1');
   assert.equal(chat.ok, true);
-  assert.equal(chat.data.turns[0].text, 'hello from gonowd');
+  assert.equal(chat.data.turns[0].text, 'hello from gildd');
 
   const dori = await client.fetchDori();
   assert.equal(dori.ok, true);
@@ -234,8 +234,8 @@ test('healthy gonowd probe routes fetch and WebSocket theme.changed updates into
 
   const initialTheme = await client.fetchTheme(true);
   assert.equal(initialTheme.ok, true);
-  assert.equal(getGonowdThemeTokens().generation, 4);
-  assert.ok(contrastRatio(getGonowdThemeTokens().foreground, '#05182e') >= WCAG_AA_TEXT_RATIO);
+  assert.equal(getGilddThemeTokens().generation, 4);
+  assert.ok(contrastRatio(getGilddThemeTokens().foreground, '#05182e') >= WCAG_AA_TEXT_RATIO);
 
   const ws = await client.connectEvents({
     onThemeChanged: (ev, applied) => themeEvents.push({ ev, applied }),
@@ -247,7 +247,7 @@ test('healthy gonowd probe routes fetch and WebSocket theme.changed updates into
   assert.equal(themeEvents[1].applied.applied, false);
   assert.equal(themeEvents[1].applied.reason, 'stale');
 
-  const live = getGonowdThemeTokens();
+  const live = getGilddThemeTokens();
   assert.equal(live.name, 'omarchy-paper');
   assert.equal(live.generation, 5);
   assert.equal(live.fontBaseSize, 14);
@@ -257,11 +257,11 @@ test('healthy gonowd probe routes fetch and WebSocket theme.changed updates into
   assert.ok(contrastRatio(resolved.foreground, resolved.background) >= WCAG_AA_TEXT_RATIO);
   assert.ok(contrastRatio(resolved.muted, resolved.background) >= WCAG_AA_TEXT_RATIO);
   assert.ok(seenUrls.some((u) => u.endsWith('/api/health')));
-  resetGonowdThemeTokens();
+  resetGilddThemeTokens();
 });
 
 test('mid-session WS disconnect falls back automatically with zero uncaught exceptions and respects backoff', async () => {
-  resetGonowdThemeTokens();
+  resetGilddThemeTokens();
   let now = 10000;
   let healthCalls = 0;
   const fetchFn = async (url) => {
@@ -277,7 +277,7 @@ test('mid-session WS disconnect falls back automatically with zero uncaught exce
   );
 
   const disconnects = [];
-  const client = createGonowdClient({
+  const client = createGilddClient({
     baseUrl: 'http://127.0.0.1:8787',
     env: {},
     fetchFn,
@@ -316,14 +316,14 @@ test('mid-session WS disconnect falls back automatically with zero uncaught exce
 });
 
 test('WCAG 2.1 contrast clamping boosts low-contrast pairs (#05182e/#2a6b78) and Omarchy palettes to >= 4.5:1', () => {
-  resetGonowdThemeTokens();
+  resetGilddThemeTokens();
   assert.ok(contrastRatio('#2a6b78', '#05182e') < WCAG_AA_TEXT_RATIO);
   const clamped = clampContrast('#2a6b78', '#05182e', WCAG_AA_TEXT_RATIO, 'dark');
   assert.ok(clamped);
   assert.ok(contrastRatio(clamped, '#05182e') >= WCAG_AA_TEXT_RATIO, `clamped ${clamped} ratio < 4.5`);
 
   // Compact payload with colors/font/rounding/themeGeneration
-  const darkRes = applyGonowdThemeTokens({
+  const darkRes = applyGilddThemeTokens({
     themeGeneration: 10,
     colors: {
       bg: '#05182e',
@@ -365,7 +365,7 @@ test('WCAG 2.1 contrast clamping boosts low-contrast pairs (#05182e/#2a6b78) and
   for (const hex of [semLight.working, semLight.blocked, semLight.done, semLight.info, semLight.idle, semLight.subtleText, ...semLight.laneColors]) {
     assert.ok(contrastRatio(hex, lightTheme.background) >= WCAG_AA_TEXT_RATIO, `light token ${hex} < 4.5`);
   }
-  resetGonowdThemeTokens();
+  resetGilddThemeTokens();
 });
 
 test('rollback.py --dry-run honors HERDR_APP_HOME, validates backup manifest, and mutates zero files', async () => {

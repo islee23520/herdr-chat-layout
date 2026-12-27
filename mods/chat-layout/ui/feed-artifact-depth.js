@@ -1,39 +1,20 @@
 import { div, image } from 'gpui-kit';
 import { Input, InputState, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, hc, notify, readTextFile, setShared, settings, shared } from 'herdr';
+import { appHome, checking, exec, hc, home, notify, readTextFile, setShared, settings, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
 import { resolveAdjacentArtifact, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
-import { IMG_SIZE_PY, ImageZoomController, ZOOM_STEP, eventLocalPoint, parseSizeLine, parseSvgSize, windowPointMinusOrigin } from '../lib/image-zoom.js';
+import { ensureHtmlPreview, formatArtifactBodyText, isHtmlArt, openHtmlInBrowser } from '../lib/html-preview.js';
+import { ImageZoomController, ZOOM_STEP, eventLocalPoint, windowPointMinusOrigin } from '../lib/image-zoom.js';
 import { isImgArt } from '../lib/media.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
-import { buildPythonCandidates } from '../lib/py-transport.js';
+import { buildHtmlToolbarItems, ensureArtImgSize, renderHtmlPreviewBody, resolveHtmlArtContext } from './html-viewer-ui.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
 
 const uiScale = () => { const z = Number(settings()?.zoom); return z > 0 && Number.isFinite(z) ? z : 1; };
-
-const ensureDepthImgSize = (view, rel, cx) => {
-  if (!rel) return null;
-  const sizes = view.artImgSizes || (view.artImgSizes = new Map());
-  if (sizes.has(rel)) return sizes.get(rel);
-  if (!cx || checking()) return null;
-  sizes.set(rel, null);
-  const abs = `${appHome().replace(/[\\/]+$/, '')}/${rel}`;
-  cx.spawn(async (nextCx) => {
-    let sz = /\.svg$/i.test(rel) ? parseSvgSize(await readTextFile(abs).catch(() => null)) : null;
-    if (!sz && !/\.svg$/i.test(rel)) {
-      for (const [py, pre] of buildPythonCandidates(null, appHome())) {
-        const res = await exec(py, [...pre, '-B', '-c', IMG_SIZE_PY, abs], { timeout: 4000 }).catch(() => null);
-        if (res?.code === 0 && (sz = parseSizeLine(res.stdout))) break;
-      }
-    }
-    if (sz) { sizes.set(rel, sz); if (view._depthImgRel === rel) view.depthZoomCtrl?.setNatural?.(sz.w, sz.h); nextCx.notify(); }
-  });
-  return null;
-};
 
 const ensureDepthReviewInput = (view) => {
   if (view.artifactReviewInput) return view.artifactReviewInput;
@@ -72,7 +53,7 @@ export const renderFeedArtifactDepth = (ctx) => {
   const imgMode = isImgArt(art), artMachine = art.machine ?? ctx.targetMachine ?? null;
   const loadKey = `${path}|${artMachine || ''}`, seqKey = art.seq || loadKey;
   if (view._depthArtSeq !== seqKey) {
-    view._depthArtSeq = seqKey; view._depthImgRel = '';
+    view._depthArtSeq = seqKey; view._depthImgRel = ''; view.viewerZoom = 1;
     view.depthZoomCtrl = new ImageZoomController({ wantW: Math.max(420, (view.feedWidth || 720) - 24), wantH: 580, uiScale: uiScale() });
     if (!checking() && cx && !art.openReview) cx.timer.after(20, (nextCx) => { view.depthFocus?.focus?.(); nextCx.notify(); });
   }
@@ -129,13 +110,18 @@ export const renderFeedArtifactDepth = (ctx) => {
   const zoomCtrl = view.depthZoomCtrl || (view.depthZoomCtrl = new ImageZoomController({ wantW: Math.max(420, (view.feedWidth || 720) - 24), wantH: 580, uiScale: uiScale() }));
   zoomCtrl.syncUiScale(uiScale());
   if (imgMode && rel) {
-    const nat = ensureDepthImgSize(view, rel, cx);
+    const nat = ensureArtImgSize(view, rel, cx, { appHome, exec, readTextFile, checking, onSize: (sz) => { if (view._depthImgRel === rel) view.depthZoomCtrl?.setNatural?.(sz.w, sz.h); } });
     if (view._depthImgRel !== rel) { view._depthImgRel = rel; if (nat) zoomCtrl.setNatural(nat.w, nat.h); zoomCtrl.refit(); }
     else if (nat && (zoomCtrl.natural.w !== nat.w || zoomCtrl.natural.h !== nat.h)) zoomCtrl.setNatural(nat.w, nat.h);
   }
-  const rect = zoomCtrl.layoutRect(), cpId = 'feed-art-copy-path', copied = view.copiedId === cpId;
-  const bodyText = /\.json$/i.test(name) && view.artifactContent ? `\`\`\`json\n${view.artifactContent}\n\`\`\`` : view.artifactContent;
+  const { htmlMode, htmlRenderMode, htmlVp, homeDir, htmlEntry, showHtmlRender } = imgMode
+    ? { htmlMode: false, htmlRenderMode: false, htmlVp: 'desktop', homeDir: '', htmlEntry: null, showHtmlRender: false }
+    : resolveHtmlArtContext(view, art, artMachine, cx, { appHome, exec, checking, home });
+  const rect = zoomCtrl.layoutRect(), cpId = 'feed-art-copy-path', copied = view.copiedId === cpId, htmlZoom = view.viewerZoom || 1;
+  const bodyText = formatArtifactBodyText(name, view.artifactContent, htmlMode);
   const feedW = view.feedWidth || 720, compact = feedW < 620, availW = Math.max(260, Math.round(feedW - 44)), mdId = `feed-art-md-${fnvHash(loadKey)}`;
+  const htmlTools = htmlMode ? buildHtmlToolbarItems({ idPrefix: 'feed-art', view, art, artMachine, htmlContent: view.artifactContent || '', t, compact, appHome, exec, homeDir, checking }) : [];
+  const artIcon = imgMode ? 'image' : (htmlMode ? 'globe' : 'file-text');
 
   return v_flex().id('feed-artifact-depth').flex_1().w_full().min_w(0).min_h(0).bg(t.background).text_color(t.foreground).overflow_hidden()
     .when(Boolean(view.depthFocus), (e) => e.track_focus(view.depthFocus))
@@ -166,16 +152,21 @@ export const renderFeedArtifactDepth = (ctx) => {
           .child(depthBtn('feed-art-prev', 'chevron-left', '', false, t, (_ev, nextCx) => stepArtifact(-1, nextCx), t.muted, '이전 아티팩트 (←)'))
           .child(div().flex_shrink(0).px(2).text_size(9.5).font_semibold().text_color(t.muted).child(`${curArtIdx >= 0 ? curArtIdx + 1 : 1}/${listItems.length}`))
           .child(depthBtn('feed-art-next', 'chevron-right', '', false, t, (_ev, nextCx) => stepArtifact(1, nextCx), t.muted, '다음 아티팩트 (→)')))
-        .child(uiIcon(imgMode ? 'image' : 'file-text', 13, imgMode ? t.accent : t.muted))
+        .child(uiIcon(artIcon, 13, (imgMode || htmlMode) ? t.accent : t.muted))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().w_full().min_w(0).gap(5).items_center()
             .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(name))
             .when(Boolean(artMachine && !compact), (e) => e.child(badge(artMachine, t, false))))
           .child(div().id('feed-art-path-sub').min_w(0).truncate().text_size(9.5).text_color(sem.subtleText).cursor_pointer()
             .hover((s) => s.text_color(t.accent)).on_click((_e, nextCx) => copyArtifactAddress(view, cpId, path, nextCx, notify)).child(path)))
+        .children(htmlTools)
         .when(canApprove, (e) => e.child(depthBtn('feed-art-approve', 'check', compact ? '' : '승인', true, t, onReview('approve'), null, '승인')))
         .when(canApprove, (e) => e.child(depthBtn('feed-art-review', 'pencil', compact ? '' : '리뷰', Boolean(view.artReviewOpen), t, onReview('review-toggle'), null, '리뷰')))
         .when(canApprove, (e) => e.child(depthBtn('feed-art-reject', 'x', compact ? '' : '거절', false, t, onReview('reject'), sem.blocked, '거절')))
+        .when(showHtmlRender && htmlEntry?.status === 'ready', (e) => e
+          .child(depthBtn('feed-art-hzm', 'minus', '', false, t, (_ev, nextCx) => { view.viewerZoom = Math.max(0.25, Math.round((htmlZoom - 0.25) * 100) / 100); nextCx.notify(); }, t.muted, '축소'))
+          .child(div().flex_shrink(0).px(3).text_size(9.5).font_semibold().text_color(t.muted).child(`${Math.round(htmlZoom * 100)}%`))
+          .child(depthBtn('feed-art-hzp', 'plus', '', false, t, (_ev, nextCx) => { view.viewerZoom = Math.min(4, Math.round((htmlZoom + 0.25) * 100) / 100); nextCx.notify(); }, t.muted, '확대')))
         .when(imgMode && Boolean(rel), (e) => e
           .child(depthBtn('feed-art-zm', 'minus', '', false, t, (_ev, nextCx) => { zoomCtrl.zoomTo(zoomCtrl.z / ZOOM_STEP); nextCx.notify(); }, t.muted, '축소 (-)'))
           .child(h_flex().id('feed-art-zfit').tooltip('화면 맞춤 (0)').h(25).px(5).rounded(5).flex_shrink(0).items_center().cursor_pointer()
@@ -184,7 +175,10 @@ export const renderFeedArtifactDepth = (ctx) => {
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_ev, nextCx) => { zoomCtrl.refit(); nextCx.notify(); }).child(`${rect.pct}%`))
           .child(depthBtn('feed-art-zp', 'plus', '', false, t, (_ev, nextCx) => { zoomCtrl.zoomTo(zoomCtrl.z * ZOOM_STEP); nextCx.notify(); }, t.muted, '확대 (+)')))
         .child(depthBtn(cpId, copied ? 'check' : 'copy', compact ? '' : (copied ? '복사됨' : '주소'), copied, t, (_e, nextCx) => copyArtifactAddress(view, cpId, path, nextCx, notify), copied ? sem.done : t.muted, '파일 경로 복사'))
-        .when(!imgMode, (e) => e.child(reloadBtn('feed-art-reload', Boolean(view.artifactLoading), t, (_e, nextCx) => view.loadArtifact(nextCx, { ...art, machine: artMachine }, true))))
+        .when(!imgMode, (e) => e.child(reloadBtn('feed-art-reload', Boolean(view.artifactLoading || htmlEntry?.status === 'loading'), t, (_e, nextCx) => {
+          view.loadArtifact(nextCx, { ...art, machine: artMachine }, true);
+          if (htmlRenderMode) ensureHtmlPreview(view, { ...art, machine: artMachine }, { appHome, exec, cx: nextCx, viewport: htmlVp, htmlContent: view.artifactContent || '', force: true, checking, homeDir });
+        })))
         .child(depthBtn('feed-art-close', 'x', '', false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx), t.muted, '닫기 (Esc)'))
     )
     .when(Boolean(reviewInput), (e) => e.child(
@@ -217,12 +211,17 @@ export const renderFeedArtifactDepth = (ctx) => {
           .when(imgCached?.status !== 'error', (s) => s.child(uiSpinner(12, t.accent)))
           .child(div().text_size(12).text_color(imgCached?.status === 'error' ? sem.blocked : t.muted)
             .child(imgCached?.status === 'error' ? '이미지를 불러오지 못했습니다.' : '이미지 로딩 중…'))))
-        .when(!imgMode && view.artifactLoading, (x) => x.child(h_flex().gap(6).items_center()
+        .when(showHtmlRender, (x) => x.child(renderHtmlPreviewBody({
+          idPrefix: 'feed-art', view, entry: htmlEntry, viewport: htmlVp, bodyText, t, boxW: availW, maxH: 620, zoom: htmlZoom, isSidebar: false,
+          onOpenBrowser: (nextCx) => openHtmlInBrowser(path, nextCx, { appHome, machine: artMachine, htmlContent: view.artifactContent || '', homeDir }),
+          renderSource: () => v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, { view, msgKey: mdId, machine: artMachine, availW })),
+        })))
+        .when(!imgMode && !showHtmlRender && view.artifactLoading, (x) => x.child(h_flex().gap(6).items_center()
           .child(uiSpinner(12, t.accent)).child(div().text_size(12).text_color(t.muted).child('아티팩트를 불러오는 중…'))))
-        .when(!imgMode && Boolean(view.artifactError), (x) => x.child(div().text_size(12).text_color(sem.blocked).child(view.artifactError)))
-        .when(!imgMode && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (x) => x.child(
+        .when(!imgMode && !showHtmlRender && Boolean(view.artifactError), (x) => x.child(div().text_size(12).text_color(sem.blocked).child(view.artifactError)))
+        .when(!imgMode && !showHtmlRender && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (x) => x.child(
           v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, { view, msgKey: mdId, machine: artMachine, availW }))))
-        .when(!imgMode && !view.artifactLoading && !view.artifactError && !bodyText, (x) => x.child(
+        .when(!imgMode && !showHtmlRender && !view.artifactLoading && !view.artifactError && !bodyText, (x) => x.child(
           div().text_size(12).text_color(sem.subtleText).child('빈 파일입니다.')))
     ));
 };

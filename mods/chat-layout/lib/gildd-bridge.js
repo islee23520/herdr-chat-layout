@@ -1,5 +1,5 @@
-import { GONOWD_STATUS_KEY, GONOWD_THEME_KEY, createGonowdClient, isGonowdEnabled } from './gonowd-client.js';
-import { getGonowdThemeTokens } from './theme-tokens.js';
+import { GILDD_STATUS_KEY, GILDD_THEME_KEY, createGilddClient, isGilddEnabled } from './gildd-client.js';
+import { getGilddThemeTokens } from './theme-tokens.js';
 
 let singletonClient = null;
 let bridgeOwner = null;
@@ -7,7 +7,7 @@ let bridgeOwner = null;
 const readOptionalConfig = async ({ appHome, readTextFile }) => {
   if (typeof appHome !== 'function' || typeof readTextFile !== 'function') return {};
   try {
-    const raw = await readTextFile(`${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/gonowd.json`);
+    const raw = await readTextFile(`${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/gildd.json`);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -16,32 +16,32 @@ const readOptionalConfig = async ({ appHome, readTextFile }) => {
   }
 };
 
-export const getGonowdClient = () => singletonClient;
+export const getGilddClient = () => singletonClient;
 
-export const isGonowdLive = () => Boolean(singletonClient?.isAvailable?.());
+export const isGilddLive = () => Boolean(singletonClient?.isAvailable?.());
 
-export const tryGonowdChatRead = async (address) => {
-  if (!address || !isGonowdLive()) return { ok: false, data: null };
+export const tryGilddChatRead = async (address) => {
+  if (!address || !isGilddLive()) return { ok: false, data: null };
   const res = await singletonClient.fetchChat(address).catch(() => ({ ok: false, data: null }));
   if (!res?.ok || !res.data || typeof res.data !== 'object') return { ok: false, data: null };
   return { ok: true, data: res.data };
 };
 
-export const tryGonowdDoriRead = async () => {
-  if (!isGonowdLive()) return { ok: false, data: null };
+export const tryGilddDoriRead = async () => {
+  if (!isGilddLive()) return { ok: false, data: null };
   const res = await singletonClient.fetchDori().catch(() => ({ ok: false, data: null }));
   if (!res?.ok || !res.data) return { ok: false, data: null };
   return { ok: true, data: res.data };
 };
 
-export const startGonowdBridge = (view, cx, deps = {}) => {
-  if (!view || !cx || deps.checking?.() || view._gonowdStarted) return;
-  view._gonowdStarted = true;
+export const startGilddBridge = (view, cx, deps = {}) => {
+  if (!view || !cx || deps.checking?.() || view._gilddStarted) return;
+  view._gilddStarted = true;
   bridgeOwner = view;
 
   const publishStatus = (extra = {}) => {
     const st = singletonClient?.getState?.() || { available: false, fallback: true };
-    try { deps.setShared?.(GONOWD_STATUS_KEY, { ...st, ...extra, updatedAt: Date.now() }); } catch {}
+    try { deps.setShared?.(GILDD_STATUS_KEY, { ...st, ...extra, updatedAt: Date.now() }); } catch {}
   };
 
   const syncOnce = async (force = false) => {
@@ -49,27 +49,27 @@ export const startGonowdBridge = (view, cx, deps = {}) => {
     if (!singletonClient) {
       const cfg = await readOptionalConfig(deps);
       const env = { ...(globalThis?.process?.env || {}), ...(deps.env || {}) };
-      if (cfg.enabled === false && env.GONOWD_ENABLED == null) env.GONOWD_ENABLED = '0';
-      const baseUrl = cfg.url || deps.baseUrl || env.GONOWD_URL;
-      if (!isGonowdEnabled(env)) {
-        singletonClient = createGonowdClient({ baseUrl, env, fetchFn: deps.fetchFn, wsConnectFn: deps.wsConnectFn });
+      if (cfg.enabled === false && env.GILDD_ENABLED == null) env.GILDD_ENABLED = '0';
+      const baseUrl = cfg.url || deps.baseUrl || env.GILDD_URL;
+      if (!isGilddEnabled(env)) {
+        singletonClient = createGilddClient({ baseUrl, env, fetchFn: deps.fetchFn, wsConnectFn: deps.wsConnectFn });
         publishStatus({ disabled: true, fallback: true, reason: 'disabled' });
         return;
       }
-      singletonClient = createGonowdClient({ baseUrl, env, fetchFn: deps.fetchFn, wsConnectFn: deps.wsConnectFn });
+      singletonClient = createGilddClient({ baseUrl, env, fetchFn: deps.fetchFn, wsConnectFn: deps.wsConnectFn });
     }
     const st = await singletonClient.probe(force);
     publishStatus();
     if (!st.available) return;
     const th = await singletonClient.fetchTheme(true);
-    if (th.ok && getGonowdThemeTokens()) {
-      deps.setShared?.(GONOWD_THEME_KEY, getGonowdThemeTokens());
+    if (th.ok && getGilddThemeTokens()) {
+      deps.setShared?.(GILDD_THEME_KEY, getGilddThemeTokens());
       cx.notify();
     }
     await singletonClient.connectEvents({
       onThemeChanged: (_ev, applied) => {
         if (applied?.applied && applied.tokens) {
-          deps.setShared?.(GONOWD_THEME_KEY, applied.tokens);
+          deps.setShared?.(GILDD_THEME_KEY, applied.tokens);
           cx.notify();
         }
       },
@@ -93,9 +93,9 @@ export const startGonowdBridge = (view, cx, deps = {}) => {
   });
 };
 
-export const stopGonowdBridge = (view) => {
+export const stopGilddBridge = (view) => {
   if (!view || bridgeOwner !== view) return;
   bridgeOwner = null;
-  view._gonowdStarted = false;
+  view._gilddStarted = false;
   singletonClient?.close?.().catch?.(() => {});
 };

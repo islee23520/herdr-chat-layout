@@ -23,7 +23,8 @@ import { renderDoriSummonTurn } from './dori-summon-card.js';
 import { classifySystemNoticeTurn, compactModelFooterLabel } from '../lib/system-notice.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderSystemNoticeCard, renderWorkBlock } from './message-parts.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
-import { badge, botAvatar, icon, uiIcon } from './primitives.js';
+import { badge, botAvatar, icon, uiIcon, userAvatar } from './primitives.js';
+import { USER_AVATAR_KEY, resolveUserAvatarRel } from '../lib/user-avatar.js';
 import { buildProjectRoomChildren } from './project-room-feed.js';
 import { quoteBtn } from './quote-banner.js';
 import { renderMessageMagicStrip, renderRainbowInlineBody } from './rainbow-text.js';
@@ -46,9 +47,9 @@ export const buildFeedChildren = (ctx) => {
     ? (ctx.activePersona || (target?.address ? resolveSessionPersona(target, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)) : null))
     : null;
   const accent = persona ? personaAccentColor(persona.colorIdx, t) : t.foreground;
-  const openEdit = persona
-    ? (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(target, persona, { openOverlay }); }
-    : null;
+  const openEdit = persona ? (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(target, persona, { openOverlay }); } : null;
+  const userAvatarRel = resolveUserAvatarRel(shared(USER_AVATAR_KEY));
+  const openUserProfile = (_e, cx) => { cx?.stop_propagation?.(); openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 480 }); };
   const userMaxW = computeUserBubbleMaxWidth(view.feedWidth);
   const availW = Math.max(260, (view.feedWidth || 640) - 92);
   const userAvailW = Math.max(220, userMaxW - 28);
@@ -127,29 +128,26 @@ export const buildFeedChildren = (ctx) => {
         children.push(renderSystemNoticeCard(sysNotice, msgKey, view, t));
         return;
       }
-      const userSelCtx = { view, msgKey, machine: targetMachine, availW: Math.max(220, availW - 24) };
       children.push(
-        v_flex().w_full().min_w(0).max_w(840).overflow_hidden().px(12).py(9).gap(4).rounded(6).items_start()
-          .bg(alpha(t.foreground, sem.dark ? 0.045 : 0.04)).border_l(2).border_color(alpha(t.foreground, 0.28))
-          .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
-            .child(div().text_size(12).font_semibold().text_color(t.foreground).child('You'))
-            .when(Boolean(turnTime), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(turnTime)))
-            .when(Boolean(rp), (e) => e.child(badge(rp.label, t, rp.mode === 'external')))
-            .when(Boolean(extMeta), (e) => e.child(extMeta))
-            .child(div().flex_1())
-            .when(Boolean(text), (e) => e.child(copyBtn(msgKey, showText, view, t))))
-          .when(Boolean(showText), (e) => {
-            const rainbowEl = renderRainbowInlineBody(msgKey, showText, t);
-            const magicBar = rainbowEl ? null : renderMessageMagicStrip(msgKey, showText, t);
-            return e.child(
-              v_flex().w_full().min_w(0).overflow_hidden().text_size(12.5).text_color(t.foreground)
+        h_flex().w_full().min_w(0).max_w(840).gap(10).items_start()
+          .child(userAvatar(userAvatarRel, 30, t, { onClick: openUserProfile }))
+          .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(5)
+            .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
+              .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child('You'))
+              .when(Boolean(turnTime), (e) => e.child(div().text_size(11).text_color(t.muted).child(turnTime)))
+              .when(Boolean(rp), (e) => e.child(badge(rp.label, t, rp.mode === 'external')))
+              .when(Boolean(extMeta), (e) => e.child(extMeta)))
+            .when(Boolean(showText), (e) => {
+              const rainbowEl = renderRainbowInlineBody(msgKey, showText, t);
+              const magicBar = rainbowEl ? null : renderMessageMagicStrip(msgKey, showText, t);
+              return e.child(v_flex().w_full().min_w(0).overflow_hidden().text_size(13).text_color(t.foreground)
                 .on_mouse_down('right', onRightCopy(msgKey, showText, view))
                 .when(Boolean(magicBar), (x) => x.child(magicBar))
-                .child(rainbowEl || renderSelectableText(msgKey, showText, t, userSelCtx))
-            );
-          })
-          .children(cards)
-          .when(Boolean(imgStrip), (e) => e.child(imgStrip))
+                .child(rainbowEl || renderSelectableText(msgKey, showText, t, { view, msgKey, machine: targetMachine, availW })));
+            })
+            .children(cards)
+            .when(Boolean(imgStrip), (e) => e.child(imgStrip))
+            .when(Boolean(text), (e) => e.child(h_flex().w_full().min_w(0).h(20).gap(8).items_center().child(copyBtn(msgKey, showText, view, t)))))
       );
       addVideoRows(children, previews, msgKey, view);
       return;
@@ -205,34 +203,33 @@ export const buildFeedChildren = (ctx) => {
     const sentImgStrip = renderImageStrip(view, attImgs, sentKey, t);
     const statusTone = m.status === 'error' ? sem.blocked : (m.status === 'sending' ? sem.working : sem.done);
     children.push(
-      v_flex().w_full().min_w(0).max_w(840).overflow_hidden().px(12).py(9).gap(4).rounded(6).items_start()
-        .bg(alpha(t.foreground, sem.dark ? 0.045 : 0.04))
-        .border_l(2).border_color(m.status === 'error' ? sem.blocked : alpha(t.foreground, 0.28))
-        .child(h_flex().w_full().min_w(0).gap(6).items_center()
-          .child(div().text_size(12).font_semibold().text_color(t.foreground).child('You'))
-          .child(div().text_size(10.5).text_color(t.dim).child(m.time))
-          .child(div().text_size(10).text_color(statusTone).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent'))
-          .child(div().flex_1())
-          .when(Boolean(m.text), (e) => e.child(copyBtn(sentKey, m.text, view, t))))
-        .when(Boolean(m.text), (e) => {
-          const rainbowEl = renderRainbowInlineBody(sentKey, m.text, t);
-          const magicBar = rainbowEl ? null : renderMessageMagicStrip(sentKey, m.text, t);
-          return e.child(
-            v_flex().w_full().min_w(0).overflow_hidden().text_size(12.5).text_color(t.foreground)
-              .on_mouse_down('right', onRightCopy(sentKey, m.text, view))
-              .when(Boolean(magicBar), (x) => x.child(magicBar))
-              .child(rainbowEl || renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine, availW: Math.max(220, availW - 24) }))
-          );
-        })
-        .when(attFiles.length > 0, (e) => e.child(
-          h_flex().w_full().min_w(0).gap(6).flex_wrap().justify_start().children(attFiles.map((f) =>
-            h_flex().max_w_full().min_w(0).px(8).py(3).gap(4).items_center().rounded(6).border(1).border_color(alpha(t.border, 0.55)).bg(t.surface)
-              .child(uiIcon('file-plus', 11, t.muted))
-              .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(f.name))
+      h_flex().w_full().min_w(0).max_w(840).gap(10).items_start()
+        .child(userAvatar(userAvatarRel, 30, t, { onClick: openUserProfile }))
+        .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(5)
+          .child(h_flex().w_full().min_w(0).gap(6).items_center()
+            .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child('You'))
+            .child(div().text_size(11).text_color(t.muted).child(m.time))
+            .child(div().text_size(10).text_color(statusTone).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
+          .when(Boolean(m.text), (e) => {
+            const rainbowEl = renderRainbowInlineBody(sentKey, m.text, t);
+            const magicBar = rainbowEl ? null : renderMessageMagicStrip(sentKey, m.text, t);
+            return e.child(
+              v_flex().w_full().min_w(0).overflow_hidden().text_size(13).text_color(t.foreground)
+                .on_mouse_down('right', onRightCopy(sentKey, m.text, view))
+                .when(Boolean(magicBar), (x) => x.child(magicBar))
+                .child(rainbowEl || renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine, availW }))
+            );
+          })
+          .when(attFiles.length > 0, (e) => e.child(
+            h_flex().w_full().min_w(0).gap(6).flex_wrap().justify_start().children(attFiles.map((f) =>
+              h_flex().max_w_full().min_w(0).px(8).py(3).gap(4).items_center().rounded(6).border(1).border_color(alpha(t.border, 0.55)).bg(t.surface)
+                .child(uiIcon('file-plus', 11, t.muted))
+                .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(f.name))
+            ))
           ))
-        ))
-        .when(Boolean(sentImgStrip), (e) => e.child(sentImgStrip))
-        .when(Boolean(m.error), (e) => e.child(div().max_w_full().min_w(0).text_size(10.5).text_color(sem.blocked).child(m.error)))
+          .when(Boolean(sentImgStrip), (e) => e.child(sentImgStrip))
+          .when(Boolean(m.error), (e) => e.child(div().max_w_full().min_w(0).text_size(10.5).text_color(sem.blocked).child(m.error)))
+          .when(Boolean(m.text), (e) => e.child(h_flex().w_full().min_w(0).h(20).gap(8).items_center().child(copyBtn(sentKey, m.text, view, t)))))
     );
   }
   const liveCard = renderLiveStatusCard(ctx, addr, targetMachine, availW);

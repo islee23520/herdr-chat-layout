@@ -53,7 +53,9 @@ export const renderHerdrSpacesSection = ({
   view, t, col, model, activeTarget, doriSelected, spaceColors,
 }) => {
   const sem = semanticTokens(t);
-  const compactSb = (view.sidebarWidth || 240) < 235;
+  const sbW = view.sidebarWidth || 240;
+  const compactSb = sbW < 235;
+  const veryCompactSb = sbW < 205;
   const spDrag = view.drag?.kind === 'space' ? view.drag : null;
   const allSpIds = model.groups.flatMap((g) => g.spaces.map((s) => s.id));
   const rows = [];
@@ -101,13 +103,13 @@ export const renderHerdrSpacesSection = ({
       const showLine = Boolean(spDrag && spDrag.overId === sp.id && spDrag.fromId !== sp.id && dir);
       const roleKind = sp.role?.roleKind || 'empty';
       const isShellOnly = !sp.isUnassigned && (roleKind === 'child-shell' || roleKind === 'shell');
-      const roleMeta = !sp.isUnassigned ? formatSpaceRoleMeta(sp.role, { compact: compactSb }) : null;
+      const roleMeta = !sp.isUnassigned ? formatSpaceRoleMeta(sp.role, { compact: compactSb, veryCompact: veryCompactSb }) : null;
       const showRole = Boolean(roleMeta && (isShellOnly || roleMeta.tone === 'working' || roleMeta.tone === 'blocked' || sp.agentCount >= 1));
       const roleColor = roleMeta?.tone === 'blocked' ? sem.blocked
         : (roleMeta?.tone === 'working' ? sem.working : t.dim);
 
       rows.push(
-        h_flex().id(`hsp-row-${sp.id}`).tooltip(sp.isUnassigned ? '미배정 HC 세션 · 클릭해 열기' : formatSpaceRoleTooltip(sp)).relative().h(sp.isWorktree ? 26 : 29).mx(6).px(8).gap(7).items_center().min_w(0).rounded(7).cursor_pointer()
+        h_flex().id(`hsp-row-${sp.id}`).tooltip(sp.isUnassigned ? '미배정 HC 세션 · 클릭해 열기' : formatSpaceRoleTooltip(sp)).relative().h(sp.isWorktree ? 26 : 29).mx(6).px(8).gap(7).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
           .bg(isSelected ? alpha(t.foreground, 0.09) : '#00000000')
           .hover((s) => s.bg(isSelected ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
           .when(isDragged, (e) => e.opacity(0.45))

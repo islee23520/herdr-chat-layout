@@ -3,12 +3,13 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, hc, notify, setShared, shared } from 'herdr';
 import { DORI_INFO_KEY, GILD_DEFAULT_AVATAR_REL } from '../lib/dori-state.js';
+import { USER_AVATAR_KEY, resolveUserAvatarRel } from '../lib/user-avatar.js';
 import { recordGonowAgentDelegation } from '../lib/dori-summon.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { uploadAndSend, makeSentEntry } from '../lib/composer-actions.js';
 import { personaAvatar } from './persona-avatar.js';
-import { botAvatar, uiIcon } from './primitives.js';
+import { botAvatar, uiIcon, userAvatar } from './primitives.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 
 export const renderDoriSummonTurn = (turn, idx, { view, t, target, targetMachine, availW, userMaxW, userAvailW }) => {
@@ -20,14 +21,15 @@ export const renderDoriSummonTurn = (turn, idx, { view, t, target, targetMachine
   const timeLabel = turn.displayAt || turn.at || '';
 
   if (kind === 'user-call') {
-    return v_flex().w_full().min_w(0).max_w(840).overflow_hidden().px(12).py(9).gap(4).rounded(6).items_start()
-      .bg(alpha(t.foreground, sem.dark ? 0.045 : 0.04)).border_l(2).border_color(alpha(t.foreground, 0.28))
-      .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
-        .child(div().text_size(12).font_semibold().text_color(t.foreground).child('You'))
-        .child(div().text_size(10.5).text_color(t.muted).child(`→ ${turn.recipientLabel || doriName} 호출`))
-        .when(Boolean(timeLabel), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(timeLabel))))
-      .child(v_flex().w_full().min_w(0).overflow_hidden().text_size(12.5).text_color(t.foreground)
-        .child(renderSelectableText(msgKey, turn.text || '', t, { view, msgKey, machine: targetMachine, availW: Math.max(220, (availW || userAvailW || 560) - 24) })));
+    return h_flex().w_full().min_w(0).max_w(840).gap(10).items_start()
+      .child(userAvatar(resolveUserAvatarRel(shared(USER_AVATAR_KEY)), 28, t))
+      .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
+        .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
+          .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child('You'))
+          .child(div().text_size(11).text_color(t.muted).child(`→ ${turn.recipientLabel || doriName} 호출`))
+          .when(Boolean(timeLabel), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(timeLabel))))
+        .child(v_flex().w_full().min_w(0).overflow_hidden().text_size(13).text_color(t.foreground)
+          .child(renderSelectableText(msgKey, turn.text || '', t, { view, msgKey, machine: targetMachine, availW: Math.max(220, availW || userAvailW || 560) }))));
   }
 
   const isDelegation = kind === 'gonow-to-agent';

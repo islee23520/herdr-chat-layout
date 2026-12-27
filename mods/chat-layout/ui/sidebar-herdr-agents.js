@@ -46,7 +46,7 @@ const renderHerdrStatusGlyph = (status, t, sem, compactBlocked = false) => {
 
 const renderSubRow = (sub, activeAddr, t, sem) => {
   const on = activeAddr === sub.address;
-  return h_flex().id(`hag-sub-${sub.address}`).h(25).mx(6).pl(26 + sub.depth * 10).pr(7).gap(6).items_center().min_w(0).rounded(6).cursor_pointer()
+  return h_flex().id(`hag-sub-${sub.address}`).h(25).mx(6).pl(24 + sub.depth * 10).pr(7).gap(6).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
     .bg(on ? alpha(t.foreground, 0.09) : '#00000000')
     .hover((s) => s.bg(on ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
     .on_click(() => {
@@ -60,10 +60,23 @@ const renderSubRow = (sub, activeAddr, t, sem) => {
     .child(renderHerdrStatusGlyph(sub.status, t, sem, false));
 };
 
+export const formatAgentRowMeta = (item, elapsed = '') => {
+  const detailDiffers = Boolean(
+    item?.detail && String(item.detail).toLowerCase() !== String(item.spaceName || '').toLowerCase()
+  );
+  const parts = [];
+  if (item?.machine) parts.push(item.machine);
+  if (detailDiffers) parts.push(item.detail);
+  if (elapsed) parts.push(elapsed);
+  return parts.join(' · ');
+};
+
 export const renderHerdrAgentsSection = ({
   view, t, col, model, activeTarget, doriSelected, paneMap,
 }) => {
   const sem = semanticTokens(t);
+  const sbW = view.sidebarWidth || 240;
+  const compact = sbW < 255;
   const personaStore = shared(PERSONAS_KEY);
   const dutyMap = shared(SESSION_DUTIES_KEY);
   const now = Date.now();
@@ -84,7 +97,7 @@ export const renderHerdrAgentsSection = ({
       : (grp.status === 'working' ? sem.working
         : (grp.status === 'done' ? sem.done : t.dim));
     rows.push(
-      h_flex().id(`hag-grp-${grp.id}`).h(25).mx(6).mt(4).px(6).gap(6).items_center().min_w(0).rounded(5).cursor_pointer()
+      h_flex().id(`hag-grp-${grp.id}`).h(25).mx(6).mt(4).px(6).gap(6).items_center().min_w(0).overflow_hidden().rounded(5).cursor_pointer()
         .hover((s) => s.bg(alpha(t.foreground, 0.05)))
         .on_click((_e, cx) => { toggleCollapsed(col, gKey, false); cx.notify(); })
         .child(div().truncate().text_size(10.5).font_semibold().text_color(hdrColor).child(grp.label))
@@ -98,12 +111,12 @@ export const renderHerdrAgentsSection = ({
       const on = activeAddr === item.address;
       const idleDim = item.status === 'idle' && !on;
       const primary = item.spaceName;
-      const secondary = item.detail && item.detail.toLowerCase() !== item.spaceName.toLowerCase()
-        ? `· ${item.detail}`
-        : '';
       const subKey = `herdr-sub:${item.address}`;
       const subsFolded = item.subs.length > 0 && isCollapsed(col, subKey, true);
       const elapsed = formatElapsedShort(item.sinceMs, now);
+      const metaLine = formatAgentRowMeta(item, elapsed);
+      const showPinBtn = item.pinned || !compact;
+      const rowTip = [primary, item.machine || 'local', item.detail !== primary ? item.detail : '', elapsed, item.subs.length ? `서브 ${item.subs.length}` : ''].filter(Boolean).join(' · ');
       const pane = item.paneId ? paneMap.get(item.paneId) : null;
       const persona = resolveSessionPersona(
         { address: item.address, spaceName: item.spaceName, name: item.detail, program: item.agent.program },
@@ -132,7 +145,7 @@ export const renderHerdrAgentsSection = ({
       };
 
       rows.push(
-        h_flex().id(`hag-row-${item.address}`).h(30).mx(6).px(8).gap(7).items_center().min_w(0).rounded(7).cursor_pointer()
+        h_flex().id(`hag-row-${item.address}`).tooltip(rowTip).mx(6).px(8).py(metaLine ? 5 : 6).gap(8).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
           .bg(on ? alpha(t.foreground, 0.09) : '#00000000')
           .hover((s) => s.bg(on ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
           .on_mouse_down('left', (_e, cx) => {
@@ -149,29 +162,32 @@ export const renderHerdrAgentsSection = ({
             cx.stop_propagation();
             if (endFocusScrub(view)) cx.notify();
           })
-          .child(personaAvatar(persona, null, t, { size: 18, showTool: false, bgCutout: t.chrome }))
-          .child(h_flex().flex_1().min_w(0).gap(4).items_center().overflow_hidden()
-            .child(div().min_w(0).max_w(secondary ? 105 : 175).truncate().text_size(12).when(on, (e) => e.font_semibold()).when(!on, (e) => e.font_medium()).text_color(on ? t.foreground : (idleDim ? t.muted : t.foreground)).child(primary))
-            .when(Boolean(secondary), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(secondary))))
-          .when(Boolean(item.machine), (e) => e.child(div().flex_shrink(0).text_size(9.5).text_color(t.dim).child(item.machine)))
-          .when(item.subs.length > 0, (e) => e.child(
-            h_flex().id(`hag-fold-${item.address}`).h(18).px(4).gap(2).rounded(4).items_center().flex_shrink(0).cursor_pointer()
-              .text_size(10).text_color(t.dim).hover((s) => s.bg(alpha(t.foreground, 0.07)).text_color(t.foreground))
-              .on_click((_ev, cx) => { cx.stop_propagation(); toggleCollapsed(col, subKey, true); cx.notify(); })
-              .child(uiIcon(subsFolded ? 'chevron-right' : 'chevron-down', 10, t.dim))
-              .when(subsFolded, (x) => x.child(String(item.subs.length)))
-          ))
-          .when(Boolean(elapsed), (e) => e.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(elapsed)))
-          .child(
-            h_flex().id(`hag-pin-${item.address}`).tooltip(item.pinned ? '고정 해제' : '상단에 고정').size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
-              .opacity(item.pinned ? 1 : 0.35)
-              .hover((st) => st.opacity(1).bg(alpha(t.foreground, 0.08)))
-              .on_mouse_down('left', (_ev, cx) => cx.stop_propagation())
-              .on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
-              .on_click((_ev, cx) => { cx.stop_propagation(); toggleAgentPin(view, item, pin, cx); })
-              .child(uiIcon('pin', 10.5, item.pinned ? t.accent : t.dim))
-          )
-          .child(renderHerdrStatusGlyph(item.status, t, sem, false))
+          .on_mouse_down('right', (_e, cx) => {
+            cx.stop_propagation();
+            toggleAgentPin(view, item, pin, cx);
+          })
+          .child(personaAvatar(persona, null, t, { size: 22, showTool: false, bgCutout: t.chrome }))
+          .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(1)
+            .child(div().w_full().min_w(0).truncate().text_size(12).when(on, (e) => e.font_semibold()).when(!on, (e) => e.font_medium()).text_color(on ? t.foreground : (idleDim ? t.muted : t.foreground)).child(primary))
+            .when(Boolean(metaLine), (e) => e.child(div().w_full().min_w(0).truncate().text_size(10).text_color(t.dim).child(metaLine))))
+          .child(h_flex().flex_shrink(0).gap(4).items_center()
+            .when(item.subs.length > 0, (e) => e.child(
+              h_flex().id(`hag-fold-${item.address}`).h(18).px(3).gap(1).rounded(4).items_center().flex_shrink(0).cursor_pointer()
+                .text_size(9.5).text_color(t.dim).hover((s) => s.bg(alpha(t.foreground, 0.07)).text_color(t.foreground))
+                .on_click((_ev, cx) => { cx.stop_propagation(); toggleCollapsed(col, subKey, true); cx.notify(); })
+                .child(uiIcon(subsFolded ? 'chevron-right' : 'chevron-down', 9.5, t.dim))
+                .when(subsFolded, (x) => x.child(String(item.subs.length)))
+            ))
+            .when(showPinBtn, (e) => e.child(
+              h_flex().id(`hag-pin-${item.address}`).tooltip(item.pinned ? '고정 해제' : '상단에 고정').size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+                .opacity(item.pinned ? 1 : 0.35)
+                .hover((st) => st.opacity(1).bg(alpha(t.foreground, 0.08)))
+                .on_mouse_down('left', (_ev, cx) => cx.stop_propagation())
+                .on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
+                .on_click((_ev, cx) => { cx.stop_propagation(); toggleAgentPin(view, item, pin, cx); })
+                .child(uiIcon('pin', 10.5, item.pinned ? t.accent : t.dim))
+            ))
+            .child(renderHerdrStatusGlyph(item.status, t, sem, compact)))
       );
 
       if (!subsFolded && item.subs.length > 0) {
