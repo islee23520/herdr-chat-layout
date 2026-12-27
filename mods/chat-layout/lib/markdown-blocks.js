@@ -1,75 +1,38 @@
-const FENCE_RE = /^\s*(```|~~~)/;
-const SEP_CELL_RE = /^:?-{2,}:?$/;
+import {
+  HAS_SPECIAL_BLOCK_RE, formatGfmTable, isFenceClose, isStructureLine, isTableSeparator, isTreeRootLine,
+  parseBoxDrawingTable, parseCellInlineLines, parseFenceOpen, parseGfmTable, parseStructureBlock, splitTableCells,
+} from './markdown-structure.js';
 
-export const splitTableCells = (line) => {
-  const s = String(line || '').trim();
-  if (!s.includes('|')) return [];
-  let inner = s.startsWith('|') ? s.slice(1) : s;
-  if (inner.endsWith('|') && !inner.endsWith('\\|')) inner = inner.slice(0, -1);
-  const cells = [];
-  let cur = '';
-  for (let i = 0; i < inner.length; i += 1) {
-    const ch = inner[i];
-    if (ch === '\\' && inner[i + 1] === '|') { cur += '|'; i += 1; }
-    else if (ch === '|') { cells.push(cur.trim()); cur = ''; }
-    else cur += ch;
-  }
-  cells.push(cur.trim());
-  return cells;
-};
-
-export const isTableSeparator = (line) => {
-  const cells = splitTableCells(line);
-  if (cells.length < 2) return null;
-  const aligns = [];
-  for (const c of cells) {
-    if (!SEP_CELL_RE.test(c)) return null;
-    aligns.push(c.startsWith(':') && c.endsWith(':') ? 'center' : (c.endsWith(':') ? 'right' : 'left'));
-  }
-  return aligns;
+export {
+  isStructureLine, isTableSeparator, parseBoxDrawingTable, parseCellInlineLines, splitTableCells,
 };
 
 export const splitMarkdownBlocks = (text) => {
   const src = String(text || '');
   if (!src) return [];
-  if (!src.includes('|') && !src.includes('```') && !src.includes('~~~')) return [{ type: 'markdown', text: src }];
+  if (!HAS_SPECIAL_BLOCK_RE.test(src)) return [{ type: 'markdown', text: src }];
   const lines = src.replace(/\r\n/g, '\n').split('\n');
   const blocks = [];
-  let mdBuf = [], codeBuf = [], inFence = false, fenceChar = '', fenceLang = '';
+  let mdBuf = [], codeBuf = [], inFence = false, fenceChar = '', fenceLen = 0, fenceLang = '';
 
   const flushMd = () => { const j = mdBuf.join('\n').trim(); mdBuf = []; if (j) blocks.push({ type: 'markdown', text: j }); };
-  const flushCode = () => { blocks.push({ type: 'code', lang: fenceLang, code: codeBuf.join('\n') }); codeBuf = []; inFence = false; fenceChar = ''; fenceLang = ''; };
+  const flushCode = () => {
+    blocks.push({ type: 'code', lang: fenceLang, code: codeBuf.join('\n') });
+    codeBuf = []; inFence = false; fenceChar = ''; fenceLen = 0; fenceLang = '';
+  };
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
-    const fm = FENCE_RE.exec(line);
-    if (fm) {
-      if (!inFence) {
-        flushMd(); inFence = true; fenceChar = fm[1][0];
-        fenceLang = line.trim().slice(fm[1].length).trim().split(/\s+/)[0] || '';
-      } else if (line.trim().startsWith(fenceChar.repeat(3)) && !line.trim().replace(new RegExp(`^${fenceChar}+`), '').trim()) {
-        flushCode();
-      } else codeBuf.push(line);
-      continue;
-    }
-    if (inFence) { codeBuf.push(line); continue; }
-    if (i + 1 < lines.length) {
-      const aligns = isTableSeparator(lines[i + 1]);
-      const headers = aligns ? splitTableCells(line) : null;
-      if (aligns && headers.length >= 2 && headers.length === aligns.length) {
-        flushMd();
-        const rows = [];
-        let j = i + 2;
-        while (j < lines.length && lines[j].trim() && lines[j].includes('|')) {
-          const cells = splitTableCells(lines[j]);
-          while (cells.length < headers.length) cells.push('');
-          rows.push(cells.slice(0, headers.length));
-          j += 1;
-        }
-        blocks.push({ type: 'table', headers, aligns, rows });
-        i = j - 1;
-        continue;
-      }
+    if (inFence) { if (isFenceClose(line, fenceChar, fenceLen)) flushCode(); else codeBuf.push(line); continue; }
+    const fm = parseFenceOpen(line);
+    if (fm) { flushMd(); inFence = true; fenceChar = fm.ch; fenceLen = fm.len; fenceLang = fm.lang; continue; }
+    const tbl = parseGfmTable(lines, i) || parseBoxDrawingTable(lines, i);
+    if (tbl) { flushMd(); blocks.push(tbl.block); i = tbl.endIdx; continue; }
+    const struct = parseStructureBlock(lines, i);
+    if (struct) {
+      let code = struct.block.code;
+      if (struct.block.lang === 'tree' && mdBuf.length > 0 && isTreeRootLine(mdBuf[mdBuf.length - 1])) code = `${mdBuf.pop()}\n${code}`;
+      flushMd(); blocks.push({ type: 'structure', lang: struct.block.lang, code }); i = struct.endIdx; continue;
     }
     mdBuf.push(line);
   }
@@ -82,11 +45,15 @@ const isWideCode = (cp) => (cp >= 0x1100 && cp <= 0x11ff) || (cp >= 0x2e80 && cp
   || (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff)
   || (cp >= 0xfe10 && cp <= 0xfe6f) || (cp >= 0xff00 && cp <= 0xff60);
 
-export const displayWidth = (raw) => {
-  let s = String(raw || '');
-  if (s.includes('`')) s = s.replace(/`([^`]*)`/g, '$1');
-  if (s.includes('**')) s = s.replace(/\*\*([^*]*)\*\*/g, '$1');
-  s = s.trim();
+const stripInlineSyntax = (raw) => String(raw || '')
+  .replace(/`([^`]*)`/g, '$1')
+  .replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1')
+  .replace(/\*\*([^*]*)\*\*/g, '$1')
+  .replace(/~~([^~]*)~~/g, '$1')
+  .replace(/\*([^*]*)\*/g, '$1')
+  .trim();
+
+const lineDisplayWidth = (s) => {
   let w = 0;
   for (let i = 0; i < s.length; i += 1) {
     const cp = s.charCodeAt(i);
@@ -95,12 +62,24 @@ export const displayWidth = (raw) => {
       const low = s.charCodeAt(i + 1);
       if (low >= 0xdc00 && low <= 0xdfff) {
         const full = ((cp - 0xd800) << 10) + (low - 0xdc00) + 0x10000;
-        w += (full >= 0x1f300 && full <= 0x1faff) ? 1.85 : 1; i += 1; continue;
+        w += (full >= 0x1f300 && full <= 0x1faff) ? 1.85 : 1;
+        i += 1;
+        continue;
       }
     }
     w += isWideCode(cp) ? 1.85 : 1;
   }
   return w;
+};
+
+export const displayWidth = (raw) => {
+  const parts = String(raw || '').split(/<br\s*\/?>/gi);
+  let best = 0;
+  for (const p of parts) {
+    const w = lineDisplayWidth(stripInlineSyntax(p));
+    if (w > best) best = w;
+  }
+  return best;
 };
 
 const breakUnbrokenChunk = (chunk, threshold) => {
@@ -119,7 +98,7 @@ const hasLongToken = (s, threshold) => {
 };
 
 export const cleanCellText = (raw) =>
-  String(raw || '').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').trim();
+  stripInlineSyntax(String(raw || '').replace(/<br\s*\/?>/gi, ' '));
 
 export const wrapLongTokens = (text, threshold = 24) => {
   const s = String(text || '');
@@ -178,7 +157,7 @@ export const fitColumnWidths = (widths = [], availW = 0, minColW = 68) => {
 export const codeBlockWidth = (code, { minW = 240, maxW = 2400, charPx = 7.6, padPx = 24 } = {}) => {
   const lines = String(code || '').split('\n');
   let maxDw = 0;
-  for (let i = 0; i < lines.length && i < MAX_CODE_LINES; i += 1) maxDw = Math.max(maxDw, displayWidth(lines[i]));
+  for (let i = 0; i < lines.length && i < MAX_CODE_LINES; i += 1) maxDw = Math.max(maxDw, lineDisplayWidth(lines[i]));
   return Math.round(Math.max(minW, Math.min(maxW, maxDw * charPx + padPx)));
 };
 
@@ -212,14 +191,6 @@ export const wrapMarkdownProse = (md, threshold = 32) => {
   return last < src.length ? out + wrapPlain(src.slice(last)) : out;
 };
 
-const sepToken = (a) => (a === 'center' ? ':---:' : (a === 'right' ? '---:' : '---'));
-const escPipe = (v) => String(v ?? '').replace(/\|/g, '\\|');
-const formatGfmTable = (headers, aligns, rows) => [
-  `| ${headers.map(escPipe).join(' | ')} |`,
-  `| ${headers.map((_, i) => sepToken(aligns[i])).join(' | ')} |`,
-  ...rows.map((r) => `| ${headers.map((_, i) => escPipe(r[i] ?? '')).join(' | ')} |`),
-].join('\n');
-
 export const MAX_TABLE_ROWS = 16;
 export const MAX_CODE_LINES = 60;
 export const MAX_TABLE_CELLS_PER_MSG = 120;
@@ -242,13 +213,16 @@ export const parseRenderedBlocks = (text) => {
         type: 'table', aligns: blk.aligns, widths, totalW: tableTotalWidth(widths),
         headerCells: blk.headers.map((h) => wrapLongTokens(cleanCellText(h))),
         bodyRows: shownRows.map((r) => r.map((v) => wrapLongTokens(cleanCellText(v)))),
+        headerTokens: blk.headers.map((h) => parseCellInlineLines(h, wrapLongTokens)),
+        bodyTokens: shownRows.map((r) => r.map((v) => parseCellInlineLines(v, wrapLongTokens))),
         omittedRows: Math.max(0, blk.rows.length - shownRows.length),
         rawMarkdown: formatGfmTable(blk.headers, blk.aligns, blk.rows),
       };
     }
-    if (blk.type === 'code') {
+    if (blk.type === 'code' || blk.type === 'structure') {
       const code = String(blk.code || ''), lines = code.split('\n'), shown = lines.slice(0, MAX_CODE_LINES);
-      return { type: 'code', lang: String(blk.lang || 'code'), code, codeW: codeBlockWidth(shown.join('\n')), shown, omittedLines: Math.max(0, lines.length - shown.length) };
+      const fallbackLang = blk.type === 'structure' ? 'diagram' : 'code';
+      return { type: blk.type, lang: String(blk.lang || fallbackLang), code, codeW: codeBlockWidth(shown.join('\n')), shown, omittedLines: Math.max(0, lines.length - shown.length) };
     }
     return { type: 'markdown', wrapped: wrapMarkdownProse(blk.text) };
   });
