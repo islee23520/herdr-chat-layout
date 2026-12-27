@@ -1,4 +1,10 @@
 import { DEFAULT_AGENT_KEY } from './channels.js';
+import {
+  SPACE_FOLDERS_KEY, hydrateSpaceFolders, isUsableFolderPath,
+  rememberSpaceFolder, resolveWorkspaceFolder,
+} from './launcher-folders.js';
+
+export { SPACE_FOLDERS_KEY, hydrateSpaceFolders, isUsableFolderPath, rememberSpaceFolder, resolveWorkspaceFolder };
 
 export const LOCAL_MACHINE_ID = '__local__';
 
@@ -120,21 +126,42 @@ export const initLauncherState = (view, cx, p, deps) => {
   const { InputState, checking } = deps;
   view.launcherMachine = normalizeMachine(p?.machine);
   view.launcherSpaceId = String(p?.spaceId || '');
-  view.launcherFolder = String(p?.folder || '');
+  const savedFolders = deps.shared?.(SPACE_FOLDERS_KEY) || null;
+  const resolvedFolder = resolveWorkspaceFolder({
+    target: {
+      cwd: p?.folder || '',
+      machine: view.launcherMachine,
+      spaceId: view.launcherSpaceId,
+      spaceName: p?.spaceName || '',
+    },
+    machine: view.launcherMachine,
+    spaceId: view.launcherSpaceId,
+    spaceName: p?.spaceName || '',
+    panes: deps.panes?.() || [],
+    terminals: deps.terminals?.() || [],
+    spaces: deps.spaces?.() || [],
+    savedFolders,
+    activeAddress: p?.activeAddress || '',
+    allowMachineFallback: !view.launcherSpaceId,
+  });
+  view.launcherFolder = resolvedFolder;
   view.launcherTab = p?.mode === 'resume' ? 'resume' : 'new';
   view.launcherResumeProvider = 'all';
-  view.launcherResumeAllFolders = !view.launcherFolder && !view.launcherSpaceId;
+  view.launcherResumeAllFolders = !view.launcherFolder;
   view.launcherLoading = false;
   view.launcherError = null;
   view.launcherAgentsByMachine = new Map();
   view.launcherFolderInput = InputState.new({ placeholder: '작업 폴더 (비워두면 기본 홈)' });
   if (view.launcherFolder) view.launcherFolderInput.set_value?.(view.launcherFolder);
   view.launcherFolderInput.on('change', (_e, cx) => {
-    view.launcherFolder = view.launcherFolderInput.value();
+    const val = view.launcherFolderInput.value();
+    view.launcherFolder = val;
+    if (isUsableFolderPath(val)) view.launcherResumeAllFolders = false;
     cx.notify();
   });
   if (!checking()) {
     hydrateDefaultAgent(deps);
+    hydrateSpaceFolders(deps);
     loadLauncherAgents(view, cx, view.launcherMachine, deps, false);
   }
 };

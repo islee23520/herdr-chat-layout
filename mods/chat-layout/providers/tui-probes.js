@@ -58,12 +58,14 @@ const loadConfigScript = async () => {
   if (cache.has('config')) return cache.get('config');
   const dir = providerDir(appHome);
   const helpers = await readTextFile(`${dir}/config_helpers.py`);
+  const omoGraph = await readTextFile(`${dir}/omo_graph_helper.py`);
   const probe = await readTextFile(`${dir}/config_probe.py`);
-  if (!helpers || !probe) return null;
+  if (!helpers || !omoGraph || !probe) return null;
   const stripped = probe
     .replace(/^sys\.path\.insert\(.*$/m, '')
-    .replace(/^from config_helpers import \([\s\S]*?\)\s*$/m, '');
-  const full = `${helpers}\n${stripped}`;
+    .replace(/^from config_helpers import \([\s\S]*?\)\s*$/m, '')
+    .replace(/^from omo_graph_helper import .*$/m, '');
+  const full = `${helpers}\n${omoGraph}\n${stripped}`;
   cache.set('config', full);
   return full;
 };

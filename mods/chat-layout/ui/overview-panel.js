@@ -211,7 +211,9 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
   ].filter((s) => Boolean(s.el));
   const ordered = [...sections.filter((s) => s.active), ...sections.filter((s) => !s.active)].map((s) => s.el);
 
-  const orchCard = provider === 'agy' ? renderOrchestrationGraphCard(view, view.configState?.data, insp, t, { defaultOpen: true, idPrefix: 'ov-orch' }) : null;
+  const orchCard = (provider === 'agy' || provider === 'omo' || view.configState?.data?.orchestrationGraph)
+    ? renderOrchestrationGraphCard(view, view.configState?.data, insp, t, { defaultOpen: true, idPrefix: 'ov-orch' })
+    : null;
   return v_flex().w_full().min_w(0).p(10).gap(8)
     .when(Boolean(orchCard), (e) => e.child(orchCard))
     .when(!summary.hasAnyMatch, (e) => e.child(

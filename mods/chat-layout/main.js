@@ -18,7 +18,7 @@ import { buildFeedSplitProps, resolveFeedPaneAddress, resolveOwnFeedContext } fr
 import { emitFeedPulse, initChatViewDefaults, openSessionArtifactModal, openSessionArtifactViewer, openSessionImageViewer, releaseChatViewResources, resolveRoomViewContext, syncFeedOnRender, toggleReportsFilter } from './lib/feed-sync.js';
 import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu } from './lib/slash-actions.js';
 import { initImageViewer } from './lib/image-zoom.js';
-import { initLauncherState, hydrateDefaultAgent } from './lib/launcher.js';
+import { initLauncherState, hydrateDefaultAgent, hydrateSpaceFolders } from './lib/launcher.js';
 import { startAutoUpdateLoop } from './lib/auto-update.js';
 import { hydratePersonas } from './lib/personas.js';
 import { startPersonaSyncLoop } from './lib/persona-sync.js';
@@ -68,14 +68,14 @@ export default class Chat extends View {
     const p = props(); if (isToastOverlayProps(p)) { maybeSuppressToast(p); return; }
     initChatViewDefaults(this, p, ScrollHandle); this.imgCache = new ImageCacheManager({ exec, fs, appHome, checking }); this.slashCatalog = new SlashCatalog(); this.fileCatalog = new FileCatalog();
     const role = p?.role; if ((role === 'switcher' || role === 'top') && !checking()) this.loadSettings(cx);
-    if (role === 'top' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); startPersonaSyncLoop(this, cx, { exec, appHome, fs, readTextFile, shared, setShared, checking, visible: () => appWindow()?.visible }); startAutoUpdateLoop(this, cx, { exec, appHome, readTextFile, shared, setShared, run, notify, checking, visible: () => appWindow()?.visible, isWin: appWindow()?.platform === 'windows' }); hydrateSidebarState({ appHome, readTextFile, setShared, shared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
+    if (role === 'top' && !checking()) { hydrateDefaultAgent({ appHome, readTextFile, setShared, checking }); hydrateSpaceFolders({ appHome, readTextFile, setShared, checking }); hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); startPersonaSyncLoop(this, cx, { exec, appHome, fs, readTextFile, shared, setShared, checking, visible: () => appWindow()?.visible }); startAutoUpdateLoop(this, cx, { exec, appHome, readTextFile, shared, setShared, run, notify, checking, visible: () => appWindow()?.visible, isWin: appWindow()?.platform === 'windows' }); hydrateSidebarState({ appHome, readTextFile, setShared, shared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startNavLoop(cx); this.startSyncLoop(cx); }
     if (role === 'sidebar') initSidebarControls(this, cx, { InputState });
     else if (role === 'switcher') initKeySettings(this, cx, { InputState, checking });
     else if (role === 'artifact-viewer' && !checking()) this.loadArtifact(cx);
     else if (role === 'image-viewer') initImageViewer(this, cx, props(), { appHome, exec, readTextFile, checking });
     else if (role === 'artifact-sidebar' || role === 'right-drawer') initArtifactSidebar(this, cx, { InputState, ScrollHandle, checking });
     else if (role === 'slash-picker') this.initSlashOverlay(cx);
-    else if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared });
+    else if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared, shared, spaces, panes, terminals });
     else if (role === 'machines') initMachinesPage(this, cx, { exec, checking, readTextFile });
     else if (role === 'persona-editor') initPersonaEditor(this, cx, props(), { InputState, shared });
     else if (!role || role === 'feed') this.initFeed(cx);

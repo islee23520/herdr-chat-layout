@@ -1,4 +1,3 @@
-"""Read local session metadata for AGY, Claude, and Codex resume/switching."""
 from datetime import datetime, timedelta
 import json
 import os
@@ -8,8 +7,28 @@ import sys
 import urllib.parse
 
 
+def _norm_path(p):
+    s = str(p or "").strip()
+    if not s:
+        return ""
+    if s.startswith("~"):
+        s = os.path.expanduser(s)
+    s = (s[0].lower() + ":" + s[2:].replace("\\", "/")) if (len(s) >= 2 and s[1] == ":" and s[0].isalpha()) else s.replace("\\", "/")
+    s = s.rstrip("/") or ("/" if s.startswith("/") else s)
+    return os.path.normcase(os.path.normpath(s))
+
+
 def same(a, b):
-    return bool(a and b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+    if not (a and b):
+        return False
+    if _norm_path(a) == _norm_path(b):
+        return True
+    try:
+        ra = os.path.normcase(os.path.realpath(os.path.expanduser(str(a).strip())))
+        rb = os.path.normcase(os.path.realpath(os.path.expanduser(str(b).strip())))
+        return bool(ra and rb and ra == rb)
+    except OSError:
+        return False
 
 
 def _parse_file_uri(uri):
@@ -45,16 +64,9 @@ def _parse_iso_ms(raw):
 
 
 def started_sessions(provider, cwd, created):
-    """Return only local interactive sessions in this terminal's launch window."""
     if not cwd or provider not in ("claude", "codex", "agy"):
         return []
-    start = int(created)
-    results = []
-    for entry in candidates(provider, cwd, start):
-        results.append(entry)
-        if len(results) == 2:
-            break
-    return results
+    return list(candidates(provider, cwd, int(created)))[:2]
 
 
 def launch_time(provider, obj):
@@ -77,11 +89,12 @@ def _agy_candidates(cwd, created=None):
     conn = None
     try:
         conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=0.6)
+        limit = 1000 if cwd else 80
         rows = conn.execute(
             "SELECT conversation_id, title, workspace_uris, last_modified_time "
             "FROM conversation_summaries "
             "WHERE killed = 0 AND non_top_level = 0 AND (parent_conversation_id = '' OR parent_conversation_id IS NULL) "
-            "ORDER BY last_modified_time DESC LIMIT 80"
+            f"ORDER BY last_modified_time DESC LIMIT {limit}"
         ).fetchall()
     except (sqlite3.Error, OSError):
         return
@@ -95,18 +108,22 @@ def _agy_candidates(cwd, created=None):
         if not cid:
             continue
         ws_path = ""
+        matched = not bool(cwd)
         try:
             uris = json.loads(uris_raw or "[]")
             if isinstance(uris, list):
                 for u in uris:
                     p = _parse_file_uri(u)
                     if p:
-                        ws_path = p
+                        if not ws_path:
+                            ws_path = p
                         if cwd and same(p, cwd):
+                            ws_path = p
+                            matched = True
                             break
         except (ValueError, TypeError):
             pass
-        if cwd and not same(ws_path, cwd):
+        if cwd and not matched:
             continue
         ts_ms = _parse_iso_ms(lm)
         if created is not None and (ts_ms <= 0 or not (created - 15000 <= ts_ms <= created + 20000)):
@@ -211,10 +228,7 @@ def candidates(provider, cwd, created=None):
 
 
 def recent_all(cwd=""):
-    items = []
-    for prov in ("agy", "codex", "claude"):
-        for entry in candidates(prov, cwd):
-            items.append(entry)
+    items = [entry for prov in ("agy", "codex", "claude") for entry in candidates(prov, cwd)]
     items.sort(key=lambda r: -int(r.get("time") or 0))
     return items[:40]
 

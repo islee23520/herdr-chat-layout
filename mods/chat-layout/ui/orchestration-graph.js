@@ -102,7 +102,9 @@ export const renderOrchestrationGraphCard = (view, configData, insp, t, { defaul
       .child(h_flex().flex_1().min_w(0).gap(5).items_center().cursor_pointer()
         .on_click((_ev, cx) => { view[openKey] = !isOpen; cx.notify(); })
         .child(uiIcon('sparkles', 12, t.accent))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child('AGY + OmO 오케스트레이션'))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(
+          insp?.provider === 'omo' ? 'OmO 오케스트레이션 (~/.omo)' : 'AGY + OmO 오케스트레이션'
+        ))
         .when(graph.totalActive > 0, (e) => e.child(badge(`${graph.totalActive} live`, t, true))))
       .when(isOpen, (e) => e.child(
         h_flex().id(`${idPrefix}-compact-toggle`).px(6).py(2).rounded(5).cursor_pointer().flex_shrink(0)

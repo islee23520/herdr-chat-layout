@@ -133,9 +133,14 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
           .child('TUI 피커')
       ))
       .child(reloadBtn('cfg-reload', Boolean(st.loading), t, (_e, nextCx) => ensureAgentConfigLoaded(view, insp, nextCx, true))))
-    .when(Boolean(st.data?.configPath), (e) => e.child(div().text_size(9.5).text_color(sem.subtleText).truncate().child(st.data.configPath)));
+    .when(Boolean(st.data?.configPath), (e) => e.child(div().text_size(9.5).text_color(sem.subtleText).truncate().child(st.data.configPath)))
+    .when(Array.isArray(st.data?.extraPaths) && st.data.extraPaths.length > 0, (e) => e.child(
+      div().text_size(9).text_color(sem.subtleText).truncate().child(`+ ${st.data.extraPaths.join('  ·  ')}`)
+    ));
 
-  const orchCard = provider === 'agy' ? renderOrchestrationGraphCard(view, st.data, insp, t, { defaultOpen: true, idPrefix: 'cfg-orch' }) : null;
+  const orchCard = (provider === 'agy' || provider === 'omo' || st.data?.orchestrationGraph)
+    ? renderOrchestrationGraphCard(view, st.data, insp, t, { defaultOpen: true, idPrefix: 'cfg-orch' })
+    : null;
   return v_flex().w_full().min_w(0).p(10).gap(8)
     .child(header)
     .when(Boolean(orchCard), (e) => e.child(orchCard))

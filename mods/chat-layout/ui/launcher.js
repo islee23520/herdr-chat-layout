@@ -2,43 +2,27 @@ import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import {
-  appHome, checking, closeOverlay, knownAgents, machines, notify, openOverlay,
+  appHome, checking, closeOverlay, knownAgents, machines, notify,
   pickFolder, props, run, setShared, shared, spaces,
 } from 'herdr';
 import { DEFAULT_AGENT_KEY } from '../lib/channels.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import {
-  buildLaunchCommand, buildMachineOptions, loadLauncherAgents, machineKey,
-  resolveDefaultAgentArgv, saveDefaultAgent, spacesForMachine,
+  buildLaunchCommand, buildMachineOptions, isUsableFolderPath,
+  loadLauncherAgents, machineKey, resolveDefaultAgentArgv, saveDefaultAgent, spacesForMachine,
 } from '../lib/launcher.js';
+import {
+  openLauncherOverlay as _openLauncherOverlay,
+  persistLauncherFolder,
+  quickLaunchDefault as _quickLaunchDefault,
+  resolveEffectiveLauncherFolder,
+} from '../lib/launcher-actions.js';
 import { badge, dot, icon, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 import { openMachinesOverlay } from './machines-page.js';
 import { loadResumeCandidates, renderLauncherResumeTab } from './launcher-resume.js';
 
-export const openLauncherOverlay = (target, opts = {}) => {
-  openOverlay({
-    mod: 'chat-layout',
-    props: {
-      role: 'launcher',
-      machine: target?.machine ?? null,
-      spaceId: target?.spaceId ?? target?.id ?? '',
-      folder: target?.cwd ?? target?.folder ?? '',
-      mode: opts.mode || 'new',
-      activeAddress: opts.activeAddress || '',
-      activeProvider: opts.activeProvider || '',
-    },
-    kind: 'dialog',
-    width: 600,
-    height: 580,
-  });
-};
-
-export const quickLaunchDefault = (target) => {
-  const def = shared(DEFAULT_AGENT_KEY);
-  if (!def?.run?.length) { openLauncherOverlay(target); return; }
-  const cmd = buildLaunchCommand({ machine: target?.machine ?? null, spaceId: target?.spaceId ?? target?.id ?? '', folder: '', argv: def.run });
-  run(cmd.command, cmd.args);
-};
+export const openLauncherOverlay = (target, opts) => _openLauncherOverlay(target, opts);
+export const quickLaunchDefault = (target) => _quickLaunchDefault(target);
 
 const stepHeader = (num, title, t) =>
   h_flex().gap(6).items_center().pt(4).pb(2)
@@ -68,8 +52,24 @@ export const renderLauncherOverlay = (ctx) => {
     || (savedDef.name && a.name && String(savedDef.name).toLowerCase() === String(a.name).toLowerCase())
   ));
 
+  const effectiveFolder = () => resolveEffectiveLauncherFolder({
+    folder: view.launcherFolder, machine: selectedNorm, spaceObj: activeSpaceObj, allowMachineFallback: !activeSpaceObj,
+  });
+
+  const applyFolder = (nextFolder, cx, reloadResume = true) => {
+    const clean = String(nextFolder || '').trim();
+    view.launcherFolder = clean;
+    view.launcherFolderInput?.set_value?.(clean);
+    view.launcherResumeAllFolders = !isUsableFolderPath(clean);
+    view.launcherResumeKey = '';
+    if (reloadResume && tabMode === 'resume') loadResumeCandidates(view, cx, clean, view.launcherMachine, true);
+    cx.notify();
+  };
+
   const launch = (argv) => {
-    const cmd = buildLaunchCommand({ machine: selectedNorm, spaceId: activeSpaceObj ? activeSpaceObj.id : '', folder: view.launcherFolder, argv });
+    const folder = effectiveFolder();
+    persistLauncherFolder({ machine: selectedNorm, spaceObj: activeSpaceObj, folder });
+    const cmd = buildLaunchCommand({ machine: selectedNorm, spaceId: activeSpaceObj ? activeSpaceObj.id : '', folder, argv });
     run(cmd.command, cmd.args);
     if (overlayId) closeOverlay(overlayId);
   };
@@ -90,8 +90,15 @@ export const renderLauncherOverlay = (ctx) => {
     if (!m.ready && m.status === 'unavailable') return;
     view.launcherMachine = m.name;
     view.launcherSpaceId = '';
+    const nextFolder = resolveEffectiveLauncherFolder({ machine: m.name, allowMachineFallback: true });
     loadLauncherAgents(view, cx, m.name, deps, false);
-    cx.notify();
+    applyFolder(nextFolder, cx, true);
+  };
+
+  const selectSpace = (s, cx) => {
+    view.launcherSpaceId = s ? s.id : '';
+    const nextFolder = s ? resolveEffectiveLauncherFolder({ machine: selectedNorm, spaceObj: s }) : view.launcherFolder;
+    applyFolder(nextFolder, cx, true);
   };
 
   const browseLocalFolder = (cx) => {
@@ -99,7 +106,10 @@ export const renderLauncherOverlay = (ctx) => {
     cx.spawn(async (cx) => {
       try {
         const picked = await pickFolder({ prompt: 'Select Folder' });
-        if (picked) { view.launcherFolder = picked; view.launcherFolderInput?.set_value?.(picked); cx.notify(); }
+        if (picked) {
+          persistLauncherFolder({ machine: selectedNorm, spaceObj: activeSpaceObj, folder: picked });
+          applyFolder(picked, cx, true);
+        }
       } catch (err) { notify({ title: '폴더 선택 실패', body: String(err?.message || err), level: 'error' }); }
     });
   };
@@ -139,8 +149,12 @@ export const renderLauncherOverlay = (ctx) => {
   return v_flex().id('ln-root').size_full().bg(t.popover).text_color(t.foreground)
     .border(1).border_color(t.border).overflow_hidden()
     .on_key_down((e, cx) => {
-      if (String(e.key || '').toLowerCase() === 'escape') {
-        if (overlayId) closeOverlay(overlayId);
+      const k = String(e.key || '').toLowerCase();
+      if (k === 'escape') { if (overlayId) closeOverlay(overlayId); cx.stop_propagation(); }
+      else if (k === 'enter' && tabMode === 'resume') {
+        const eff = effectiveFolder();
+        view.launcherResumeAllFolders = !isUsableFolderPath(eff);
+        loadResumeCandidates(view, cx, eff, selectedNorm, true);
         cx.stop_propagation();
       }
     })
@@ -149,7 +163,7 @@ export const renderLauncherOverlay = (ctx) => {
       iconName: 'terminal',
       title: tabMode === 'resume' ? '이전 세션 이어가기 · 이동' : '에이전트 · 터미널 실행',
       actions: [reloadBtn('ln-reload', Boolean(tabMode === 'resume' ? view.launcherResumeLoading : view.launcherLoading), t, (_e, cx) => {
-        if (tabMode === 'resume') loadResumeCandidates(view, cx, view.launcherFolder || activeSpaceObj?.folder || '', selectedNorm, true);
+        if (tabMode === 'resume') loadResumeCandidates(view, cx, effectiveFolder(), selectedNorm, true);
         else loadLauncherAgents(view, cx, selectedNorm, deps, true);
       })],
       closeId: 'ln-close',
@@ -157,7 +171,16 @@ export const renderLauncherOverlay = (ctx) => {
     }))
     .child(h_flex().px(14).py(7).gap(6).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .child(pillBtn('ln-tab-new', '새 세션 시작', tabMode === 'new', (_e, cx) => { view.launcherTab = 'new'; cx.notify(); }, null, false, 'plus'))
-      .child(pillBtn('ln-tab-resume', '이전 세션 이어가기 (Resume)', tabMode === 'resume', (_e, cx) => { view.launcherTab = 'resume'; loadResumeCandidates(view, cx, view.launcherFolder || activeSpaceObj?.folder || '', selectedNorm, false); cx.notify(); }, null, false, 'rotate')))
+      .child(pillBtn('ln-tab-resume', '이전 세션 이어가기 (Resume)', tabMode === 'resume', (_e, cx) => {
+        view.launcherTab = 'resume';
+        const eff = effectiveFolder();
+        if (isUsableFolderPath(eff) && !view.launcherFolder) {
+          view.launcherFolder = eff;
+          view.launcherFolderInput?.set_value?.(eff);
+        }
+        loadResumeCandidates(view, cx, eff, selectedNorm, false);
+        cx.notify();
+      }, null, false, 'rotate')))
     .child(v_flex().id('launcher-scroll').flex_1().min_h(0).overflow_y_scrollbar().p(14).gap(10)
       .child(v_flex().gap(6)
         .child(h_flex().items_center().justify_between()
@@ -180,10 +203,22 @@ export const renderLauncherOverlay = (ctx) => {
         }))))
       .child(v_flex().gap(6).child(stepHeader('2', '스페이스 · 작업 폴더', t))
         .child(h_flex().flex_wrap().gap(6)
-          .child(pillBtn('ln-sp-new', '새 스페이스', !activeSpaceObj, (_e, cx) => { view.launcherSpaceId = ''; cx.notify(); }, null, false, 'plus'))
-          .children(machineSpaces.map((s) => pillBtn(`ln-sp-${s.id}`, `# ${s.name}`, activeSpaceObj?.id === s.id, (_e, cx) => { view.launcherSpaceId = s.id; cx.notify(); }))))
+          .child(pillBtn('ln-sp-new', '새 스페이스', !activeSpaceObj, (_e, cx) => selectSpace(null, cx), null, false, 'plus'))
+          .children(machineSpaces.map((s) => pillBtn(`ln-sp-${s.id}`, `# ${s.name}`, activeSpaceObj?.id === s.id, (_e, cx) => selectSpace(s, cx)))))
         .child(h_flex().gap(6).items_center()
           .when(Boolean(view.launcherFolderInput), (e) => e.child(Input.new(view.launcherFolderInput).flex_1().h(30).px(8).rounded(6).bg(t.surface).border(1).border_color(t.input).text_size(11.5).text_color(t.foreground)))
+          .when(tabMode === 'resume', (e) => e.child(
+            h_flex().id('ln-apply-folder').h(30).px(9).gap(4).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+              .bg(alpha(t.accent, 0.16)).border(1).border_color(t.accent).text_size(11).font_semibold().text_color(t.accent)
+              .hover((st) => st.bg(alpha(t.accent, 0.26)))
+              .on_click((_e, cx) => {
+                const eff = effectiveFolder();
+                view.launcherResumeAllFolders = !isUsableFolderPath(eff);
+                loadResumeCandidates(view, cx, eff, selectedNorm, true);
+              })
+              .child(uiIcon('search', 11, t.accent))
+              .child('조회')
+          ))
           .when(selectedNorm === null, (e) => e.child(
             h_flex().id('ln-pick-folder').h(30).px(10).gap(5).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
               .bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(t.muted)
@@ -192,7 +227,7 @@ export const renderLauncherOverlay = (ctx) => {
               .child(uiIcon('folder', 11.5, t.muted))
               .child('폴더 선택')
           ))))
-      .when(tabMode === 'resume', (e) => e.child(renderLauncherResumeTab({ view, t, selectedNorm, activeSpaceObj, folder: view.launcherFolder, overlayId, cx: ctx.cx })))
+      .when(tabMode === 'resume', (e) => e.child(renderLauncherResumeTab({ view, t, selectedNorm, activeSpaceObj, folder: effectiveFolder(), overlayId, cx: ctx.cx })))
       .when(tabMode === 'new', (e) => e.child(v_flex().gap(6).child(stepHeader('3', '에이전트 · 셸', t))
         .when(Boolean(savedDef && defArgv), (e) => e.child(
           h_flex().id('ln-run-default').w_full().min_w(0).px(10).py(7).gap(8).items_center().rounded(8).cursor_pointer()

@@ -8,6 +8,7 @@ from config_helpers import (
     atomic_write, build_orchestration_graph, dedup, field, parse_toml_top, patch_jsonc_orch,
     patch_jsonc_scalar, read_json, set_toml_top,
 )
+from omo_graph_helper import build_omo_orchestration_graph
 
 
 def read_agy(home):
@@ -34,7 +35,10 @@ def read_agy(home):
         pkeys = dedup(list(profiles.keys()) + ["omo-neon", "omo-orch", "carbon-max", "carbon-direct", "neon-direct", "neon-guide", "neon-heavy", "omo-guide", "claude-pure", "carbon-heavy", "neon-pure"])
         fields.append(field("OmO Routing", "routingStrategy", "Routing Strategy", "select", str(o.get("routing_strategy") or "auto"), ["auto", "omo-hybrid", "agy-native-first", "hc-cross-harness"]))
         fields.append(field("OmO Routing", "modelProfile", "Model Profile", "select", str(o.get("model_profile") or ""), pkeys))
-    return {"provider": "agy", "configPath": sp, "extraPaths": [op] if os.path.isfile(op) else [], "fields": fields, "orchestrationGraph": build_orchestration_graph(home, s, o)}
+        fields.append(field("OmO Routing", "reasoningFloor", "Reasoning Floor", "select", str(o.get("reasoning_floor") or "neon"), ["neon", "carbon", "none"]))
+    omo_p = os.path.join(home, ".omo", "omo.jsonc")
+    extras = [p for p in (op, omo_p) if os.path.isfile(p)]
+    return {"provider": "agy", "configPath": sp, "extraPaths": extras, "fields": fields, "orchestrationGraph": build_orchestration_graph(home, s, o)}
 
 
 def set_agy(home, patch):
@@ -55,6 +59,8 @@ def set_agy(home, patch):
             orch[k], s["orchestrator"], changed_s = str(v), orch, True
         elif k == "routingStrategy" and o_raw:
             o_raw, changed_o = patch_jsonc_scalar(o_raw, "routing_strategy", str(v)), True
+        elif k == "reasoningFloor" and o_raw:
+            o_raw, changed_o = patch_jsonc_scalar(o_raw, "reasoning_floor", str(v)), True
         elif k == "modelProfile" and o_raw:
             o_raw, changed_o = patch_jsonc_scalar(o_raw, "model_profile", str(v)), True
             pv = (o.get("model_profiles") or {}).get(str(v))
@@ -111,7 +117,9 @@ def set_codex(home, patch):
 
 def read_omo(home):
     sp = os.path.join(home, ".omo", "agent", "settings.json")
+    op = os.path.join(home, ".omo", "omo.jsonc")
     s, _ = read_json(sp)
+    o, _ = read_json(op, jsonc=True)
     cur_model = f"{s['defaultProvider']}/{s['defaultModel']}" if s.get("defaultProvider") and s.get("defaultModel") else str(s.get("defaultModel") or "")
     favs = s.get("favoriteModels") if isinstance(s.get("favoriteModels"), list) else []
     models = dedup([cur_model, *favs, *OMO_MODELS])
@@ -125,12 +133,26 @@ def read_omo(home):
         field("TUI Config", "quietStartup", "Quiet Startup", "toggle", bool(s.get("quietStartup", False))),
         field("TUI Config", "compactionEnabled", "Auto Compaction", "toggle", bool(comp.get("enabled", True))),
     ]
-    return {"provider": "omo", "configPath": sp, "extraPaths": [], "fields": fields}
+    if os.path.isfile(op):
+        profs = o.get("model_profiles") if isinstance(o.get("model_profiles"), dict) else {}
+        pkeys = dedup([o.get("model_profile"), *profs.keys(), "daily-normal", "max-quality", "fast"])
+        task = o.get("task") if isinstance(o.get("task"), dict) else {}
+        mem = o.get("memory") if isinstance(o.get("memory"), dict) else {}
+        gm = o.get("git_master") if isinstance(o.get("git_master"), dict) else {}
+        fields.append(field("OmO (~/.omo)", "modelProfile", "Model Profile", "select", str(o.get("model_profile") or ""), pkeys))
+        fields.append(field("OmO (~/.omo)", "defaultConcurrency", "Default Concurrency", "select", str(task.get("default_concurrency") or 4), dedup([str(task.get("default_concurrency") or ""), "2", "3", "4", "6", "8"])))
+        fields.append(field("OmO (~/.omo)", "globalConcurrency", "Global Concurrency", "select", str(task.get("global_concurrency") or 6), dedup([str(task.get("global_concurrency") or ""), "4", "6", "8", "12", "16"])))
+        fields.append(field("OmO (~/.omo)", "memoryEnabled", "OmO Memory (memfs)", "toggle", bool(mem.get("enabled", True))))
+        fields.append(field("OmO (~/.omo)", "coAuthoredBy", "Git Co-Authored-By", "toggle", bool(gm.get("include_co_authored_by", False))))
+    return {"provider": "omo", "configPath": sp, "extraPaths": [op] if os.path.isfile(op) else [], "fields": fields, "orchestrationGraph": build_omo_orchestration_graph(home, s, o)}
 
 
 def set_omo(home, patch):
     sp = os.path.join(home, ".omo", "agent", "settings.json")
+    op = os.path.join(home, ".omo", "omo.jsonc")
     s, _ = read_json(sp)
+    _, o_raw = read_json(op, jsonc=True)
+    changed_s, changed_o = False, False
     for k, v in patch.items():
         if SECRET_RE.search(k):
             continue
@@ -143,15 +165,33 @@ def set_omo(home, patch):
             favs = list(s["favoriteModels"]) if isinstance(s.get("favoriteModels"), list) else []
             if val and val not in favs:
                 s["favoriteModels"] = [val] + favs
+            changed_s = True
         elif k in ("defaultThinkingLevel", "steeringMode", "followUpMode"):
-            s[k] = str(v)
+            s[k], changed_s = str(v), True
         elif k in ("hideThinkingBlock", "quietStartup"):
-            s[k] = bool(v)
+            s[k], changed_s = bool(v), True
         elif k == "compactionEnabled":
             comp = dict(s["compaction"]) if isinstance(s.get("compaction"), dict) else {}
             comp["enabled"] = bool(v)
-            s["compaction"] = comp
-    atomic_write(sp, json.dumps(s, indent=2, ensure_ascii=False) + "\n")
+            s["compaction"], changed_s = comp, True
+        elif k == "modelProfile" and o_raw:
+            o_raw, changed_o = patch_jsonc_scalar(o_raw, "model_profile", str(v)), True
+        elif k == "defaultConcurrency" and o_raw:
+            try:
+                o_raw, changed_o = patch_jsonc_scalar(o_raw, "default_concurrency", int(v)), True
+            except ValueError:
+                pass
+        elif k == "globalConcurrency" and o_raw:
+            try:
+                o_raw, changed_o = patch_jsonc_scalar(o_raw, "global_concurrency", int(v)), True
+            except ValueError:
+                pass
+        elif k == "coAuthoredBy" and o_raw:
+            o_raw, changed_o = patch_jsonc_scalar(o_raw, "include_co_authored_by", bool(v)), True
+    if changed_s:
+        atomic_write(sp, json.dumps(s, indent=2, ensure_ascii=False) + "\n")
+    if changed_o:
+        atomic_write(op, o_raw)
     return read_omo(home)
 
 

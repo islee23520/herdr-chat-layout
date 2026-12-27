@@ -1,9 +1,13 @@
+import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, closeOverlay, exec, hc, notify, panes, props, readTextFile, run, setShared, terminals } from 'herdr';
+import { appHome, checking, closeOverlay, exec, hc, notify, panes, props, readTextFile, run, setShared, shared, spaces, terminals } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
-import { alpha, semanticTokens } from '../lib/format.js';
-import { buildLaunchCommand } from '../lib/launcher.js';
+import { alpha, semanticTokens, shortPath } from '../lib/format.js';
+import {
+  SPACE_FOLDERS_KEY, buildLaunchCommand, isUsableFolderPath,
+  rememberSpaceFolder, resolveWorkspaceFolder,
+} from '../lib/launcher.js';
 import { execPythonProbe } from '../lib/py-transport.js';
 import { buildResumeArgv } from '../lib/session-history.js';
 import { badge, dot, uiIcon, uiSpinner } from './primitives.js';
@@ -45,20 +49,44 @@ export const loadResumeCandidates = (view, cx, cwd, machine, force = false, { no
 
 export const renderLauncherResumeTab = ({ view, t, selectedNorm, activeSpaceObj, folder, overlayId, cx }) => {
   const sem = semanticTokens(t);
-  const effFolder = String(folder || activeSpaceObj?.folder || '').trim();
+  const effFolder = isUsableFolderPath(folder)
+    ? String(folder).trim()
+    : resolveWorkspaceFolder({
+      machine: selectedNorm,
+      spaceId: activeSpaceObj?.id || '',
+      spaceName: activeSpaceObj?.name || '',
+      panes: panes(),
+      terminals: terminals(),
+      spaces: spaces(),
+      savedFolders: shared(SPACE_FOLDERS_KEY),
+    });
   const activeAddress = String(props()?.activeAddress || '').trim();
   const activeProvider = String(props()?.activeProvider || '').trim().toLowerCase();
-  if (cx) loadResumeCandidates(view, cx, effFolder, selectedNorm, false, { notifyStart: false });
+  if (cx && (!view.launcherResumeKey || view.launcherResumeKey === '')) {
+    loadResumeCandidates(view, cx, effFolder, selectedNorm, false, { notifyStart: false });
+  }
 
   const items = Array.isArray(view.launcherResumeItems) ? view.launcherResumeItems : [];
-  const liveRows = terminals().filter((tm) => tm.state === 'live' && (!selectedNorm ? !tm.machine : tm.machine === selectedNorm)).slice(0, 8);
+  const normCmp = (p) => String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const liveAll = terminals().filter((tm) => tm.state === 'live' && (!selectedNorm ? !tm.machine : tm.machine === selectedNorm));
+  const liveRows = (!view.launcherResumeAllFolders && effFolder
+    ? liveAll.filter((tm) => normCmp(tm.foreground?.cwd || tm.cwd) === normCmp(effFolder))
+    : liveAll
+  ).slice(0, 8);
   const provFilter = view.launcherResumeProvider || 'all';
   const filtered = provFilter === 'all' ? items : items.filter((it) => it.provider === provFilter);
 
   const launchResume = (it) => {
-    const argv = buildResumeArgv(it.provider, it.id, it.cwd || effFolder);
+    const targetDir = it.cwd || effFolder;
+    const argv = buildResumeArgv(it.provider, it.id, targetDir);
     if (!argv) { notify({ title: '이어가기 불가', body: '지원하지 않는 세션 ID입니다.', level: 'error' }); return; }
-    const cmd = buildLaunchCommand({ machine: selectedNorm, spaceId: activeSpaceObj ? activeSpaceObj.id : '', folder: it.cwd || effFolder, argv });
+    if (targetDir) {
+      rememberSpaceFolder(
+        { machine: selectedNorm, spaceId: activeSpaceObj?.id || '', spaceName: activeSpaceObj?.name || '', folder: targetDir },
+        { appHome, fs, shared, setShared, checking },
+      );
+    }
+    const cmd = buildLaunchCommand({ machine: selectedNorm, spaceId: activeSpaceObj ? activeSpaceObj.id : '', folder: targetDir, argv });
     run(cmd.command, cmd.args);
     if (overlayId) closeOverlay(overlayId);
   };
@@ -93,7 +121,7 @@ export const renderLauncherResumeTab = ({ view, t, selectedNorm, activeSpaceObj,
       .child(chip('ln-res-p-codex', 'Codex', provFilter === 'codex', (_e, ncx) => { view.launcherResumeProvider = 'codex'; ncx.notify(); }))
       .child(chip('ln-res-p-claude', 'Claude', provFilter === 'claude', (_e, ncx) => { view.launcherResumeProvider = 'claude'; ncx.notify(); }))
       .child(div().flex_1())
-      .child(chip('ln-res-scope', view.launcherResumeAllFolders ? '전체 폴더' : '현재 폴더만', Boolean(view.launcherResumeAllFolders), (_e, ncx) => {
+      .child(chip('ln-res-scope', view.launcherResumeAllFolders ? '전체 폴더' : (effFolder ? `폴더: ${shortPath(effFolder)}` : '현재 폴더만'), !view.launcherResumeAllFolders && Boolean(effFolder), (_e, ncx) => {
         view.launcherResumeAllFolders = !view.launcherResumeAllFolders;
         loadResumeCandidates(view, ncx, effFolder, selectedNorm, true);
       })))
