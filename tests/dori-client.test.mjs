@@ -13,7 +13,11 @@ import {
 } from '../mods/chat-layout/lib/dori-client.js';
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
-const SIBLING_DORI_BRIDGE = path.resolve(THIS_DIR, '../../herdr-chat-mobile/gateway/server/dori-bridge.mjs');
+const DORI_BRIDGE_CANDIDATES = [
+  path.resolve(THIS_DIR, '../../../services/relay/server/dori-bridge.mjs'),
+  path.resolve(THIS_DIR, '../../herdr-chat-mobile/gateway/server/dori-bridge.mjs'),
+];
+const SIBLING_DORI_BRIDGE = DORI_BRIDGE_CANDIDATES.find((p) => fs.existsSync(p)) || DORI_BRIDGE_CANDIDATES[0];
 
 const createNoHttpGuardDir = (baseDir) => {
   const guardDir = path.join(baseDir, '__no_http__');
