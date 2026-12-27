@@ -185,3 +185,28 @@ test('buildHerdrAgentsModel folds children referenced by hostname alias or hex m
   assert.equal(model.groups[0].items[0].address, 't150');
   assert.deepEqual(model.groups[0].items[0].subs.map((s) => s.address), ['remote-a/t9n']);
 });
+
+test('child sub-lanes whose parent is external or missing never pop out as top-level agents or inflate space counts', () => {
+  const spaceList = [{ id: 'sp1', name: 'proj-a', machine: null, active: true }];
+  const allPanes = [
+    { pane: 'p1', space: 'sp1', terminal: 't150', cwd: '/work/proj-a' },
+    { pane: 'p2', space: 'sp1', terminal: 't1gg', cwd: '/work/proj-a' },
+  ];
+  const allAgents = [
+    { address: 't150', space: 'sp1', space_name: 'proj-a', pane: 'p1', status: 'working', program: { agent: true, name: 'AGY' } },
+    { address: 't1gg', space: 'sp1', space_name: 'proj-a', pane: 'p2', status: 'done', title: 'maintainer', program: { agent: true, name: 'AGY' } },
+    { address: 't9x', space: null, space_name: '', pane: null, status: 'done', title: 'orphan-sub', program: { agent: true, name: 'Codex' } },
+  ];
+  const liveTerminals = [
+    { address: 't150', state: 'live', status: 'working', parent: null },
+    { address: 't1gg', state: 'live', status: 'done', name: 'maintainer', parent: '2bd8912b3765d52159296713641ab30c/t9p' },
+    { address: 't9x', state: 'live', status: 'done', name: 'orphan-sub', parent: 'dead-parent/t0' },
+  ];
+  const spacesModel = buildHerdrSpacesModel({ spaceList, allPanes, liveTerminals, allAgents });
+  assert.equal(spacesModel.groups[0].spaces[0].agentCount, 1);
+
+  const agentsModel = buildHerdrAgentsModel({ chatAgents: allAgents, liveTerminals, spacesModel });
+  assert.equal(agentsModel.totalAgents, 1);
+  assert.deepEqual(agentsModel.groups[0].items.map((x) => x.address), ['t150']);
+  assert.deepEqual(agentsModel.groups[0].items[0].subs.map((s) => s.address), ['t1gg']);
+});

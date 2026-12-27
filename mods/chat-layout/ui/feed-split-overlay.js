@@ -77,6 +77,17 @@ export const renderSplitDropOverlay = ({ view, paneId, drag, t, onDrop, onCancel
       .child(uiIcon('x', 11, t.muted)));
 };
 
+export const splitPaneNumberBadge = (index, active, t, compact = false) => {
+  if (!index) return null;
+  const sz = compact ? 16 : 18;
+  return h_flex().size(sz).flex_shrink(0).rounded(5).items_center().justify_center()
+    .bg(active ? t.accent : alpha(t.accent, 0.14))
+    .border(1).border_color(active ? t.accent : alpha(t.accent, 0.55))
+    .text_size(compact ? 9.5 : 10).font_bold()
+    .text_color(active ? (t.solid_foreground || '#ffffff') : t.accent)
+    .child(String(index));
+};
+
 export const renderSplitHeaderDropBar = ({ paneId, drag, t, onDrop, onCancel }) => {
   if (!drag || drag.sourcePaneId === paneId) return null;
   const isMove = Boolean(drag.sourcePaneId);

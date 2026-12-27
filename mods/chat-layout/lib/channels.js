@@ -1,4 +1,5 @@
 import { shortPath } from './format.js';
+import { describeUnassignedTerminal } from './unassigned-hc.js';
 
 export const TARGET_KEY = 'chat-layout.target';
 export const TARGET_SET_AT_KEY = 'chat-layout.target-set-at';
@@ -15,12 +16,9 @@ export const ARTIFACT_LIST_KEY = 'chat-layout.artifact-list';
 export const SIDEBAR_PANEL_KEY = 'chat-layout:side-panel';
 export const INSPECTOR_DATA_KEY = 'chat-layout:inspector-data';
 export const REFRESH_PULSE_KEY = 'chat-layout:refresh-pulse';
-export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent';
-export const VERBOSE_KEY = 'chat-layout.verbose', NOTIFICATIONS_KEY = 'chat-layout.notifications', SOUNDS_KEY = 'chat-layout.sounds';
+export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent', VERBOSE_KEY = 'chat-layout.verbose', NOTIFICATIONS_KEY = 'chat-layout.notifications', SOUNDS_KEY = 'chat-layout.sounds';
 export const DORI_FEED_KEY = 'chat-layout.dori-feed', DORI_ACTION_KEY = 'chat-layout.dori-action', DORI_HC_SENT_KEY = 'chat-layout.dori-hc-sent';
-export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert';
-export const SIDEBAR_STATE_KEY = 'chat-layout.sidebar-state';
-export const WORKSPACE_SYNC_KEY = 'chat-layout:workspace-sync';
+export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert', SIDEBAR_STATE_KEY = 'chat-layout.sidebar-state', WORKSPACE_SYNC_KEY = 'chat-layout:workspace-sync';
 
 const GUI_CONFIG_CMD_RE = /^\/(?:model|models|config|settings|approvals|permissions|effort|thinking)$/i;
 
@@ -265,7 +263,7 @@ export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, saved
       const base = describeAgent(matchedAgent, paneMap || new Map()), cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
       return { ...base, paneId: paneMap?.has(matchedAgent.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, fgArgv: Array.isArray(liveTm?.foreground?.argv) ? liveTm.foreground.argv : (Array.isArray(liveTm?.argv) ? liveTm.argv : null), createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };
     }
-    if (liveTm) return describeSubTerminal(liveTm, null);
+    if (liveTm) return liveTm.parent ? describeSubTerminal(liveTm, null) : describeUnassignedTerminal(liveTm);
   }
   return resolveTargetItem(channel, allItems, savedAddr, focusedTerm, opts);
 };

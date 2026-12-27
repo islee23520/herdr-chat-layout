@@ -1,6 +1,8 @@
 import { normalizeMachine } from './launcher.js';
 import { isRealAgent } from './channels.js';
 import { buildParentIndex, resolveParentAddress } from './dori-visibility.js';
+import { buildAgentSubTrees } from './sidebar-scrub.js';
+import { appendUnassignedSpaceRows, mergeUnassignedAgents } from './unassigned-hc.js';
 
 export const SPACE_MARK_COLORS = ['#22a99a', '#e3814f', '#5b8def', '#8b7cf6', '#3fae6a', '#d9649a'];
 export const SPACE_COLOR_MAP = {
@@ -88,7 +90,8 @@ export const buildHerdrSpacesModel = ({
   }
   const agentsBySpace = new Map();
   for (const a of allAgents) {
-    if (!a?.space || !isRealAgent(a, termByAddr.get(a.address)) || hiddenAddrs.has(a.address)) continue;
+    const tm = termByAddr.get(a?.address);
+    if (!a?.space || !isRealAgent(a, tm) || hiddenAddrs.has(a.address) || tm?.parent) continue;
     if (!agentsBySpace.has(a.space)) agentsBySpace.set(a.space, []);
     agentsBySpace.get(a.space).push(a);
   }
@@ -153,6 +156,10 @@ export const buildHerdrSpacesModel = ({
     totalSpaces += 1;
   }
 
+  totalSpaces += appendUnassignedSpaceRows({
+    liveTerminals, allPanes, allAgents, hiddenAddrs, archivedSet, query: q, ensureMachine,
+  });
+
   const groups = [...machineMap.values()]
     .filter((g) => g.spaces.length > 0 || !q)
     .sort((a, b) => {
@@ -197,40 +204,15 @@ export const buildHerdrAgentsModel = ({
     }
   }
 
-  const childrenByParent = new Map();
-  for (const k of liveTerminals) {
-    if (!k?.address || k.state !== 'live' || !k.parent || hiddenAddrs.has(k.address)) continue;
-    const pAddr = resolveParentAddress(k.parent, k.address, parentIdx) || String(k.parent).trim();
-    if (!pAddr || pAddr === k.address) continue;
-    if (!childrenByParent.has(pAddr)) childrenByParent.set(pAddr, []);
-    childrenByParent.get(pAddr).push(k);
-  }
+  const mergedAgents = mergeUnassignedAgents({ chatAgents, liveTerminals, paneMap, hiddenAddrs });
 
-  const buildTree = (parentAddr, depth = 0, seen = new Set([parentAddr])) => {
-    if (depth > 3) return [];
-    const kids = (childrenByParent.get(parentAddr) || []).filter((k) => !seen.has(k.address));
-    return kids.flatMap((k, i) => {
-      seen.add(k.address);
-      const last = i === kids.length - 1;
-      const rawSt = listed.has(k.address) ? listed.get(k.address) : (k.status === 'error' ? 'blocked' : (k.status === 'done' ? 'idle' : (k.status || 'idle')));
-      return [
-        { terminal: k, address: k.address, name: k.name || k.template || k.program?.name || k.address, status: rawSt, isLast: last, depth, hasPane: listed.has(k.address) },
-        ...buildTree(k.address, depth + 1, seen),
-      ];
-    });
-  };
-
-  const nestedAddrs = new Set();
-  const subsByParent = new Map();
-  for (const a of chatAgents) {
-    const subs = buildTree(a.address);
-    subsByParent.set(a.address, subs);
-    for (const s of subs) nestedAddrs.add(s.address);
-  }
+  const { nestedAddrs, subsByParent } = buildAgentSubTrees({
+    chatAgents: mergedAgents, liveTerminals, termByAddr, hiddenAddrs, parentIdx, resolveParentAddress,
+  });
 
   const rows = [];
-  for (let i = 0; i < chatAgents.length; i += 1) {
-    const a = chatAgents[i];
+  for (let i = 0; i < mergedAgents.length; i += 1) {
+    const a = mergedAgents[i];
     const ov = pinOverrides && pinOverrides[a.address];
     const hasFreshOv = Boolean(ov && now - (ov.at || 0) < 4000);
     const pinned = hasFreshOv

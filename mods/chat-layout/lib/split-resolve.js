@@ -1,6 +1,47 @@
 import { TARGET_KEY, buildChannelItems, describeAgent, describeSubTerminal, isRealAgent } from './channels.js';
 import { shortPath } from './format.js';
-import { PRIMARY_FEED_ID, getPaneTarget, hasFeedSplits } from './split-layout.js';
+import { PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, getPaneTarget, hasFeedSplits, isSplitPaneTerminal, listFeedBlockIds } from './split-layout.js';
+
+export const buildSplitPaneBadges = (tree, { shared, allAgents = [], allPanes = [] } = {}) => {
+  const ids = listFeedBlockIds(tree);
+  const splitCount = Math.max(1, ids.length);
+  const activePaneId = shared?.(SPLIT_ACTIVE_PANE_KEY) || PRIMARY_FEED_ID;
+  const byPaneId = new Map();
+  const byAddress = new Map();
+  const bySpaceId = new Map();
+  if (splitCount <= 1) return { splitCount: 1, activePaneId, panes: [], byPaneId, byAddress, bySpaceId };
+
+  const spaceByAddr = new Map();
+  for (const a of Array.isArray(allAgents) ? allAgents : []) {
+    if (a?.address && a.space) spaceByAddr.set(a.address, a.space);
+  }
+  for (const p of Array.isArray(allPanes) ? allPanes : []) {
+    if (p?.terminal && p.space && !spaceByAddr.has(p.terminal)) spaceByAddr.set(p.terminal, p.space);
+  }
+
+  const panes = [];
+  for (let i = 0; i < ids.length; i += 1) {
+    const paneId = ids[i];
+    const address = String(getPaneTarget(paneId, { shared }) || (paneId === PRIMARY_FEED_ID ? shared?.(TARGET_KEY) : '') || '');
+    const active = paneId === activePaneId;
+    const mode = isSplitPaneTerminal(tree, paneId) ? 'terminal' : 'chat';
+    let spaceId = '';
+    if (address.startsWith('room://')) spaceId = address.slice('room://'.length).split('?')[0].split('#')[0];
+    else if (address) spaceId = spaceByAddr.get(address) || '';
+    const entry = { index: i + 1, paneId, address, spaceId, active, mode };
+    panes.push(entry);
+    byPaneId.set(paneId, entry);
+    if (address) {
+      if (!byAddress.has(address)) byAddress.set(address, []);
+      byAddress.get(address).push(entry);
+    }
+    if (spaceId) {
+      if (!bySpaceId.has(spaceId)) bySpaceId.set(spaceId, []);
+      bySpaceId.get(spaceId).push(entry);
+    }
+  }
+  return { splitCount, activePaneId, panes, byPaneId, byAddress, bySpaceId };
+};
 
 export const resolveFeedPaneAddress = (paneId, { shared, isSplit = false }) => {
   const id = paneId || PRIMARY_FEED_ID;

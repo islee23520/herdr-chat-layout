@@ -13,6 +13,7 @@ import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
 import { endFocusScrub, startFocusScrub, stepFocusScrub } from '../lib/sidebar-scrub.js';
 import { startSplitDrag } from '../lib/split-layout.js';
+import { splitPaneNumberBadge } from './feed-split-overlay.js';
 import { personaAvatar } from './persona-avatar.js';
 import { uiIcon, uiSpinner } from './primitives.js';
 
@@ -63,12 +64,13 @@ const renderSubRow = (sub, activeAddr, t, sem) => {
 };
 
 export const renderHerdrAgentsSection = ({
-  view, t, col, model, activeTarget, doriSelected, paneMap,
+  view, t, col, model, activeTarget, doriSelected, paneMap, splitBadges = null,
 }) => {
   const sem = semanticTokens(t);
   const personaStore = shared(PERSONAS_KEY);
   const dutyMap = shared(SESSION_DUTIES_KEY);
   const now = Date.now();
+  const isSplit = Boolean((splitBadges?.splitCount || 1) > 1);
   const activeAddr = !doriSelected && !activeTarget?.isRoom ? (activeTarget?.address || '') : '';
   const rows = [];
 
@@ -97,7 +99,8 @@ export const renderHerdrAgentsSection = ({
     if (folded) continue;
 
     for (const item of grp.items) {
-      const on = activeAddr === item.address;
+      const paneBadges = isSplit ? (splitBadges?.byAddress?.get?.(item.address) || []) : [];
+      const on = isSplit ? paneBadges.some((b) => b.active) : (activeAddr === item.address);
       const idleDim = item.status === 'idle' && !on;
       const primary = item.spaceName;
       const secondary = item.detail && item.detail.toLowerCase() !== item.spaceName.toLowerCase()
@@ -142,7 +145,17 @@ export const renderHerdrAgentsSection = ({
             startFocusScrub(view, item.address);
             selectThisRow(cx);
           })
-          .on_mouse_move((_e, cx) => {
+          .on_mouse_move((ev, cx) => {
+            const sbRight = Number(view.rawSidebarWidth || view.sidebarWidth || 220) - 6;
+            if (view.focusScrub?.active && Number(ev?.position?.x) > sbRight) {
+              endFocusScrub(view);
+              startSplitDrag({
+                kind: 'agent', address: item.address, spaceId: item.spaceId || '',
+                label: `${item.spaceName} · ${item.detail}`, mode: getGlobalViewMode() === 'terminal' ? 'terminal' : 'chat',
+              }, { setShared });
+              cx.notify();
+              return;
+            }
             if (!stepFocusScrub(view, item.address)) return;
             cx.stop_propagation();
             selectThisRow(cx);
@@ -164,20 +177,9 @@ export const renderHerdrAgentsSection = ({
               .when(subsFolded, (x) => x.child(String(item.subs.length)))
           ))
           .when(Boolean(elapsed), (e) => e.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(elapsed)))
-          .child(
-            h_flex().id(`hag-split-${item.address}`).tooltip('분할 화면에 배치 (드래그 또는 클릭)').size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
-              .opacity(0.4).hover((st) => st.opacity(1).bg(alpha(t.accent, 0.16)))
-              .on_mouse_down('left', (_ev, cx) => {
-                cx.stop_propagation();
-                startSplitDrag({
-                  kind: 'agent', address: item.address, spaceId: item.spaceId || '',
-                  label: `${item.spaceName} · ${item.detail}`, mode: getGlobalViewMode() === 'terminal' ? 'terminal' : 'chat',
-                }, { setShared });
-                cx.notify();
-              })
-              .on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
-              .child(uiIcon('panel-right', 10.5, t.dim))
-          )
+          .when(paneBadges.length > 0, (e) => e.child(
+            h_flex().gap(2).flex_shrink(0).items_center().children(paneBadges.map((b) => splitPaneNumberBadge(b.index, b.active, t, true)))
+          ))
           .child(
             h_flex().id(`hag-pin-${item.address}`).tooltip(item.pinned ? '고정 해제' : '상단에 고정').size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
               .opacity(item.pinned ? 1 : 0.4)

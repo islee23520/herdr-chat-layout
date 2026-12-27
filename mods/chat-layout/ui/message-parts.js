@@ -190,39 +190,22 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
   const isWaitingAnswer = Boolean(target?.status === 'blocked' || ctx.pendingPrompt);
   const isWorking = Boolean(!isWaitingAnswer && (view.sending || target?.status === 'working' || (target?.isDori && transcript?.waiting)));
   if (isWorking) {
-    const verbose = isVerboseOn();
     const who = dispName || (target?.isDori ? '어시스턴트' : '에이전트');
     const todoLine = cleanLiveLine(nativeState?.activeTodoPreview);
-    const thoughtLine = cleanLiveLine(liveAct.thought);
     const runningLine = cleanLiveLine(liveAct.running);
-    const cleanActions = (liveAct.actions || []).map(cleanLiveLine).filter(Boolean).slice(-6);
-    const streamText = cleanLiveStream(liveAct.streamingText);
-    const hasStreamText = streamText.replace(/[\s\u200B-\u200D\uFEFF]+/g, '').length > 0;
-    const label = hasStreamText ? `${who} 답변 작성 중…` : `${who} 응답하는 중…`;
-    return v_flex().w_full().min_w(0).max_w(840).gap(6)
-      .child(h_flex().w_full().min_w(0).h(28).gap(8).items_center()
-        .child(uiSpinner(12, sem.working))
-        .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(label))
-        .when(Boolean(runningLine && !hasStreamText), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`· ${runningLine}`)))
-        .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
-          h_flex().id('live-esc-btn').h(22).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-            .text_size(10).font_medium().text_color(t.dim)
-            .hover((st) => st.bg(alpha(sem.blocked, 0.14)).text_color(sem.blocked))
-            .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, notify }); })
-            .child(uiIcon('square', 9, t.dim))
-            .child('중단')
-        )))
-      .when(hasStreamText, (e) => e.child(
-        div().w_full().min_w(0).overflow_hidden().text_size(13).text_color(t.foreground)
-          .on_mouse_down('right', onRightCopy(`live-${addr}`, streamText, view))
-          .child(renderMarkdownBlocks(`live-stream-${addr}`, streamText, t, { view, msgKey: `live-${addr}`, machine: targetMachine, availW }))
-      ))
-      .when(verbose && Boolean(thoughtLine || cleanActions.length > 0), (e) => e.child(
-        v_flex().w_full().min_w(0).overflow_hidden().px(10).py(5).gap(3).rounded(7).bg(alpha(t.surface, 0.65)).border(1).border_color(alpha(t.border, 0.6))
-          .when(Boolean(thoughtLine), (x) => x.child(div().text_size(10.5).italic().text_color(t.dim).child(thoughtLine)))
-          .when(cleanActions.length > 0, (x) => x.children(cleanActions.map((ln) =>
-            div().w_full().min_w(0).text_size(10).text_color(sem.subtleText).truncate().child(`· ${ln}`)
-          )))
+    const statusHint = todoLine || runningLine;
+    return h_flex().w_full().min_w(0).max_w(840).h(28).gap(8).items_center()
+      .child(uiSpinner(12, sem.working))
+      .child(div().flex_shrink(0).text_size(12).text_color(t.muted).child(`${who} 응답하는 중…`))
+      .when(Boolean(statusHint), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`· ${statusHint}`)))
+      .when(!statusHint, (e) => e.child(div().flex_1()))
+      .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
+        h_flex().id('live-esc-btn').h(22).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+          .text_size(10).font_medium().text_color(t.dim)
+          .hover((st) => st.bg(alpha(sem.blocked, 0.14)).text_color(sem.blocked))
+          .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, notify }); })
+          .child(uiIcon('square', 9, t.dim))
+          .child('중단')
       ));
   }
   if (isWaitingAnswer) {

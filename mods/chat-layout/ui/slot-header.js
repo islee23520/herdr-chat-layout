@@ -17,7 +17,7 @@ import {
   setPaneTarget, startSplitDrag,
 } from '../lib/split-layout.js';
 import { selectWorkspaceTab } from '../lib/workspace-layout.js';
-import { renderSplitHeaderDropBar } from './feed-split-overlay.js';
+import { renderSplitHeaderDropBar, splitPaneNumberBadge } from './feed-split-overlay.js';
 import { badge, dot, uiIcon, viewModeToggle } from './primitives.js';
 
 export const renderSlotHeader = (ctx) => {
@@ -72,6 +72,7 @@ export const renderSlotHeader = (ctx) => {
     cx.notify();
   };
 
+  const paneNum = meta.splitCount > 1 ? Math.max(1, (meta.ids || []).indexOf(paneId) + 1) : 0;
   return h_flex().id(`slot-hdr-${paneId}`).w_full().min_w(0).h(32).px(8).gap(5).items_center()
     .bg(t.chrome).border_t(2).border_b(1).border_color(meta.isActivePane ? t.accent : t.border)
     .on_mouse_down('left', (_ev, cx) => {
@@ -83,6 +84,7 @@ export const renderSlotHeader = (ctx) => {
     })
     .when(Boolean(dropBar), (e) => e.child(dropBar))
     .when(!dropBar, (e) => e
+      .when(paneNum > 0, (x) => x.child(splitPaneNumberBadge(paneNum, meta.isActivePane, t)))
       .child(dot(curItem?.status || 'idle', t))
       .when(Boolean(spaceLabel), (x) => x.child(badge(`#${spaceLabel}`, t, meta.isActivePane).max_w(104).truncate()))
       .child(div().max_w(110).truncate().text_size(11).font_semibold().text_color(t.foreground).child(curLabel))
@@ -107,19 +109,19 @@ export const renderSlotHeader = (ctx) => {
           .on_click((_ev, cx) => { cx.stop_propagation(); selectWorkspaceTab({ paneId, item: null, roomAddr, spaceId: channel?.id || '', layout, run, shared, setShared, cx, view }); })
           .child(uiIcon('message', 10, t.accent)).child('챗룸')
       ))
-      .child(h_flex().id(`slot-sr-${paneId}`).tooltip('오른쪽으로 터미널 분할').size(22).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
+      .child(h_flex().id(`slot-sr-${paneId}`).tooltip('좌우 터미널 분할').size(22).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
         .hover((st) => st.bg(t.hover)).on_click((_ev, cx) => { cx.stop_propagation(); splitCurrentFeed(paneId, 'right', termAddr, cx, { ...deps, slotMode: 'terminal' }); })
-        .child(uiIcon('panel-right', 11, t.muted)))
-      .child(h_flex().id(`slot-sd-${paneId}`).tooltip('아래쪽으로 터미널 분할').size(22).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
+        .child(uiIcon('columns-2', 11, t.muted)))
+      .child(h_flex().id(`slot-sd-${paneId}`).tooltip('상하 터미널 분할').size(22).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
         .hover((st) => st.bg(t.hover)).on_click((_ev, cx) => { cx.stop_propagation(); splitCurrentFeed(paneId, 'bottom', termAddr, cx, { ...deps, slotMode: 'terminal' }); })
-        .child(uiIcon('panel', 11, t.muted)))
+        .child(uiIcon('rows-2', 11, t.muted)))
       .child(viewModeToggle(`slot-${paneId}`, 'terminal', (mode, cx) => {
         if (mode === 'chat') togglePaneSlotMode(paneId, 'chat', termAddr, cx, deps);
       }, t))
       .when(meta.splitCount > 1, (x) => x
         .child(h_flex().id(`slot-move-${paneId}`).tooltip('드래그/클릭해 다른 페인 위치로 이동 · 교환').size(22).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
           .hover((st) => st.bg(t.hover)).on_mouse_down('left', beginMove)
-          .child(uiIcon('arrow-left-right', 11, t.muted)))
+          .child(uiIcon('grip-vertical', 12, t.muted)))
         .child(h_flex().id(`slot-close-${paneId}`).tooltip('현재 분할 페인 닫기').size(22).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
           .hover((st) => st.bg(t.hover)).on_click((_ev, cx) => { cx.stop_propagation(); closeCurrentFeedSplit(paneId, cx, deps); })
           .child(uiIcon('x', 11, t.muted)))));

@@ -95,6 +95,8 @@ export const resolveScrubEntryAtY = (entries, localY, height) => {
   return entries[Math.max(0, Math.min(entries.length - 1, idx))] || null;
 };
 
+export const resolveScrubEntryAtX = (entries, localX, width) => resolveScrubEntryAtY(entries, localX, width);
+
 export const stepFocusByWheel = (
   view,
   deltaX,
@@ -129,4 +131,62 @@ export const stepFocusByWheel = (
     : Math.max(0, Math.min(entries.length - 1, baseIdx + dir));
   if (nextIdx === baseIdx && curIdx >= 0) return null;
   return entries[nextIdx] || null;
+};
+
+export const buildAgentSubTrees = ({
+  chatAgents = [],
+  liveTerminals = [],
+  termByAddr = new Map(),
+  hiddenAddrs = new Set(),
+  parentIdx = null,
+  resolveParentAddress = null,
+} = {}) => {
+  const listed = new Map(chatAgents.map((a) => [a.address, a.status || 'idle']));
+  const childrenByParent = new Map();
+  for (const k of liveTerminals) {
+    if (!k?.address || k.state !== 'live' || !k.parent || hiddenAddrs.has(k.address)) continue;
+    const pAddr = (resolveParentAddress && parentIdx ? resolveParentAddress(k.parent, k.address, parentIdx) : '') || String(k.parent).trim();
+    if (!pAddr || pAddr === k.address) continue;
+    if (!childrenByParent.has(pAddr)) childrenByParent.set(pAddr, []);
+    childrenByParent.get(pAddr).push(k);
+  }
+  const buildTree = (parentAddr, depth = 0, seen = new Set([parentAddr])) => {
+    if (depth > 3) return [];
+    const kids = (childrenByParent.get(parentAddr) || []).filter((k) => !seen.has(k.address));
+    return kids.flatMap((k, i) => {
+      seen.add(k.address);
+      const last = i === kids.length - 1;
+      const rawSt = listed.has(k.address) ? listed.get(k.address) : (k.status === 'error' ? 'blocked' : (k.status === 'done' ? 'idle' : (k.status || 'idle')));
+      return [
+        { terminal: k, address: k.address, name: k.name || k.template || k.program?.name || k.address, status: rawSt, isLast: last, depth, hasPane: listed.has(k.address) },
+        ...buildTree(k.address, depth + 1, seen),
+      ];
+    });
+  };
+  const rootBySpace = new Map();
+  for (const a of chatAgents) {
+    if (a?.space && !termByAddr.get(a.address)?.parent && !rootBySpace.has(a.space)) rootBySpace.set(a.space, a.address);
+  }
+  const nestedAddrs = new Set();
+  const subsByParent = new Map();
+  for (const a of chatAgents) {
+    const subs = buildTree(a.address);
+    subsByParent.set(a.address, subs);
+    for (const s of subs) nestedAddrs.add(s.address);
+  }
+  for (const a of chatAgents) {
+    const tm = termByAddr.get(a.address);
+    if (!tm?.parent || nestedAddrs.has(a.address)) continue;
+    nestedAddrs.add(a.address);
+    const pRes = resolveParentAddress && parentIdx ? resolveParentAddress(tm.parent, a.address, parentIdx) : '';
+    const fallbackRoot = (!pRes || !hiddenAddrs.has(pRes)) && a.space ? rootBySpace.get(a.space) : null;
+    if (fallbackRoot && fallbackRoot !== a.address && !hiddenAddrs.has(a.address)) {
+      const list = subsByParent.get(fallbackRoot) || [];
+      if (!list.some((s) => s.address === a.address)) {
+        list.push({ terminal: tm, address: a.address, name: tm.name || a.title || a.program?.name || a.address, status: a.status || 'idle', isLast: true, depth: 0, hasPane: true });
+        subsByParent.set(fallbackRoot, list);
+      }
+    }
+  }
+  return { nestedAddrs, subsByParent };
 };

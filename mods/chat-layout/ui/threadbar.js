@@ -134,14 +134,14 @@ export const renderThreadBar = (ctx) => {
     .when(canPreview(), (e) => e.child(
       miniBtn('terminal-preview', 'Preview', false, t, (_ev, cx) => openPreview(view, cx), 'Windows 미디어/문서 미리보기')
     ))
-    .child(h_flex().id('th-split-r').tooltip('오른쪽으로 멀티 워크스페이스 터미널 분할').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    .child(h_flex().id('th-split-r').tooltip('좌우 멀티 워크스페이스 터미널 분할').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click((_ev, cx) => { cx.stop_propagation(); splitCurrentFeed(PRIMARY_FEED_ID, 'right', activeTarget?.address || '', cx, { ...splitDeps, slotMode: 'terminal' }); })
-      .child(uiIcon('panel-right', 12, t.muted)))
-    .child(h_flex().id('th-split-d').tooltip('아래쪽으로 멀티 워크스페이스 터미널 분할').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+      .child(uiIcon('columns-2', 12, t.muted)))
+    .child(h_flex().id('th-split-d').tooltip('상하 멀티 워크스페이스 터미널 분할').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click((_ev, cx) => { cx.stop_propagation(); splitCurrentFeed(PRIMARY_FEED_ID, 'bottom', activeTarget?.address || '', cx, { ...splitDeps, slotMode: 'terminal' }); })
-      .child(uiIcon('panel', 12, t.muted)))
+      .child(uiIcon('rows-2', 12, t.muted)))
     .child(headerDivider(t))
     .child(viewModeToggle('th', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
 

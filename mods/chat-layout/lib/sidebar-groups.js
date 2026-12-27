@@ -2,6 +2,7 @@ import {
   buildChannelItems, collectLiveChildren, describeAgent, describeSubTerminal, hasLiveAnchoredParent, isRealAgent,
 } from './channels.js';
 import { classifySpaceVisibility, collectDoriManagedAddresses } from './dori-visibility.js';
+import { appendUnassignedOrphanAgents } from './unassigned-hc.js';
 import { shortPath } from './format.js';
 import { buildMachineOptions, machineKey, normalizeMachine } from './launcher.js';
 
@@ -183,6 +184,8 @@ export const groupSessionsByMachine = ({
       if (ch.status === 'blocked') mg.blockedCount += 1;
     }
   }
+
+  appendUnassignedOrphanAgents({ liveTerminals, allPanes, allAgents, hiddenAddrs: hidden, coveredAddrs, ensureGroup });
 
   return [...byId.values()].sort((a, b) => {
     if (a.name === null && b.name !== null) return -1;

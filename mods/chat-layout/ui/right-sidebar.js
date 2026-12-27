@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { run, setShared, settings, shared, terminals } from 'herdr';
+import { layout, run, setShared, settings, shared, terminals } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB, filterArtifactItems, filterSubagentItems, filterTodoItems } from '../lib/artifact-state.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
 import { sendDirectHcMessage } from '../lib/dori-hc-actions.js';
@@ -9,6 +9,7 @@ import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import { buildSplitPaneBadges } from '../lib/split-resolve.js';
 import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
@@ -22,6 +23,7 @@ import { renderOverviewPanel } from './overview-panel.js';
 import { renderSubagentsPanel, renderTodoPanel } from './right-sidebar-panels.js';
 import { renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderArtifactViewer } from './viewers.js';
+import { splitPaneNumberBadge } from './feed-split-overlay.js';
 import { uiIcon } from './primitives.js';
 
 const SEARCH_PLACEHOLDERS = {
@@ -161,7 +163,10 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('artifacts', cntTab(rsCompact ? '파일' : '아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
       .child(tabBtn('config', '설정', 'wrench')));
 
+  const splitBadges = buildSplitPaneBadges(layout(), { shared });
+  const focusedPaneNum = splitBadges.splitCount > 1 ? (splitBadges.byPaneId.get(splitBadges.activePaneId)?.index || 1) : 0;
   const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+    .when(focusedPaneNum > 0, (e) => e.child(h_flex().tooltip(`포커스 페인 #${focusedPaneNum} 인스펙터 추적 중`).flex_shrink(0).child(splitPaneNumberBadge(focusedPaneNum, true, t, true))))
     .child(tabsStrip)
     .child(h_flex().id('rs-sync-now').tooltip('오른쪽 패널 지금 동기화').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer().hover((st) => st.bg(t.hover))
       .on_click((_e, nextCx) => { emitWorkspaceSync({ cwd: insp.cwd || insp.folder || '', address: insp.address || '', reason: 'manual', setShared, shared }); nextCx.notify(); })

@@ -8,7 +8,7 @@ import {
   removePaneTarget, resetFeedSplits, setPaneTarget, splitFeedLayoutTree, startSplitDrag,
 } from '../mods/chat-layout/lib/split-layout.js';
 import {
-  pickAlternateSessionAddress, resolveFeedPaneAddress, resolvePaneSessionTarget,
+  buildSplitPaneBadges, pickAlternateSessionAddress, resolveFeedPaneAddress, resolvePaneSessionTarget,
 } from '../mods/chat-layout/lib/split-resolve.js';
 import { TARGET_KEY } from '../mods/chat-layout/lib/channels.js';
 
@@ -244,4 +244,29 @@ test('moveFeedSplitNode repositions and swaps hybrid chat/terminal panes while p
   assert.ok(swapped);
   assert.equal(isSplitPaneTerminal(swapped, 'feed-s1'), true);
   assert.deepEqual(listFeedBlockIds(swapped), ['feed-s2', 'feed', 'feed-s1']);
+
+  const s = fakeStore();
+  s.setShared(SPLIT_ACTIVE_PANE_KEY, 'feed-s1');
+  setPaneTarget('feed-s2', 'room://sp-a', s);
+  setPaneTarget('feed', 't1', s);
+  setPaneTarget('feed-s1', 'remote-a/t2', s);
+  const singleBadges = buildSplitPaneBadges(baseTree(), { shared: s.shared });
+  assert.equal(singleBadges.splitCount, 1);
+  assert.equal(singleBadges.panes.length, 0);
+
+  const badges = buildSplitPaneBadges(swapped, {
+    shared: s.shared,
+    allAgents: [
+      { address: 't1', space: 'sp-b' },
+      { address: 'remote-a/t2', space: 'sp-c' },
+    ],
+  });
+  assert.equal(badges.splitCount, 3);
+  assert.deepEqual(badges.panes.map((p) => [p.index, p.paneId, p.spaceId, p.active, p.mode]), [
+    [1, 'feed-s2', 'sp-a', false, 'chat'],
+    [2, 'feed', 'sp-b', false, 'chat'],
+    [3, 'feed-s1', 'sp-c', true, 'terminal'],
+  ]);
+  assert.equal(badges.bySpaceId.get('sp-a')[0].index, 1);
+  assert.equal(badges.byAddress.get('remote-a/t2')[0].active, true);
 });
