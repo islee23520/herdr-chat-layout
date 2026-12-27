@@ -7,11 +7,12 @@ import { APPEARANCE_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } 
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
-import { WINDOW_WIDTH_KEY, isRightPanelOpen, reconcileRightPanelForResize, syncRawWindowWidth, toggleRightPanel } from '../lib/right-drawer.js';
+import { SIDEBAR_WIDTH_KEY, WINDOW_WIDTH_KEY, isRightPanelOpen, reconcileRightPanelForResize, syncRawWindowWidth, toggleRightPanel } from '../lib/right-drawer.js';
 import { PERSONAS_KEY } from '../lib/personas.js';
 import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import { SIDEBAR_AUTO_HIDE_PX, SIDEBAR_DEFAULT_PX } from '../lib/sidebar-scrub.js';
 import { renderAlertsSettings, renderTopAlertsBtn } from './alerts-settings.js';
 import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot, uiIcon } from './primitives.js';
@@ -63,6 +64,7 @@ export const renderTopBar = (ctx) => {
       .text_size(12).text_color(sidebarHidden ? t.foreground : t.muted)
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => {
+        if (sidebarHidden && Number(shared(SIDEBAR_WIDTH_KEY) || 0) < SIDEBAR_AUTO_HIDE_PX) run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });
         run('layout.toggle', { id: 'sidebar' });
         const curRawW = Number(view.rawWindowWidth || shared(WINDOW_WIDTH_KEY) || 0);
         reconcileRightPanelForResize({ windowWidth: curRawW, sidebarHidden: !sidebarHidden }, { ...panelDeps, windowWidth: curRawW });

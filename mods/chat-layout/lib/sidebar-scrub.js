@@ -1,3 +1,20 @@
+export const SIDEBAR_AUTO_HIDE_PX = 150;
+export const SIDEBAR_DEFAULT_PX = 264;
+
+export const shouldAutoHideSidebar = (width, view, now = Date.now()) => {
+  const w = Number(width) || 0;
+  if (w <= 0) return false;
+  if (w >= SIDEBAR_AUTO_HIDE_PX) {
+    if (view) view.sidebarSeenWide = true;
+    return false;
+  }
+  if (!view?.sidebarSeenWide) return false;
+  if (now - (view.lastAutoHideAt || 0) < 500) return false;
+  view.lastAutoHideAt = now;
+  view.sidebarSeenWide = false;
+  return true;
+};
+
 export const collectVisibleSidebarAgentOrder = ({ activeTab = 'spaces', spacesModel = null, agentsModel = null } = {}) => {
   const seen = new Set();
   const out = [];

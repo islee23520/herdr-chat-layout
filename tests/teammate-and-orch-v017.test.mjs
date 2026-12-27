@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { STUDIO_BG_SWATCHES, TEAMMATE_CAST, fnv1a32, resolveTeammateForSession, resolveTeammateStudioBg, teammateForKey } from '../mods/chat-layout/lib/teammate-avatars.js';
+import { STUDIO_BG_SWATCHES, TEAMMATE_CAST, fmix32, fnv1a32, hashTeammateSeed, resolveTeammateForSession, resolveTeammateStudioBg, teammateForKey } from '../mods/chat-layout/lib/teammate-avatars.js';
+import { SIDEBAR_AUTO_HIDE_PX, shouldAutoHideSidebar } from '../mods/chat-layout/lib/sidebar-scrub.js';
 import { buildPersonaEditorSavePatch, resolveSessionPersona, upsertPersonaOverride } from '../mods/chat-layout/lib/personas.js';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { appendDoriSummonTurn, buildDoriSummonBridgeText, getDoriSummonTurns, parseDoriSummonCommand } from '../mods/chat-layout/lib/dori-summon.js';
@@ -15,7 +16,17 @@ test('TEAMMATE_CAST has 8 distinct avatars with colored studio backgrounds and d
   assert.equal(TEAMMATE_CAST.length, 8);
   assert.equal(STUDIO_BG_SWATCHES.length, 8);
   assert.equal(fnv1a32('t1a'), 3145770005);
+  assert.equal(fmix32(fnv1a32('t5s')) % 8, 5);
   assert.equal(teammateForKey('t1a').id, resolveTeammateForSession({ address: 'remote-box/t1a' }).id);
+  const shortIds = ['t5s', 't150', 't1hk', 't2m3', 't1gg'];
+  assert.equal(new Set(shortIds.map((k) => teammateForKey(k).id)).size, 5);
+  assert.equal(hashTeammateSeed('t5s'), fmix32(fnv1a32('t5s')));
+
+  const sbView = {};
+  assert.equal(shouldAutoHideSidebar(120, sbView, 1000), false);
+  assert.equal(shouldAutoHideSidebar(240, sbView, 1100), false);
+  assert.equal(shouldAutoHideSidebar(SIDEBAR_AUTO_HIDE_PX - 1, sbView, 1200), true);
+  assert.equal(shouldAutoHideSidebar(110, sbView, 1300), false);
   for (const tm of TEAMMATE_CAST) {
     assert.ok(fs.existsSync(path.join(REPO_ROOT, tm.avatarPath)), `missing ${tm.avatarPath}`);
     assert.match(tm.bg, /^#[0-9a-f]{6}$/i);

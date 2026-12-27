@@ -1,22 +1,19 @@
 import { canPreview, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, layout, notify, openOverlay, props, run, setShared, settings, shared, spaces } from 'herdr';
+import { hc, notify, props, run, setShared, settings, shared } from 'herdr';
 import { sendWithForceRetry } from '../lib/answer-dispatch.js';
 import { INSPECTOR_DATA_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { clearDrag, computeTabMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
-import { applySplitDrop, splitCurrentFeed } from '../lib/feed-split-actions.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { formatSessionDisplayLabel, formatSessionMonogram } from '../lib/session-title.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
 import { isCollapsed, syncMeasuredWidth, toggleCollapsed } from '../lib/sidebar-groups.js';
-import { PRIMARY_FEED_ID, clearSplitDrag, getSplitDrag } from '../lib/split-layout.js';
 import { detectProvider } from '../providers/index.js';
-import { renderSplitHeaderDropBar } from './feed-split-overlay.js';
 import { renderFeedTitleBar } from './feedbar.js';
 import { personaAccentColor } from './persona-avatar.js';
 import { badge, dot, headerDivider, icon, miniBtn, uiIcon, viewModeToggle } from './primitives.js';
@@ -45,19 +42,10 @@ export const renderThreadBar = (ctx) => {
     nativeState: insp?.address === activeTarget?.address ? insp : null,
   });
 
-  const splitDrag = getSplitDrag({ shared });
-  const splitDeps = { layout, run, shared, setShared, allSpaces: spaces(), allPanes: ctx.allPanes, allAgents: ctx.allAgents, liveTerminals: ctx.liveTerminals };
-  const dropBar = splitDrag ? renderSplitHeaderDropBar({
-    paneId: PRIMARY_FEED_ID, drag: splitDrag, t,
-    onDrop: (zone, drag, cx) => applySplitDrop(view, PRIMARY_FEED_ID, zone, drag, cx, { ...splitDeps, currentAddress: activeTarget?.address || '' }),
-    onCancel: (cx) => { clearSplitDrag({ setShared }); cx.notify(); },
-  }) : null;
-
   const tabRow = h_flex().w_full().h(40).min_w(0).px(10).gap(5).items_center().bg(t.chrome)
     .border_b(1).border_color(t.border).text_color(t.foreground).overflow_hidden()
     .on_mouse_up('left', (_e, cx) => clearDrag(view, cx))
-    .when(Boolean(dropBar), (e) => e.child(dropBar))
-    .when(!dropBar, (e) => e.child(h_flex().id('th-tabs-scroll').flex_1().min_w(0).h(36).gap(4).items_center().overflow_x_scroll()
+    .child(h_flex().id('th-tabs-scroll').flex_1().min_w(0).h(36).gap(4).items_center().overflow_x_scroll()
       .children(tabItems.map((it) => {
         const sel = activeTarget?.address === it.address;
         const p = personaMap.get(it.address);
@@ -118,7 +106,7 @@ export const renderThreadBar = (ctx) => {
       }))
       .child(h_flex().id('th-new-tab').tooltip('새 에이전트 / 터미널 열기').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
         .border(1).border_color(t.border).bg(t.surface).text_color(t.muted)
-        .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel)).child(uiIcon('plus', 12, t.muted)))))
+        .hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(() => openLauncherOverlay(channel)).child(uiIcon('plus', 12, t.muted))))
     .when(Boolean(liveDraft && activeTarget?.address), (e) => e.child(
       h_flex().id('th-live-draft').h(26).flex_shrink(0).px(6).gap(4).items_center().rounded(6)
         .bg(alpha(t.accent, 0.14)).border(1).border_color(alpha(t.accent, 0.5))
@@ -134,14 +122,6 @@ export const renderThreadBar = (ctx) => {
     .when(canPreview(), (e) => e.child(
       miniBtn('terminal-preview', 'Preview', false, t, (_ev, cx) => openPreview(view, cx), 'Windows 미디어/문서 미리보기')
     ))
-    .child(h_flex().id('th-split-r').tooltip('좌우 멀티 워크스페이스 터미널 분할').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
-      .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
-      .on_click((_ev, cx) => { cx.stop_propagation(); splitCurrentFeed(PRIMARY_FEED_ID, 'right', activeTarget?.address || '', cx, { ...splitDeps, slotMode: 'terminal' }); })
-      .child(uiIcon('columns-2', 12, t.muted)))
-    .child(h_flex().id('th-split-d').tooltip('상하 멀티 워크스페이스 터미널 분할').size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
-      .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
-      .on_click((_ev, cx) => { cx.stop_propagation(); splitCurrentFeed(PRIMARY_FEED_ID, 'bottom', activeTarget?.address || '', cx, { ...splitDeps, slotMode: 'terminal' }); })
-      .child(uiIcon('rows-2', 12, t.muted)))
     .child(headerDivider(t))
     .child(viewModeToggle('th', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
 

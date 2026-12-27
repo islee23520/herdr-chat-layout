@@ -14,8 +14,7 @@ import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
 import { effectiveSidebarWidth, groupSessionsByMachine, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { buildHerdrAgentsModel, buildHerdrSpacesModel } from '../lib/sidebar-herdr-model.js';
-import { buildScrubTargets, collectVisibleSidebarAgentOrder, endFocusScrub } from '../lib/sidebar-scrub.js';
-import { buildSplitPaneBadges } from '../lib/split-resolve.js';
+import { SIDEBAR_DEFAULT_PX, buildScrubTargets, collectVisibleSidebarAgentOrder, endFocusScrub, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
 import { badge, botAvatar, dot, uiIcon } from './primitives.js';
@@ -100,7 +99,6 @@ export const renderSidebar = (ctx) => {
   });
 
   const activeTab = shared('chat-layout.sidebar-tab') === 'agents' ? 'agents' : 'spaces';
-  const splitBadges = buildSplitPaneBadges(layout(), { shared, allAgents, allPanes });
   const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel });
   setAgentOrder(visibleOrder);
   setShared('chat-layout.visible-agent-order', visibleOrder);
@@ -131,8 +129,16 @@ export const renderSidebar = (ctx) => {
     .on_mouse_up('left', (_e, cx) => { clearDrag(view, cx); endFocusScrub(view); cx.notify(); })
     .on_size_change((sz, cx) => {
       const rawW = Math.round(Number(sz?.width) || 0);
-      if (rawW > 0 && Math.abs((view.rawSidebarWidth || 0) - rawW) >= 4) { view.rawSidebarWidth = rawW; setShared(SIDEBAR_WIDTH_KEY, rawW); }
       const w = effectiveSidebarWidth(sz?.width, settings()?.zoom);
+      if (shouldAutoHideSidebar(w, view)) {
+        view.rawSidebarWidth = SIDEBAR_DEFAULT_PX;
+        view.sidebarWidth = SIDEBAR_DEFAULT_PX;
+        setShared(SIDEBAR_WIDTH_KEY, SIDEBAR_DEFAULT_PX);
+        run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });
+        run('layout.hide', { id: 'sidebar' });
+        return;
+      }
+      if (rawW > 0 && Math.abs((view.rawSidebarWidth || 0) - rawW) >= 4) { view.rawSidebarWidth = rawW; setShared(SIDEBAR_WIDTH_KEY, rawW); }
       if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) { view.sidebarWidth = w; cx.notify(); }
     })
     .child(h_flex().h(40).flex_shrink(0).px(8).items_center().gap(3).min_w(0).overflow_hidden().border_b(1).border_color(t.border)
@@ -209,14 +215,14 @@ export const renderSidebar = (ctx) => {
             .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(channel); })
             .child(uiIcon('plus', 11.5, t.dim))))
         .child(renderHerdrSpacesSection({
-          view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors: shared('space.colors'), splitBadges,
+          view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors: shared('space.colors'),
         })))
       .when(activeTab === 'agents', (x) => x
         .child(h_flex().id('sec-agents-hdr').h(24).px(12).gap(6).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(agentsModel.needsCount > 0 ? `${agentsModel.needsCount} needs you` : '실행 중인 에이전트'))
           .child(div().flex_1()))
         .child(renderHerdrAgentsSection({
-          view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap, splitBadges,
+          view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap,
         }))))
     .when(Boolean(scrubRail), (el) => el.child(scrubRail))
     .child(h_flex().id('sidebar-machines-footer').tooltip('머신 · 메시 연결 상태 페이지 열기 · 스크롤로 세션 이동').h(32).flex_shrink(0).px(8).gap(4).items_center().min_w(0).overflow_hidden().cursor_pointer()

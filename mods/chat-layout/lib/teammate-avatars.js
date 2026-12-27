@@ -39,10 +39,22 @@ export const fnv1a32 = (input) => {
   return hash >>> 0;
 };
 
+export const fmix32 = (input) => {
+  let h = input >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h >>> 0;
+};
+
+export const hashTeammateSeed = (rawKey) => fmix32(fnv1a32(String(rawKey ?? '').trim().toLowerCase()));
+
 export const teammateForKey = (rawKey) => {
   const key = String(rawKey ?? '').trim().toLowerCase();
   if (!key) return TEAMMATE_CAST[0];
-  return TEAMMATE_CAST[fnv1a32(key) % TEAMMATE_CAST.length];
+  return TEAMMATE_CAST[hashTeammateSeed(key) % TEAMMATE_CAST.length];
 };
 
 export const resolveTeammateForSession = (sessionOrPersona, seedOffset = 0) => {
@@ -53,7 +65,7 @@ export const resolveTeammateForSession = (sessionOrPersona, seedOffset = 0) => {
   const addr = String(sessionOrPersona.address || sessionOrPersona.id || '').trim();
   const bare = bareAddr(addr);
   const seed = bare || String(sessionOrPersona.workspace || sessionOrPersona.spaceName || sessionOrPersona.displayName || sessionOrPersona.name || '').trim();
-  const baseIdx = seed ? (fnv1a32(seed.toLowerCase()) % TEAMMATE_CAST.length) : 0;
+  const baseIdx = seed ? (hashTeammateSeed(seed) % TEAMMATE_CAST.length) : 0;
   const off = Number.isInteger(seedOffset) && seedOffset > 0 ? seedOffset : (Number.isInteger(sessionOrPersona.seedOffset) ? sessionOrPersona.seedOffset : 0);
   return TEAMMATE_CAST[(baseIdx + off) % TEAMMATE_CAST.length];
 };

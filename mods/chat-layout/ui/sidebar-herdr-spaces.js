@@ -2,31 +2,19 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { layout, run, setShared, shared, spaces } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
-import { clearDrag, computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
+import { dragDirection, finishDrag, hoverDrag, startDrag, computeSpaceMoveTarget } from '../lib/drag-reorder.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha } from '../lib/format.js';
 import { reorderSpaceIds } from '../lib/agent-order.js';
-import { makeRoomAddress } from '../lib/project-room.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
-import { getGlobalViewMode } from '../lib/settings-store.js';
 import { setSpaceOrderAndSave } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { spaceMarkColor, spaceMarkGlyph } from '../lib/sidebar-herdr-model.js';
-import { PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, hasFeedSplits, setPaneTarget, startSplitDrag } from '../lib/split-layout.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { describeUnassignedTerminal } from '../lib/unassigned-hc.js';
 import { openLauncherOverlay } from './launcher.js';
-import { splitPaneNumberBadge } from './feed-split-overlay.js';
 import { dot, uiIcon } from './primitives.js';
 import { saveSidebarState } from './sidebar-projects.js';
-
-const spaceSplitPayload = (sp) => ({
-  kind: 'space',
-  address: sp.primaryAgent?.address || makeRoomAddress(sp.id, sp.cwd || ''),
-  spaceId: sp.id,
-  label: sp.name,
-  mode: getGlobalViewMode() === 'terminal' ? 'terminal' : 'chat',
-});
 
 const openHerdrSpace = (view, sp, cx) => {
   if (sp.isUnassigned && sp.unassignedTerminal) {
@@ -50,15 +38,6 @@ const openHerdrSpace = (view, sp, cx) => {
     emitFeedPulse(sp.primaryAgent.address, { focus: true });
     return;
   }
-  if (hasFeedSplits(layout()) && sp.id) {
-    const activePane = shared(SPLIT_ACTIVE_PANE_KEY) || PRIMARY_FEED_ID;
-    const roomAddr = sp.primaryAgent?.address || makeRoomAddress(sp.id, sp.cwd || '');
-    setPaneTarget(activePane, roomAddr, { shared, setShared });
-    setShared(TARGET_KEY, roomAddr);
-    emitFeedPulse(roomAddr, { focus: true });
-    cx.notify();
-    return;
-  }
   if (sp.space) {
     selectProjectRoom(view, sp.space, cx, {
       setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout,
@@ -70,12 +49,10 @@ const openHerdrSpace = (view, sp, cx) => {
 };
 
 export const renderHerdrSpacesSection = ({
-  view, t, col, model, activeTarget, doriSelected, spaceColors, splitBadges = null,
+  view, t, col, model, activeTarget, doriSelected, spaceColors,
 }) => {
   const spDrag = view.drag?.kind === 'space' ? view.drag : null;
   const allSpIds = model.groups.flatMap((g) => g.spaces.map((s) => s.id));
-  const isSplit = Boolean((splitBadges?.splitCount || 1) > 1);
-  const activePaneNum = splitBadges?.byPaneId?.get?.(splitBadges.activePaneId)?.index || 1;
   const rows = [];
 
   for (const grp of model.groups) {
@@ -110,12 +87,10 @@ export const renderHerdrSpacesSection = ({
     }
 
     for (const sp of grp.spaces) {
-      const paneBadges = isSplit ? (splitBadges?.bySpaceId?.get?.(sp.id) || []) : [];
       const isSelected = Boolean(!doriSelected && (
-        paneBadges.some((b) => b.active)
-        || (!isSplit && ((activeTarget?.spaceId && activeTarget.spaceId === sp.id)
-          || (activeTarget?.isRoom && String(activeTarget.address || '').startsWith(`room://${sp.id}`))
-          || (!activeTarget && sp.active)))
+        (activeTarget?.spaceId && activeTarget.spaceId === sp.id)
+        || (activeTarget?.isRoom && String(activeTarget.address || '').startsWith(`room://${sp.id}`))
+        || (!activeTarget && sp.active)
       ));
       const fill = spaceMarkColor(sp.id, sp.name, spaceColors);
       const glyph = spaceMarkGlyph(sp.name);
@@ -124,24 +99,14 @@ export const renderHerdrSpacesSection = ({
       const showLine = Boolean(spDrag && spDrag.overId === sp.id && spDrag.fromId !== sp.id && dir);
 
       rows.push(
-        h_flex().id(`hsp-row-${sp.id}`).tooltip(isSplit ? `클릭 시 포커스 페인 #${activePaneNum}에 열기 · 메인 화면으로 드래그해 새 분할 배치` : '클릭해 열기 · 메인 화면으로 드래그해 분할 배치').relative().h(sp.isWorktree ? 26 : 29).mx(6).px(7).gap(8).items_center().min_w(0).rounded(7).cursor_pointer()
+        h_flex().id(`hsp-row-${sp.id}`).tooltip('클릭해 열기 · 드래그해 순서 변경').relative().h(sp.isWorktree ? 26 : 29).mx(6).px(7).gap(8).items_center().min_w(0).rounded(7).cursor_pointer()
           .bg(isSelected ? t.selected : '#00000000')
           .hover((s) => s.bg(isSelected ? t.selected : t.hover))
           .when(isDragged, (e) => e.opacity(0.45))
           .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
           .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); view.openMenu('space', { id: sp.id }, cx); })
-          .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', sp.id, spaceSplitPayload(sp)); })
-          .on_mouse_move((ev, cx) => {
-            const sbRight = Number(view.rawSidebarWidth || view.sidebarWidth || 220) - 6;
-            if (view.drag?.kind === 'space' && view.drag?.meta && Number(ev?.position?.x) > sbRight) {
-              const payload = view.drag.meta;
-              clearDrag(view, cx);
-              startSplitDrag(payload, { setShared });
-              cx.notify();
-              return;
-            }
-            hoverDrag(view, 'space', sp.id, cx);
-          })
+          .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', sp.id); })
+          .on_mouse_move((_ev, cx) => hoverDrag(view, 'space', sp.id, cx))
           .on_mouse_up('left', (_e, cx) => {
             cx.stop_propagation();
             const res = finishDrag(view, 'space', sp.id, cx);
@@ -172,9 +137,6 @@ export const renderHerdrSpacesSection = ({
           ))
           .when(sp.agentCount > 1, (e) => e.child(
             div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.accent, 0.14)).text_size(9.5).font_semibold().text_color(t.muted).child(String(sp.agentCount))
-          ))
-          .when(paneBadges.length > 0, (e) => e.child(
-            h_flex().gap(2).flex_shrink(0).items_center().children(paneBadges.map((b) => splitPaneNumberBadge(b.index, b.active, t, true)))
           ))
           .when(sp.status === 'blocked', (e) => e.child(dot('blocked', t)))
       );

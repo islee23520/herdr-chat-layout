@@ -13,9 +13,7 @@ import { openRightPanel } from '../lib/right-drawer.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { deriveSessionTitle, formatSessionDisplayLabel } from '../lib/session-title.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
-import { startSplitDrag } from '../lib/split-layout.js';
 import { renderDoriHcFeedHeader } from './dori-hc-header.js';
-import { splitPaneNumberBadge } from './feed-split-overlay.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
@@ -147,47 +145,23 @@ export const renderFeedHeader = (ctx) => {
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground)).on_click(onClick)
       .child(spinning ? uiSpinner(11.5, t.accent) : uiIcon(iconName, 12, t.muted));
 
-  const splitCount = ctx.splitCount || 1;
   const pid = ctx.paneId || 'feed';
-  const paneNum = splitCount > 1 ? Math.max(1, (ctx.ids || []).indexOf(pid) + 1) : 0;
-  const beginMovePane = (_ev, cx) => {
-    cx.stop_propagation();
-    startSplitDrag({
-      kind: 'pane', sourcePaneId: pid, address: target?.address || '', spaceId: channel?.id || '',
-      label: spaceLabel || target?.name || pid, mode: 'chat',
-    }, { setShared });
-    cx.notify();
-  };
-  return h_flex().w_full().min_w(0).overflow_hidden().h(splitCount > 1 ? 32 : 40).flex_shrink(0).px(splitCount > 1 ? 8 : 12).gap(4).items_center()
+  return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(12).gap(4).items_center()
     .bg(t.chrome).border_b(1).border_color(t.border)
-    .when(paneNum > 0, (e) => e.child(splitPaneNumberBadge(paneNum, Boolean(ctx.isActivePane), t)))
-    .when(splitCount > 1, (e) => e.child(badge(`#${spaceLabel}`, t, Boolean(ctx.isActivePane)).max_w(108).truncate()))
     .child(leftArea)
     .when(Boolean(livePill), (e) => e.child(livePill))
     .when(Boolean(view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))
-    .when(splitCount === 1, (e) => e
-      .child(iconBtn(`feed-new-tab-${pid}`, '새 에이전트 / 터미널 열기', 'plus', () => openLauncherOverlay(channel)))
-      .child(iconBtn(`feed-resume-btn-${pid}`, '이전 세션 이어가기 (Ctrl+Shift+R)', 'clock', (_ev, cx) => {
-        cx.stop_propagation();
-        openLauncherOverlay(target && !isRoom ? target : channel, { mode: 'resume', activeAddress: !isRoom ? (target?.address || '') : '', activeProvider: ctx.provider || '' });
-      })))
+    .child(iconBtn(`feed-new-tab-${pid}`, '새 에이전트 / 터미널 열기', 'plus', () => openLauncherOverlay(channel)))
+    .child(iconBtn(`feed-resume-btn-${pid}`, '이전 세션 이어가기 (Ctrl+Shift+R)', 'clock', (_ev, cx) => {
+      cx.stop_propagation();
+      openLauncherOverlay(target && !isRoom ? target : channel, { mode: 'resume', activeAddress: !isRoom ? (target?.address || '') : '', activeProvider: ctx.provider || '' });
+    }))
     .when(Boolean(target?.address), (e) => e.child(iconBtn(`refresh-chat-${pid}`, '대화 및 상태 새로고침', 'rotate', (_ev, cx) => {
       if (isRoom) { view.refreshRoom?.(cx, true); return; }
       view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true);
     }, view.readingAddr === target.address)))
-    .when(Boolean(ctx.onSplitRight), (e) => e.child(iconBtn(`split-r-${pid}`, '좌우 분할 (멀티 워크스페이스 나란히 보기)', 'columns-2', (_ev, cx) => { cx.stop_propagation(); ctx.onSplitRight(cx); })))
-    .when(Boolean(ctx.onSplitDown), (e) => e.child(iconBtn(`split-d-${pid}`, '상하 분할 (위아래로 보기)', 'rows-2', (_ev, cx) => { cx.stop_propagation(); ctx.onSplitDown(cx); })))
-    .when(splitCount > 1, (e) => e
-      .child(h_flex().id(`split-move-${pid}`).tooltip('드래그/클릭해 다른 페인 위치로 이동 · 교환').size(24).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
-        .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
-        .on_mouse_down('left', beginMovePane)
-        .child(uiIcon('grip-vertical', 12, t.muted)))
-      .child(iconBtn(`split-close-${pid}`, '현재 분할 페인 닫기', 'x', (_ev, cx) => { cx.stop_propagation(); ctx.onClosePane?.(cx); })))
     .child(headerDivider(t))
-    .child(viewModeToggle(`feed-${pid}`, splitCount > 1 ? 'chat' : getGlobalViewMode(), (mode, cx) => {
-      if (splitCount > 1) { if (mode === 'terminal') ctx.onTogglePaneMode?.('terminal', cx); return; }
-      view.setViewMode(mode, cx);
-    }, t));
+    .child(viewModeToggle(`feed-${pid}`, getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
 };
 
 export const renderFeedTitleBar = (ctx) => {
