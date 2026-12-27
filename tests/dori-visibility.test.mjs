@@ -176,6 +176,34 @@ describe('HCL-HIDE-DORI visibility rules', () => {
     assert.equal(classifySpaceVisibility({ tabItems: [], subItems: [], hiddenAddrs: new Set(['x']) }).hidden, false);
   });
 
+  it('propagates hidden Dori ownership across hex machine-ID parent references without colliding across distinct known machines', () => {
+    const t0 = 1798100000000;
+    const doriInfo = {
+      detected: true,
+      machine: 'hub-node',
+      managedRoles: [{ role: 'lead', rawId: 't9p', ref: 'hc:t9p' }],
+      rolesMtimeMs: t0,
+    };
+    const liveTerminals = [
+      { address: 'hub-node/t9p', state: 'live', name: 'lead', agent: 'omo', created_ms: t0 - 2000 },
+      { address: 't1gg', state: 'live', name: 'maintainer', parent: '2bd8912b3765d52159296713641ab30c/t9p', agent: 'antigravity', created_ms: t0 - 1000 },
+      { address: 'worker-b/t9p', state: 'live', name: 'unrelated-worker', agent: 'agy', created_ms: t0 - 1000 },
+      { address: 'worker-b/t99', state: 'live', name: 'worker-child', parent: 'worker-b/t9p', agent: 'agy', created_ms: t0 - 500 },
+    ];
+    const hidden = collectDoriManagedAddresses({
+      doriInfo,
+      liveTerminals,
+      machineList: [
+        { id: '2bd8912b3765d52159296713641ab30c', name: 'hub-node' },
+        { id: '99999999999999999999999999999999', name: 'worker-b' },
+      ],
+    });
+    assert.equal(hidden.has('hub-node/t9p'), true);
+    assert.equal(hidden.has('t1gg'), true);
+    assert.equal(hidden.has('worker-b/t9p'), false);
+    assert.equal(hidden.has('worker-b/t99'), false);
+  });
+
   it('dori_hc.py exposes rolesMtimeMs and explicit lane ownership fields cleanly', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-dorihc-'));
     try {

@@ -12,7 +12,9 @@ import {
   buildScrubTargets,
   collectVisibleSidebarAgentOrder,
   endFocusScrub,
+  resolveScrubEntryAtY,
   startFocusScrub,
+  stepFocusByWheel,
   stepFocusScrub,
 } from '../mods/chat-layout/lib/sidebar-scrub.js';
 
@@ -145,4 +147,41 @@ test('sidebar focus scrub builds ordered targets and deduplicates drag glide tra
   assert.equal(stepFocusScrub(view, 'remote-a/t9'), true);
   assert.equal(endFocusScrub(view), true);
   assert.equal(stepFocusScrub(view, 't1'), false);
+
+  assert.equal(resolveScrubEntryAtY(entries, 0, 90)?.address, 'dori://local');
+  assert.equal(resolveScrubEntryAtY(entries, 45, 90)?.address, 't1');
+  assert.equal(resolveScrubEntryAtY(entries, 89, 90)?.address, 'remote-a/t9');
+
+  const wheelView = {};
+  // Small delta below threshold accumulates, crosses on second tick -> moves down (deltaY < 0 -> next)
+  assert.equal(stepFocusByWheel(wheelView, 0, -8, entries, 'dori://local', 1000), null);
+  assert.equal(stepFocusByWheel(wheelView, 0, -8, entries, 'dori://local', 1020)?.address, 't1');
+  // Momentum within cooldown is ignored
+  assert.equal(stepFocusByWheel(wheelView, 0, -30, entries, 't1', 1060), null);
+  // After cooldown, horizontal scroll right (deltaX < 0 -> next) steps cleanly
+  assert.equal(stepFocusByWheel(wheelView, -20, 0, entries, 't1', 1200)?.address, 'remote-a/t9');
+  // Clamp at end, then scroll up (deltaY > 0 -> prev) moves back
+  assert.equal(stepFocusByWheel(wheelView, 0, -20, entries, 'remote-a/t9', 1400), null);
+  assert.equal(stepFocusByWheel(wheelView, 0, 20, entries, 'remote-a/t9', 1600)?.address, 't1');
+});
+
+test('buildHerdrAgentsModel folds children referenced by hostname alias or hex machine ID and omits hidden Dori children', () => {
+  const chatAgents = [
+    { address: 't150', space: 'sp1', space_name: 'app-a', pane: 'p1', status: 'working', program: { agent: true, name: 'AGY' } },
+    { address: 'remote-a/t9n', space: 'sp1', space_name: 'app-a', pane: 'p2', status: 'working', program: { agent: true, name: 'AGY' } },
+  ];
+  const liveTerminals = [
+    { address: 't150', state: 'live', status: 'working' },
+    { address: 'remote-a/t9n', parent: 'workstation-alias/t150', state: 'live', status: 'working', name: 'deploy-child' },
+    { address: 't1gg', parent: '2bd8912b3765d52159296713641ab30c/t9p', state: 'live', status: 'done', name: 'dori-child' },
+  ];
+  const model = buildHerdrAgentsModel({
+    chatAgents,
+    liveTerminals,
+    hiddenAddrs: new Set(['t1gg']),
+    machineList: [{ id: '2bd8912b3765d52159296713641ab30c', name: 'remote-a' }],
+  });
+  assert.equal(model.totalAgents, 1);
+  assert.equal(model.groups[0].items[0].address, 't150');
+  assert.deepEqual(model.groups[0].items[0].subs.map((s) => s.address), ['remote-a/t9n']);
 });

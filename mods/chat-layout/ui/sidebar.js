@@ -22,7 +22,7 @@ import { renderHerdrAgentsSection } from './sidebar-herdr-agents.js';
 import { renderHerdrSpacesSection } from './sidebar-herdr-spaces.js';
 import { SEARCH_PLACEHOLDER, renderSearchBar, sidebarDeps } from './sidebar-projects.js';
 import { isCompactSidebar, renderSidebarRail } from './sidebar-rail.js';
-import { renderSessionScrubRail } from './sidebar-scrub.js';
+import { handleSidebarWheelFocus, renderSessionScrubRail } from './sidebar-scrub.js';
 
 export const initSidebarControls = (view, cx, deps = {}) => {
   if (!view.sidebarHydrated) {
@@ -63,7 +63,8 @@ export const renderSidebar = (ctx) => {
   const sem = semanticTokens(t);
   const dori = shared(DORI_INFO_KEY);
   const doriHcData = shared(DORI_FEED_KEY)?.hc || null;
-  const hiddenDoriAddrs = collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals });
+  const machineList = machines();
+  const hiddenDoriAddrs = collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList });
   const spaceList = spaces();
   const sidebarState = normalizeSidebarState(shared(SIDEBAR_STATE_KEY));
   const spaceOrder = sidebarState.spaceOrder || [];
@@ -93,10 +94,10 @@ export const renderSidebar = (ctx) => {
   const archivedSet = new Set(sidebarState.archived.map((e) => e.key));
   const changedMap = trackAgentChanges(view, chatAgents);
   const spacesModel = buildHerdrSpacesModel({
-    machineList: machines(), spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, query,
+    machineList, spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, query,
   });
   const agentsModel = buildHerdrAgentsModel({
-    chatAgents, liveTerminals, paneMap, pins, pinOverrides: view.pinOverrides, spacesModel, query, changedMap,
+    chatAgents, liveTerminals, paneMap, pins, pinOverrides: view.pinOverrides, spacesModel, hiddenAddrs: hiddenDoriAddrs, machineList, query, changedMap,
   });
 
   const activeTab = shared('chat-layout.sidebar-tab') === 'agents' ? 'agents' : 'spaces';
@@ -166,6 +167,10 @@ export const renderSidebar = (ctx) => {
           .child(uiIcon('sparkles', 12, t.accent))
       )))
     .when(searchOpen, (e) => e.child(renderSearchBar(view.sidebarSearchInput, t, (cx) => toggleSearch(view, cx))))
+    .child(h_flex().id('sb-mode-tabs').tooltip('스크롤(휠)로 세션 포커스 이동').flex_shrink(0).mx(6).mt(4).mb(2).p(2).gap(2).rounded(8).bg(t.surface).border(1).border_color(t.border)
+      .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
+      .child(segTab('sb-tab-spaces', 'Spaces', spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); cx.notify(); }))
+      .child(segTab('sb-tab-agents', 'Agents', agentsModel.totalAgents, activeTab === 'agents', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'agents'); cx.notify(); }, agentsModel.needsCount)))
     .child(h_flex().flex_1().min_h(0).w_full().min_w(0).overflow_hidden()
       .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).min_w(0).overflow_hidden().overflow_y_scrollbar().pb(12)
       .when(Boolean(doriTarget), (el) => el
@@ -196,9 +201,6 @@ export const renderSidebar = (ctx) => {
             .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(s.title || s.key))
             .when(Boolean(s.roleLabel), (e) => e.child(badge(s.roleLabel, t, isSel).max_w(58).truncate()));
         }))))
-      .child(h_flex().id('sb-mode-tabs').flex_shrink(0).mx(6).mt(6).mb(4).p(2).gap(2).rounded(8).bg(t.surface).border(1).border_color(t.border)
-        .child(segTab('sb-tab-spaces', 'Spaces', spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); cx.notify(); }))
-        .child(segTab('sb-tab-agents', 'Agents', agentsModel.totalAgents, activeTab === 'agents', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'agents'); cx.notify(); }, agentsModel.needsCount)))
       .when(activeTab === 'spaces', (x) => x
         .child(h_flex().id('sec-spaces-hdr').h(24).px(12).gap(5).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child('머신별 스페이스'))

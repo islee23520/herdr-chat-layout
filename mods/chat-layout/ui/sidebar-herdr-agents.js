@@ -102,7 +102,7 @@ export const renderHerdrAgentsSection = ({
         ? `· ${item.detail}`
         : '';
       const subKey = `herdr-sub:${item.address}`;
-      const subsFolded = item.subs.length > 0 && isCollapsed(col, subKey, false);
+      const subsFolded = item.subs.length > 0 && isCollapsed(col, subKey, true);
       const elapsed = formatElapsedShort(item.sinceMs, now);
       const pane = item.paneId ? paneMap.get(item.paneId) : null;
       const persona = resolveSessionPersona(
@@ -157,7 +157,7 @@ export const renderHerdrAgentsSection = ({
           .when(item.subs.length > 0, (e) => e.child(
             h_flex().id(`hag-fold-${item.address}`).h(18).px(4).gap(2).rounded(4).items_center().flex_shrink(0).cursor_pointer()
               .text_size(10).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
-              .on_click((_ev, cx) => { cx.stop_propagation(); toggleCollapsed(col, subKey, false); cx.notify(); })
+              .on_click((_ev, cx) => { cx.stop_propagation(); toggleCollapsed(col, subKey, true); cx.notify(); })
               .child(uiIcon(subsFolded ? 'chevron-right' : 'chevron-down', 10, t.dim))
               .when(subsFolded, (x) => x.child(String(item.subs.length)))
           ))

@@ -2,8 +2,61 @@ import { bareAddr } from './format.js';
 
 const REUSE_GRACE_MS = 60000;
 const CREATED_DRIFT_MS = 5000;
+const HEX_ID_RE = /^[0-9a-f]{16,}$/i;
 
 const normMach = (addr) => (String(addr || '').includes('/') ? String(addr).split('/')[0] : '');
+
+export const buildParentIndex = (liveTerminals = [], machineList = []) => {
+  const knownAddrs = new Set();
+  const bareIndex = new Map();
+  const knownMachines = new Set();
+  const machineIdToName = new Map();
+  for (const m of Array.isArray(machineList) ? machineList : []) {
+    const name = String(m?.name || '').trim();
+    const id = String(m?.id || m?.machine_id || '').trim();
+    if (name) knownMachines.add(name);
+    if (id) machineIdToName.set(id, name);
+  }
+  for (const tm of Array.isArray(liveTerminals) ? liveTerminals : []) {
+    const addr = String(tm?.address || '').trim();
+    if (!addr) continue;
+    knownAddrs.add(addr);
+    const mach = normMach(addr);
+    if (mach) knownMachines.add(mach);
+    const b = bareAddr(addr);
+    if (b) {
+      if (!bareIndex.has(b)) bareIndex.set(b, []);
+      bareIndex.get(b).push(addr);
+    }
+  }
+  return { knownAddrs, bareIndex, knownMachines, machineIdToName };
+};
+
+export const resolveParentAddress = (rawParent, termAddr, index, doriMach = null) => {
+  const pDirect = String(rawParent || '').trim();
+  if (!pDirect || !index) return '';
+  const { knownAddrs, bareIndex, knownMachines, machineIdToName } = index;
+  if (knownAddrs.has(pDirect)) return pDirect;
+  const pQual = qualifyAddr(pDirect, normMach(termAddr) || doriMach);
+  if (pQual && knownAddrs.has(pQual)) return pQual;
+  const slash = pDirect.indexOf('/');
+  const prefix = slash > 0 ? pDirect.slice(0, slash) : '';
+  const bare = bareAddr(pDirect);
+  if (prefix && bare && machineIdToName.has(prefix)) {
+    const mappedMach = machineIdToName.get(prefix);
+    const mapped = mappedMach ? `${mappedMach}/${bare}` : bare;
+    if (knownAddrs.has(mapped)) return mapped;
+    if (knownAddrs.has(bare)) return bare;
+  }
+  const matches = bare ? (bareIndex.get(bare) || []) : [];
+  if (matches.length === 1) {
+    const only = matches[0];
+    if (!prefix || HEX_ID_RE.test(prefix) || !knownMachines.has(prefix) || normMach(only) === prefix) {
+      return only;
+    }
+  }
+  return '';
+};
 
 const qualifyAddr = (rawRef, doriMachine) => {
   const s = String(rawRef || '').trim().replace(/^(?:hc|herdr|omo|tmux|kitty):/i, '').trim();
@@ -67,7 +120,7 @@ const matchTermForRef = (addr, doriMach, liveByAddr, liveByBareOnMach) => {
   return null;
 };
 
-export const collectDoriManagedAddresses = ({ doriInfo = null, hcData = null, liveTerminals = [] } = {}) => {
+export const collectDoriManagedAddresses = ({ doriInfo = null, hcData = null, liveTerminals = [], machineList = [] } = {}) => {
   const hidden = new Set();
   const doriMach = String(doriInfo?.machine || '').trim() || null;
   const liveList = (Array.isArray(liveTerminals) ? liveTerminals : []).filter((tm) => tm?.address);
@@ -113,6 +166,17 @@ export const collectDoriManagedAddresses = ({ doriInfo = null, hcData = null, li
   }
 
   if (hidden.size > 0 && liveList.length > 0) {
+    const idx = buildParentIndex(liveList, machineList);
+    for (const addr of hidden) {
+      if (!idx.knownAddrs.has(addr)) {
+        idx.knownAddrs.add(addr);
+        const b = bareAddr(addr);
+        if (b) {
+          if (!idx.bareIndex.has(b)) idx.bareIndex.set(b, []);
+          if (!idx.bareIndex.get(b).includes(addr)) idx.bareIndex.get(b).push(addr);
+        }
+      }
+    }
     let changed = true;
     while (changed) {
       changed = false;
@@ -120,7 +184,8 @@ export const collectDoriManagedAddresses = ({ doriInfo = null, hcData = null, li
         if (hidden.has(tm.address) || !tm.parent) continue;
         const pDirect = String(tm.parent).trim();
         const pQual = qualifyAddr(pDirect, normMach(tm.address) || doriMach);
-        if (hidden.has(pDirect) || (pQual && hidden.has(pQual))) {
+        const pRes = resolveParentAddress(pDirect, tm.address, idx, doriMach);
+        if (hidden.has(pDirect) || (pQual && hidden.has(pQual)) || (pRes && hidden.has(pRes))) {
           hidden.add(tm.address);
           changed = true;
         }

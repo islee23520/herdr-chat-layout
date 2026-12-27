@@ -102,7 +102,7 @@ export const groupSessionsByMachine = ({
   machineList = [], spaceList = [], allPanes = [], allAgents = [], liveTerminals = [],
   doriInfo = null, doriHcData = null, hiddenAddrs = null,
 } = {}) => {
-  const hidden = hiddenAddrs || collectDoriManagedAddresses({ doriInfo, hcData: doriHcData, liveTerminals });
+  const hidden = hiddenAddrs || collectDoriManagedAddresses({ doriInfo, hcData: doriHcData, liveTerminals, machineList });
   const baseMachines = buildMachineOptions(machineList);
   const byId = new Map();
   for (const m of baseMachines) {

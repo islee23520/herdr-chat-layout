@@ -1,4 +1,4 @@
-import { agents, focused, layout, panes, run, setShared, shared, spaces, terminals } from 'herdr';
+import { agents, focused, layout, machines, panes, run, setShared, shared, spaces, terminals } from 'herdr';
 import { orderAgentsBySpaceOrder } from './agent-order.js';
 import {
   DORI_FEED_KEY, SIDEBAR_STATE_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, describeAgent, filterNavigableAgents, isExplicitTargetFresh, markExplicitTarget, resolveTargetItem,
@@ -14,7 +14,7 @@ export const stepAgentTarget = (view, cx, delta, applyTargetView, getCurrentTarg
   const allP = panes(), live = terminals().filter((tm) => tm.state === 'live');
   const paneMap = new Map(allP.map((p) => [p.pane, p]));
   const doriInfo = shared(DORI_INFO_KEY);
-  const hidden = collectDoriManagedAddresses({ doriInfo, hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals: live });
+  const hidden = collectDoriManagedAddresses({ doriInfo, hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals: live, machineList: machines() });
   const rawItems = filterNavigableAgents(agents(), allP, live).filter((a) => !hidden.has(a.address)).map((a) => describeAgent(a, paneMap));
   const savedOrder = shared(SIDEBAR_STATE_KEY)?.spaceOrder || [];
   const fallbackItems = orderAgentsBySpaceOrder(rawItems, spaces(), allP, savedOrder);

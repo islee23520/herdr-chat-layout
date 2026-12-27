@@ -1,5 +1,6 @@
 import { normalizeMachine } from './launcher.js';
 import { isRealAgent } from './channels.js';
+import { buildParentIndex, resolveParentAddress } from './dori-visibility.js';
 
 export const SPACE_MARK_COLORS = ['#22a99a', '#e3814f', '#5b8def', '#8b7cf6', '#3fae6a', '#d9649a'];
 export const SPACE_COLOR_MAP = {
@@ -169,6 +170,8 @@ export const buildHerdrAgentsModel = ({
   pins = [],
   pinOverrides = null,
   spacesModel = null,
+  hiddenAddrs = new Set(),
+  machineList = [],
   query = '',
   changedMap = {},
   now = Date.now(),
@@ -176,6 +179,7 @@ export const buildHerdrAgentsModel = ({
   const q = String(query || '').trim().toLowerCase();
   const termByAddr = new Map();
   for (const tm of liveTerminals) if (tm?.address) termByAddr.set(tm.address, tm);
+  const parentIdx = buildParentIndex(liveTerminals, machineList);
   const pinSet = new Set();
   for (const p of Array.isArray(pins) ? pins : []) {
     if (p?.id) pinSet.add(String(p.id));
@@ -193,15 +197,25 @@ export const buildHerdrAgentsModel = ({
     }
   }
 
-  const buildTree = (parentAddr, depth = 0) => {
+  const childrenByParent = new Map();
+  for (const k of liveTerminals) {
+    if (!k?.address || k.state !== 'live' || !k.parent || hiddenAddrs.has(k.address)) continue;
+    const pAddr = resolveParentAddress(k.parent, k.address, parentIdx) || String(k.parent).trim();
+    if (!pAddr || pAddr === k.address) continue;
+    if (!childrenByParent.has(pAddr)) childrenByParent.set(pAddr, []);
+    childrenByParent.get(pAddr).push(k);
+  }
+
+  const buildTree = (parentAddr, depth = 0, seen = new Set([parentAddr])) => {
     if (depth > 3) return [];
-    const kids = liveTerminals.filter((k) => k?.parent === parentAddr && k?.state === 'live');
+    const kids = (childrenByParent.get(parentAddr) || []).filter((k) => !seen.has(k.address));
     return kids.flatMap((k, i) => {
+      seen.add(k.address);
       const last = i === kids.length - 1;
       const rawSt = listed.has(k.address) ? listed.get(k.address) : (k.status === 'error' ? 'blocked' : (k.status === 'done' ? 'idle' : (k.status || 'idle')));
       return [
         { terminal: k, address: k.address, name: k.name || k.template || k.program?.name || k.address, status: rawSt, isLast: last, depth, hasPane: listed.has(k.address) },
-        ...buildTree(k.address, depth + 1),
+        ...buildTree(k.address, depth + 1, seen),
       ];
     });
   };

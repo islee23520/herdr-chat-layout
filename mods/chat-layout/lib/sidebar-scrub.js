@@ -84,3 +84,49 @@ export const endFocusScrub = (view) => {
   view.focusScrub = null;
   return true;
 };
+
+export const resolveScrubEntryAtY = (entries, localY, height) => {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  const h = Number(height) || 0;
+  const y = Number(localY);
+  if (h <= 0 || !Number.isFinite(y)) return null;
+  const ratio = Math.max(0, Math.min(0.9999, y / h));
+  const idx = Math.floor(ratio * entries.length);
+  return entries[Math.max(0, Math.min(entries.length - 1, idx))] || null;
+};
+
+export const stepFocusByWheel = (
+  view,
+  deltaX,
+  deltaY,
+  entries,
+  activeKey,
+  now = Date.now(),
+  opts = {},
+) => {
+  if (!view || !Array.isArray(entries) || entries.length < 2) return null;
+  const dx = Number(deltaX) || 0;
+  const dy = Number(deltaY) || 0;
+  const raw = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
+  if (raw === 0) return null;
+  const threshold = Number(opts.threshold) > 0 ? Number(opts.threshold) : 14;
+  const cooldownMs = Number(opts.cooldownMs) >= 0 ? Number(opts.cooldownMs) : 110;
+  const resetMs = Number(opts.resetMs) > 0 ? Number(opts.resetMs) : 280;
+  const keyOf = typeof opts.keyOf === 'function' ? opts.keyOf : ((e) => e?.address || e?.id || '');
+  const st = view.focusWheel || (view.focusWheel = { acc: 0, lastAt: 0, steppedAt: 0 });
+  if (now - st.lastAt > resetMs || (st.acc !== 0 && st.acc * raw < 0)) st.acc = 0;
+  st.lastAt = now;
+  if (now - st.steppedAt < cooldownMs) return null;
+  st.acc += raw;
+  if (Math.abs(st.acc) < threshold) return null;
+  const dir = st.acc < 0 ? 1 : -1;
+  st.acc = 0;
+  st.steppedAt = now;
+  const curIdx = entries.findIndex((e) => keyOf(e) === activeKey || (activeKey === '' && e?.active));
+  const baseIdx = curIdx >= 0 ? curIdx : 0;
+  const nextIdx = opts.wrap
+    ? (baseIdx + dir + entries.length) % entries.length
+    : Math.max(0, Math.min(entries.length - 1, baseIdx + dir));
+  if (nextIdx === baseIdx && curIdx >= 0) return null;
+  return entries[nextIdx] || null;
+};
