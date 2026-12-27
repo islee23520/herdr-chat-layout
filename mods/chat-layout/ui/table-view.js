@@ -63,13 +63,13 @@ const capLineTokens = (toks) => {
   return [...head, { kind: 'text', text: tailText }];
 };
 
-const renderCellToken = (tok, id, t, mono, selCtx) => {
+const renderCellToken = (tok, id, t, mono, selCtx, dark) => {
   if (tok.kind === 'bold') return div().font_semibold().text_color(t.foreground).child(tok.text);
   if (tok.kind === 'italic') return div().italic().child(tok.text);
   if (tok.kind === 'strike') return div().line_through().text_color(t.muted).child(tok.text);
   if (tok.kind === 'code') {
-    return div().px(4).py(1).rounded(3).bg(alpha(t.raised, 0.9))
-      .border(1).border_color(alpha(t.border, 0.65)).font_family(mono).text_size(10.5).text_color(t.accent).child(tok.text);
+    return div().px(5).py(1).rounded(4).bg(alpha(t.foreground, dark ? 0.08 : 0.06))
+      .font_family(mono).text_size(10.5).text_color(t.foreground).child(tok.text);
   }
   if (tok.kind === 'link') {
     return div().id(id).cursor_pointer().underline().text_color(t.accent)
@@ -85,37 +85,38 @@ const applyAlign = (el, align, isFlex = false) => {
   return el;
 };
 
-const renderSingleLine = (rawToks, align, idPrefix, tag, ci, li, t, mono, selCtx) => {
+const renderSingleLine = (rawToks, align, idPrefix, tag, ci, li, t, mono, selCtx, dark) => {
   if (rawToks.length === 1) {
     const tok = rawToks[0];
     if (tok.kind === 'text') return applyAlign(div().w_full().min_w(0).overflow_hidden(), align, false).child(tok.text || ' ');
-    return applyAlign(renderCellToken(tok, `${idPrefix}-l-${tag}-${ci}-${li}-0`, t, mono, selCtx), align, false);
+    return applyAlign(renderCellToken(tok, `${idPrefix}-l-${tag}-${ci}-${li}-0`, t, mono, selCtx, dark), align, false);
   }
   const toks = capLineTokens(rawToks);
   const row = applyAlign(h_flex().w_full().min_w(0).flex_wrap().items_center().gap_y(1), align, true);
-  return row.children(toks.map((tok, ti) => renderCellToken(tok, `${idPrefix}-l-${tag}-${ci}-${li}-${ti}`, t, mono, selCtx)));
+  return row.children(toks.map((tok, ti) => renderCellToken(tok, `${idPrefix}-l-${tag}-${ci}-${li}-${ti}`, t, mono, selCtx, dark)));
 };
 
-const renderCellContent = (lines, fallback, align, isHeader, ri, ci, idPrefix, t, mono, selCtx, allowRich) => {
+const renderCellContent = (lines, fallback, align, isHeader, ri, ci, idPrefix, t, mono, selCtx, allowRich, dark) => {
   const isPlain = !allowRich || !Array.isArray(lines) || lines.length === 0
     || (lines.length === 1 && lines[0].length === 1 && lines[0][0].kind === 'text');
-  const fg = isHeader ? t.foreground : (ri % 2 === 1 ? t.foreground : alpha(t.foreground, 0.92));
+  const fg = isHeader ? t.muted : t.foreground;
+  const sz = isHeader ? 10.5 : 11.5;
   if (isPlain) {
     const text = (Array.isArray(lines) && lines.length === 1 && lines[0].length === 1 && lines[0][0].kind === 'text')
       ? lines[0][0].text : (fallback ?? '');
-    let el = div().w_full().min_w(0).overflow_hidden().text_size(11.5).text_color(fg);
-    if (isHeader) el = el.font_semibold();
+    let el = div().w_full().min_w(0).overflow_hidden().text_size(sz).text_color(fg);
+    if (isHeader) el = el.font_medium();
     return applyAlign(el, align, false).child(text);
   }
   const tag = isHeader ? 'h' : ri;
   if (lines.length === 1) {
-    let el = renderSingleLine(lines[0], align, idPrefix, tag, ci, 0, t, mono, selCtx).text_size(11.5);
-    if (isHeader) el = el.font_semibold();
+    let el = renderSingleLine(lines[0], align, idPrefix, tag, ci, 0, t, mono, selCtx, dark).text_size(sz).text_color(fg);
+    if (isHeader) el = el.font_medium();
     return el;
   }
-  let col = v_flex().w_full().min_w(0).overflow_hidden().gap(2).text_size(11.5).text_color(fg);
-  if (isHeader) col = col.font_semibold();
-  return col.children(lines.map((rawToks, li) => renderSingleLine(rawToks, align, idPrefix, tag, ci, li, t, mono, selCtx)));
+  let col = v_flex().w_full().min_w(0).overflow_hidden().gap(2).text_size(sz).text_color(fg);
+  if (isHeader) col = col.font_medium();
+  return col.children(lines.map((rawToks, li) => renderSingleLine(rawToks, align, idPrefix, tag, ci, li, t, mono, selCtx, dark)));
 };
 
 export const renderSelectableText = (id, text, t, selCtx = null) =>
@@ -133,21 +134,21 @@ export const renderCodeBlock = (idPrefix, block, t, selCtx = null) => {
   const scrollId = `${idPrefix}-csc`;
   const copied = Boolean(selCtx?.view && selCtx.view.copiedId === idPrefix);
 
-  return v_flex().id(idPrefix).relative().w_full().min_w(0).overflow_hidden().rounded(6)
-    .border(1).border_color(t.border).bg(t.background)
-    .child(h_flex().w_full().min_w(0).px(10).py(4).gap(6).items_center().bg(t.raised).border_b(1).border_color(t.border)
-      .child(div().flex_1().min_w(0).truncate().text_size(10).font_semibold().text_color(t.muted).child(lang))
-      .child(h_flex().id(`${idPrefix}-cp`).px(6).py(2).gap(4).rounded(4).cursor_pointer().flex_shrink(0).items_center()
-        .text_size(9.5).text_color(copied ? sem.done : t.muted)
+  return v_flex().id(idPrefix).relative().w_full().min_w(0).overflow_hidden().rounded(8)
+    .border(1).border_color(alpha(t.border, 0.6)).bg(t.surface)
+    .child(h_flex().w_full().min_w(0).px(11).py(5).gap(6).items_center().bg('#00000000').border_b(1).border_color(alpha(t.border, 0.45))
+      .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.muted).child(lang))
+      .child(h_flex().id(`${idPrefix}-cp`).px(5).py(2).gap(4).rounded(4).cursor_pointer().flex_shrink(0).items_center()
+        .text_size(9.5).text_color(copied ? sem.done : t.dim)
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); copyTextToClipboard(selCtx?.view || null, idPrefix, code, cx); })
-        .child(uiIcon(copied ? 'check' : 'copy', 10, copied ? sem.done : t.muted))
+        .child(uiIcon(copied ? 'check' : 'copy', 10, copied ? sem.done : t.dim))
         .child(copied ? '복사됨' : '복사')))
-    .child(v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().px(10).pt(7).pb(14)
+    .child(v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().px(11).pt(8).pb(14)
       .child(v_flex().w(codeW).min_w_full().flex_shrink(0).gap(isStruct ? 0 : 1).font_family(mono)
         .children(shown.map((line) => div().whitespace_nowrap().text_size(11.5).text_color(t.foreground).child(line || ' ')))
         .when(omitted > 0, (e) => e.child(div().pt(4).text_size(10).text_color(t.dim).child(`+${omitted}줄 생략 · 복사로 전체 확인`)))))
-    .child(div().absolute().left(0).right(0).bottom(0).h(10).bg(t.raised).border_t(1).border_color(alpha(t.border, 0.5))
+    .child(div().absolute().left(0).right(0).bottom(0).h(10).bg(t.surface).border_t(1).border_color(alpha(t.border, 0.4))
       .child(Scrollbar.horizontal(scrollId).mode('always')));
 };
 
@@ -182,19 +183,19 @@ export const renderGfmTable = (idPrefix, block, t, selCtx = null) => {
     let box = !scrollable && ci === headerCells.length - 1
       ? h_flex().flex_1().min_w(0)
       : h_flex().w(widths[ci] || 96).min_w(0).flex_shrink(0);
-    box = box.overflow_hidden().px(9).py(isHeader ? 7 : 6).items_start();
-    if (ci > 0) box = box.border_l(1).border_color(alpha(t.border, 0.55));
+    box = box.overflow_hidden().py(isHeader ? 7 : 9).items_start();
+    box = ci === 0 ? box.pl(2).pr(10) : (ci === headerCells.length - 1 ? box.pl(10).pr(2) : box.px(10));
     box = applyAlign(box, align, true);
     const allowRich = richCellsUsed < MAX_RICH_CELLS_PER_TABLE;
     if (allowRich) richCellsUsed += 1;
-    return box.child(renderCellContent(tokLines, fallback, align, isHeader, ri, ci, idPrefix, t, mono, selCtx, allowRich));
+    return box.child(renderCellContent(tokLines, fallback, align, isHeader, ri, ci, idPrefix, t, mono, selCtx, allowRich, sem.dark));
   };
 
   const rowShell = (isHeader, ri) => {
     let row = scrollable ? h_flex().w(totalW).min_w_full() : h_flex().w_full().min_w_full();
-    if (isHeader) return row.bg(t.raised).border_b(1).border_color(t.border);
-    row = row.bg(ri % 2 === 1 ? alpha(t.raised, 0.6) : '#00000000');
-    if (ri > 0) row = row.border_t(1).border_color(alpha(t.border, 0.5));
+    if (isHeader) return row.bg('#00000000').border_b(1).border_color(alpha(t.border, 0.8));
+    row = row.bg('#00000000');
+    if (ri > 0) row = row.border_t(1).border_color(alpha(t.border, 0.45));
     return row;
   };
 
@@ -202,27 +203,26 @@ export const renderGfmTable = (idPrefix, block, t, selCtx = null) => {
     .child(rowShell(true, 0).children(headerCells.map((h, ci) => cell(h, headerTokens[ci], ci, true, 0))))
     .children(bodyRows.map((r, ri) => rowShell(false, ri).children(r.map((val, ci) => cell(val, bodyTokens[ri]?.[ci], ci, false, ri)))))
     .when(omitted > 0, (e) => e.child(
-      div().w_full().px(9).py(5).border_t(1).border_color(alpha(t.border, 0.5)).text_size(10).text_color(t.dim)
-        .child(`+${omitted}행 생략 · 상단 복사로 전체 확인`)
+      div().w_full().px(2).py(6).border_t(1).border_color(alpha(t.border, 0.45)).text_size(10).text_color(t.dim)
+        .child(`+${omitted}행 생략 · 복사로 전체 확인`)
     ));
 
-  return v_flex().id(idPrefix).relative().w_full().min_w(0).overflow_hidden().rounded(6)
-    .border(1).border_color(t.border).bg(t.background)
+  return v_flex().id(idPrefix).relative().w_full().min_w(0).overflow_hidden().bg('#00000000')
     .when(showHeader, (e) => e.child(
-      h_flex().w_full().min_w(0).px(9).py(4).gap(6).items_center().bg(t.raised).border_b(1).border_color(alpha(t.border, 0.75))
-        .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(captionText))
-        .child(h_flex().id(`${idPrefix}-cp`).px(6).py(2).gap(4).rounded(4).cursor_pointer().flex_shrink(0).items_center()
-          .text_size(9.5).text_color(copied ? sem.done : t.muted)
+      h_flex().w_full().min_w(0).px(2).pb(4).gap(6).items_center().bg('#00000000')
+        .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.dim).child(captionText))
+        .child(h_flex().id(`${idPrefix}-cp`).px(5).py(2).gap(4).rounded(4).cursor_pointer().flex_shrink(0).items_center()
+          .text_size(9.5).text_color(copied ? sem.done : t.dim)
           .hover((st) => st.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { cx.stop_propagation(); copyTextToClipboard(selCtx?.view || null, idPrefix, copyMd, cx); })
-          .child(uiIcon(copied ? 'check' : 'copy', 10, copied ? sem.done : t.muted))
+          .child(uiIcon(copied ? 'check' : 'copy', 10, copied ? sem.done : t.dim))
           .child(copied ? '복사됨' : '복사'))
     ))
     .child(scrollable
-      ? v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().pb(10).child(tableBody)
+      ? v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().pb(12).child(tableBody)
       : v_flex().w_full().min_w(0).child(tableBody))
     .when(scrollable, (e) => e.child(
-      div().absolute().left(0).right(0).bottom(0).h(10).bg(t.raised).border_t(1).border_color(alpha(t.border, 0.5))
+      div().absolute().left(0).right(0).bottom(0).h(10).bg(t.background).border_t(1).border_color(alpha(t.border, 0.4))
         .child(Scrollbar.horizontal(scrollId).mode('always'))
     ));
 };

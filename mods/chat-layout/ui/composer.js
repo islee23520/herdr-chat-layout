@@ -101,33 +101,32 @@ export const renderComposer = (ctx) => {
   return v_flex().w_full().min_w(0)
     .when(Boolean(view.activeSel?.text), (e) => e.child(
       h_flex().id('selection-copy-bar').mx(18).mt(4).mb(2).px(10).py(5).gap(8).items_center().rounded(8)
-        .bg(alpha(t.accent, 0.14)).border(1).border_color(alpha(t.accent, 0.55))
+        .bg(t.surface).border(1).border_color(alpha(t.border, 0.75))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child(`선택됨 (${view.activeSel.text.length}자)`))
-        .child(h_flex().id('sel-copy-btn').h(26).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-          .bg(alpha(t.accent, 0.24)).border(1).border_color(t.accent).text_size(10.5).font_semibold().text_color(t.foreground)
-          .hover((st) => st.bg(alpha(t.accent, 0.36)))
+        .child(h_flex().id('sel-copy-btn').h(24).px(8).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+          .bg(t.foreground).text_size(10.5).font_semibold().text_color(t.background)
+          .hover((st) => st.opacity(0.88))
           .on_click((_e, cx) => {
             const txt = view.activeSel?.text || '';
             copyTextToClipboard(view, view.activeSel?.msgKey || 'sel', txt, cx, { notify, toastTitle: '선택 텍스트 복사됨' });
             view.activeSel = null;
           })
-          .child(uiIcon('copy', 11, t.foreground))
+          .child(uiIcon('copy', 10.5, t.background))
           .child('선택 복사'))
         .when(Boolean(target?.address), (q) => q.child(
-          h_flex().id('sel-quote-btn').h(26).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-            .bg(t.raised).border(1).border_color(alpha(t.accent, 0.55)).text_size(10.5).font_semibold().text_color(t.accent)
-            .hover((st) => st.bg(alpha(t.accent, 0.2)))
+          h_flex().id('sel-quote-btn').h(24).px(8).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+            .bg(alpha(t.foreground, 0.08)).text_size(10.5).font_medium().text_color(t.foreground)
+            .hover((st) => st.bg(alpha(t.foreground, 0.14)))
             .on_click((_e, cx) => {
               const txt = view.activeSel?.text || '';
               if (txt && target?.address) setComposerQuote(view, target.address, { sender: activePersona?.displayName || target.name || '선택 인용', text: txt, address: target.address, msgKey: view.activeSel?.msgKey || 'sel' }, cx);
               view.activeSel = null;
             })
-            .child(uiIcon('corner-up-right', 11, t.accent))
+            .child(uiIcon('corner-up-right', 10.5, t.muted))
             .child('선택 인용')
         ))
-        .child(h_flex().id('sel-clear-btn').h(26).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-          .bg(t.raised).border(1).border_color(t.border).text_size(10.5).text_color(t.muted)
-          .hover((st) => st.bg(t.hover).text_color(t.foreground))
+        .child(h_flex().id('sel-clear-btn').h(24).px(7).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+          .text_size(10.5).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { view.activeSel = null; cx.notify(); })
           .child(uiIcon('x', 10, t.muted))
           .child('해제'))
@@ -139,11 +138,11 @@ export const renderComposer = (ctx) => {
     .when(Boolean(fileOpen), (e) => e.child(renderFileMentionMenu(ctx)))
     .when(Boolean(termDraft), (e) => e.child(
       h_flex().id('term-draft-bar').mx(18).mt(4).mb(2).px(10).py(5).gap(8).items_center().rounded(8)
-        .bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.45))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child(`터미널 입력 감지: ${termDraft.slice(0, 60)}`))
-        .child(h_flex().id('term-draft-pull').h(24).px(8).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-          .bg(alpha(t.accent, 0.24)).border(1).border_color(t.accent).text_size(10.5).font_semibold().text_color(t.foreground)
-          .hover((st) => st.bg(alpha(t.accent, 0.36)))
+        .bg(t.surface).border(1).border_color(alpha(t.border, 0.7))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`터미널 입력 감지: ${termDraft.slice(0, 60)}`))
+        .child(h_flex().id('term-draft-pull').h(24).px(8).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+          .bg(alpha(t.foreground, 0.08)).text_size(10.5).font_medium().text_color(t.foreground)
+          .hover((st) => st.bg(alpha(t.foreground, 0.14)))
           .on_click((_e, cx) => {
             cx.stop_propagation(); view.syncingDraft = true;
             try { view.ta?.set_value?.(termDraft); } finally { view.syncingDraft = false; }
@@ -155,13 +154,13 @@ export const renderComposer = (ctx) => {
     .when(Boolean(target?.isDori && !view.doriHcTarget?.address && !view.doriAgentReplyTarget && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => e.child(renderDoriReplyBanner(ctx)))
     .when(Boolean(target?.isRoom), (e) => e.child(renderRoomComposerBar(ctx)))
     .child(
-      v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(12).mt(anyMenu ? 0 : 6).rounded(12)
-        .border(1).border_color(view.inputFocused ? alpha(t.accent, 0.85) : alpha(t.border, 0.95)).bg(t.raised)
+      v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(12).mt(anyMenu ? 0 : 6).rounded(10)
+        .border(1).border_color(view.inputFocused ? alpha(t.foreground, 0.35) : alpha(t.border, 0.85)).bg(t.surface)
         .on_drop((e, cx) => { if (e?.paths?.length) { cx.stop_propagation(); appendAttachments(view, e.paths, cx); } })
         .when(!anyMenu && !target?.isDori && !target?.isRoom, (el) => { const ps = renderPlanStrip(ctx); return ps ? el.child(ps) : el; })
         .when(showDoriToBar, (el) => el.child(renderDoriComposerToBar(ctx)))
         .when(showTargetBar, (el) => el.child(
-          h_flex().w_full().min_w(0).h(24).overflow_hidden().px(12).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.5))
+          h_flex().w_full().min_w(0).h(24).overflow_hidden().px(12).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.45))
             .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.muted).child('To'))
             .when(Boolean(target), (e) => e
               .child(target.avatarRel ? botAvatar(target.avatarRel, 16, null, t) : (activePersona ? personaAvatar(activePersona, target.status, t, { size: 16, showPresence: false }) : icon(target.program, t, 16)))
@@ -214,28 +213,29 @@ export const renderComposer = (ctx) => {
             .child(Textarea.new(view.ta).w_full().min_w(0).px(14).pt(11).pb(6).text_size(13.5).text_color(t.foreground).bg('#00000000'))
         )
         .child(
-          h_flex().w_full().min_w(0).overflow_hidden().px(9).pt(2).pb(7).items_center().gap(3)
-            .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(26).flex_shrink(0).rounded(13).items_center().justify_center().cursor_pointer()
-              .bg(alpha(t.muted, 0.16)).text_color(t.foreground)
-              .hover((st) => st.bg(alpha(t.accent, 0.24)).text_color(t.accent))
+          h_flex().w_full().min_w(0).overflow_hidden().px(10).pt(2).pb(8).items_center().gap(3)
+            .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(28).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+              .bg('#00000000').hover((st) => st.bg(t.hover))
               .on_click((_e, cx) => pickAndAttachFiles(view, cx))
-              .child(uiIcon('plus', 13, t.foreground)))
-            .child(h_flex().id('paste-img-btn').tooltip('클립보드 이미지 붙여넣기 (Ctrl+V)').size(28).flex_shrink(0).rounded(7).items_center().justify_center().cursor_pointer()
-              .hover((st) => st.bg(t.hover)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
+              .child(uiIcon('plus', 14, t.muted)))
+            .child(h_flex().id('paste-img-btn').tooltip('클립보드 이미지 붙여넣기 (Ctrl+V)').size(28).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+              .bg('#00000000').hover((st) => st.bg(t.hover)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
               .child(uiIcon('image', 13.5, t.muted)))
             .when(canPreview(), (e) => e.child(
-              h_flex().id('open-preview').tooltip('미디어/문서 미리보기').size(28).flex_shrink(0).rounded(7).items_center().justify_center().cursor_pointer()
-                .hover((st) => st.bg(t.hover)).on_click((_e, cx) => openPreview(view, cx)).child(uiIcon('eye', 13.5, t.muted))
+              h_flex().id('open-preview').tooltip('미디어/문서 미리보기').size(28).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+                .bg('#00000000').hover((st) => st.bg(t.hover)).on_click((_e, cx) => openPreview(view, cx)).child(uiIcon('eye', 13.5, t.muted))
             ))
             .child(div().flex_1())
-            .when((view.feedWidth || 640) >= 480, (e) => e.child(div().mr(4).flex_shrink(0).text_size(10).text_color(t.dim).child('Enter 전송')))
+            .when((view.feedWidth || 640) >= 480, (e) => e
+              .child(div().flex_shrink(0).text_size(10).text_color(t.dim).child('Enter 전송'))
+              .child(div().w(1).h(12).mx(5).flex_shrink(0).bg(alpha(t.border, 0.6))))
             .child(renderVoiceCallControls(ctx))
-            .child(h_flex().id('send-btn').tooltip(sendTooltip).w(32).h(28).ml(3).flex_shrink(0).rounded(8).items_center().justify_center().cursor_pointer()
-              .bg(canSend ? t.accent : alpha(t.muted, 0.14))
+            .child(h_flex().id('send-btn').tooltip(sendTooltip).size(28).ml(4).flex_shrink(0).rounded(7).items_center().justify_center().cursor_pointer()
+              .bg(canSend ? t.foreground : alpha(t.foreground, sem.dark ? 0.08 : 0.07))
               .when(canSend, (e) => e.hover((st) => st.opacity(0.88)))
               .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); view.send(cx); })
               .on_click((_e, cx) => { cx.stop_propagation(); view.send(cx); })
-              .child(view.sending ? uiSpinner(12, canSend ? t.solid_foreground : t.dim) : uiIcon('arrow-up', 14, canSend ? t.solid_foreground : t.dim)))
+              .child(view.sending ? uiSpinner(12, canSend ? t.background : t.dim) : uiIcon('arrow-up', 14, canSend ? t.background : t.dim)))
         )
     );
 };

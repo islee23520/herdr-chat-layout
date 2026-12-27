@@ -22,7 +22,7 @@ import { renderDoriRoomAgentTurn } from './dori-mention-menu.js';
 import { renderDoriSummonTurn } from './dori-summon-card.js';
 import { classifySystemNoticeTurn, compactModelFooterLabel } from '../lib/system-notice.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderSystemNoticeCard, renderWorkBlock } from './message-parts.js';
-import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
+import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, botAvatar, icon, uiIcon } from './primitives.js';
 import { buildProjectRoomChildren } from './project-room-feed.js';
 import { quoteBtn } from './quote-banner.js';
@@ -32,10 +32,10 @@ import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 const renderPreviewCards = (previews, msgKey, view, t) => previews
   .filter((a) => a.type !== 'Video')
   .map(({ path, type }, i) =>
-    h_flex().id(`${msgKey}-preview-${i}`).max_w_full().min_w(0).gap(8).px(12).py(8)
-      .bg(t.raised).rounded(8).border(1).border_color(t.border).cursor_pointer().hover((s) => s.border_color(t.accent))
+    h_flex().id(`${msgKey}-preview-${i}`).max_w_full().min_w(0).gap(8).px(11).py(7)
+      .bg(t.surface).rounded(7).border(1).border_color(alpha(t.border, 0.6)).cursor_pointer().hover((s) => s.border_color(alpha(t.foreground, 0.3)))
       .on_mouse_down('left', (_ev, cx) => { cx.stop_propagation(); openPreview(view, cx, path); })
-      .child(div().text_size(11).text_color(t.accent).child(`▣ ${type}`))
+      .child(div().text_size(11).font_medium().text_color(t.foreground).child(`▣ ${type}`))
       .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(path)));
 export const buildFeedChildren = (ctx) => {
   if (ctx.target?.isRoom) return buildProjectRoomChildren(ctx);
@@ -57,13 +57,15 @@ export const buildFeedChildren = (ctx) => {
   const children = [];
   if (view.inlineVideo) view.inlineVideo.present = false;
   if (transcript?.loading && turns.length === 0) {
-    children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child('대화 내용을 불러오는 중…'));
+    children.push(div().w_full().min_w(0).overflow_hidden().px(14).py(12).rounded(8).bg(alpha(t.foreground, 0.03)).text_size(12).text_color(t.muted).child('대화 내용을 불러오는 중…'));
   }
   if (transcript?.error) {
-    children.push(div().w_full().min_w(0).overflow_hidden().p(12).rounded(8).bg(alpha(sem.blocked, 0.14)).border(1).border_color(sem.blocked).text_size(11.5).text_color(sem.blocked).child(`응답 읽기 오류: ${transcript.error}`));
+    children.push(h_flex().w_full().min_w(0).overflow_hidden().rounded(7).bg(t.surface).border(1).border_color(alpha(t.border, 0.55))
+      .child(div().w(2).flex_shrink(0).bg(sem.blocked))
+      .child(div().flex_1().min_w(0).px(12).py(10).text_size(11.5).text_color(sem.blocked).child(`응답 읽기 오류: ${transcript.error}`)));
   }
   if (!transcript?.loading && turns.length === 0 && !transcript?.error) {
-    children.push(div().w_full().min_w(0).overflow_hidden().p(14).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(12).text_color(t.muted).child(target ? `${persona?.displayName || target.name}의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
+    children.push(div().w_full().min_w(0).overflow_hidden().px(14).py(12).rounded(8).bg(alpha(t.foreground, 0.03)).text_size(12).text_color(t.muted).child(target ? `${persona?.displayName || target.name}의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
   const subordinates = (!target?.isDori && !target?.isRoom)
     ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: shared(PERSONAS_KEY), dutyMap: shared(SESSION_DUTIES_KEY) })
@@ -78,25 +80,27 @@ export const buildFeedChildren = (ctx) => {
     const fltSub = subordinates?.byId?.get?.(subView.filterSubId);
     const fltLabel = fltSub ? `${fltSub.displayName} (${fltSub.role}) 보고만 표시 중` : `서브 · 스웜 · DAG 보고만 표시 중 (${feedTurns.length}건)`;
     children.push(
-      h_flex().id('sub-flt-banner').w_full().min_w(0).px(10).py(6).gap(8).items_center().rounded(7)
-        .bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.45))
-        .child(uiIcon('bot', 12, t.accent))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(fltLabel))
-        .child(h_flex().id('sub-flt-reset').h(22).px(8).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center()
-          .bg(t.raised).border(1).border_color(t.border).text_size(10).font_semibold().text_color(t.accent)
-          .hover((st) => st.bg(t.hover).border_color(t.accent))
-          .on_click((_e, cx) => { cx.stop_propagation(); setShared(SUB_VIEW_KEY, { showReports: true, filterSubId: '', targetAddr: target?.address || '' }); cx.notify(); })
-          .child('전체 대화 보기'))
+      h_flex().id('sub-flt-banner').w_full().min_w(0).overflow_hidden().rounded(7)
+        .bg(t.surface).border(1).border_color(alpha(t.border, 0.55))
+        .child(div().w(2).flex_shrink(0).bg(t.accent))
+        .child(h_flex().flex_1().min_w(0).px(10).py(6).gap(8).items_center()
+          .child(uiIcon('bot', 12, t.muted))
+          .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.foreground).child(fltLabel))
+          .child(h_flex().id('sub-flt-reset').h(22).px(8).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center()
+            .bg(alpha(t.foreground, 0.07)).text_size(10).font_medium().text_color(t.foreground)
+            .hover((st) => st.bg(alpha(t.foreground, 0.13)))
+            .on_click((_e, cx) => { cx.stop_propagation(); setShared(SUB_VIEW_KEY, { showReports: true, filterSubId: '', targetAddr: target?.address || '' }); cx.notify(); })
+            .child('전체 대화 보기')))
     );
   }
   const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feedTurns, resolveTurnLimit(view, addr));
   if (hiddenCount > 0) {
     children.push(
       h_flex().id('feed-load-more').w_full().min_w(0).px(10).py(6).gap(5).justify_center().items_center().rounded(6).cursor_pointer()
-        .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover).border_color(t.accent))
+        .bg(alpha(t.foreground, 0.03)).border(1).border_color(alpha(t.border, 0.5)).hover((st) => st.bg(t.hover))
         .on_click((_e, cx) => { expandTurnLimit(view, addr, feedTurns.length); cx.notify(); })
-        .child(uiIcon('arrow-up', 11, t.accent))
-        .child(div().text_size(11).font_medium().text_color(t.accent).child(`이전 대화 ${Math.min(TURN_WINDOW_STEP, hiddenCount)}개 더 보기 (${hiddenCount}개 숨김)`))
+        .child(uiIcon('arrow-up', 11, t.muted))
+        .child(div().text_size(11).font_medium().text_color(t.muted).child(`이전 대화 ${Math.min(TURN_WINDOW_STEP, hiddenCount)}개 더 보기 (${hiddenCount}개 숨김)`))
     );
   }
   visible.forEach((turn, localIdx) => {
@@ -123,29 +127,29 @@ export const buildFeedChildren = (ctx) => {
         children.push(renderSystemNoticeCard(sysNotice, msgKey, view, t));
         return;
       }
-      const userSelCtx = { view, msgKey, machine: targetMachine, availW: userAvailW };
+      const userSelCtx = { view, msgKey, machine: targetMachine, availW: Math.max(220, availW - 24) };
       children.push(
-        h_flex().w_full().min_w(0).gap(10).items_start().justify_end()
-          .child(v_flex().max_w(userMaxW).min_w(0).gap(3).items_end()
-            .child(h_flex().gap(6).items_center()
-              .when(Boolean(extMeta), (e) => e.child(extMeta))
-              .when(Boolean(text), (e) => e.child(copyBtn(msgKey, showText, view, t)))
-              .child(div().text_size(10.5).font_medium().text_color(t.muted).child('You'))
-              .when(Boolean(turnTime), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(turnTime))))
+        v_flex().w_full().min_w(0).max_w(840).overflow_hidden().px(12).py(9).gap(4).rounded(6).items_start()
+          .bg(alpha(t.foreground, sem.dark ? 0.045 : 0.04)).border_l(2).border_color(alpha(t.foreground, 0.28))
+          .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
+            .child(div().text_size(12).font_semibold().text_color(t.foreground).child('You'))
+            .when(Boolean(turnTime), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(turnTime)))
             .when(Boolean(rp), (e) => e.child(badge(rp.label, t, rp.mode === 'external')))
-            .when(Boolean(showText), (e) => {
-              const rainbowEl = renderRainbowInlineBody(msgKey, showText, t);
-              const magicBar = rainbowEl ? null : renderMessageMagicStrip(msgKey, showText, t);
-              return e.child(
-                v_flex().max_w_full().min_w(0).overflow_hidden().px(14).py(10).rounded(14)
-                  .bg(alpha(t.accent, sem.dark ? 0.2 : 0.14)).border(1).border_color(alpha(t.accent, 0.5))
-                  .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, showText, view))
-                  .when(Boolean(magicBar), (x) => x.child(magicBar))
-                  .child(rainbowEl || renderSelectableText(msgKey, showText, t, userSelCtx))
-              );
-            })
-            .children(cards)
-            .when(Boolean(imgStrip), (e) => e.child(imgStrip)))
+            .when(Boolean(extMeta), (e) => e.child(extMeta))
+            .child(div().flex_1())
+            .when(Boolean(text), (e) => e.child(copyBtn(msgKey, showText, view, t))))
+          .when(Boolean(showText), (e) => {
+            const rainbowEl = renderRainbowInlineBody(msgKey, showText, t);
+            const magicBar = rainbowEl ? null : renderMessageMagicStrip(msgKey, showText, t);
+            return e.child(
+              v_flex().w_full().min_w(0).overflow_hidden().text_size(12.5).text_color(t.foreground)
+                .on_mouse_down('right', onRightCopy(msgKey, showText, view))
+                .when(Boolean(magicBar), (x) => x.child(magicBar))
+                .child(rainbowEl || renderSelectableText(msgKey, showText, t, userSelCtx))
+            );
+          })
+          .children(cards)
+          .when(Boolean(imgStrip), (e) => e.child(imgStrip))
       );
       addVideoRows(children, previews, msgKey, view);
       return;
@@ -162,7 +166,7 @@ export const buildFeedChildren = (ctx) => {
     const senderLabel = persona?.isCustom ? (persona.displayName || target?.name || 'Agent') : (tm?.name || persona?.displayName || target?.name || 'Agent');
     const roleLabel = persona?.role && persona.role !== senderLabel ? persona.role : (tm?.role || '');
     const footerModel = compactModelFooterLabel(turn.model);
-    const footMeta = [footerModel, turnTime].filter(Boolean).join(' · ');
+    const headerMeta = [roleLabel, turnTime].filter(Boolean).join(' · ');
     children.push(
       h_flex().w_full().min_w(0).max_w(840).gap(10).items_start()
         .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, null, t) : (persona ? personaAvatar(persona, target?.status, t, { size: 30, onClick: openEdit }) : icon(target?.program, t, 30)))
@@ -173,7 +177,7 @@ export const buildFeedChildren = (ctx) => {
                   .hover((st) => st.text_color(accent)).on_click(openEdit)
                   .child(senderLabel)
               : div().text_size(12.5).font_semibold().text_color(t.foreground).child(senderLabel))
-            .when(Boolean(roleLabel), (e) => e.child(personaRolePill(roleLabel, accent, t)))
+            .when(Boolean(headerMeta), (e) => e.child(div().text_size(11).text_color(t.muted).child(headerMeta)))
             .when(Boolean(extMeta), (e) => e.child(extMeta))
             .when(turn.role === 'output', (e) => e.child(div().text_size(9.5).text_color(sem.working).child('● live'))))
           .when(Boolean(workEl), (x) => x.child(workEl))
@@ -181,9 +185,9 @@ export const buildFeedChildren = (ctx) => {
           .children(cards)
           .when(Boolean(artStrip), (x) => x.child(artStrip))
           .when(Boolean(imgStrip), (x) => x.child(imgStrip))
-          .when(Boolean(footMeta || text), (x) => x.child(
+          .when(Boolean(footerModel || text), (x) => x.child(
             h_flex().w_full().min_w(0).h(20).gap(8).items_center()
-              .when(Boolean(footMeta), (e) => e.child(div().text_size(10).text_color(t.dim).child(footMeta)))
+              .when(Boolean(footerModel), (e) => e.child(div().text_size(10).text_color(t.dim).child(footerModel)))
               .when(Boolean(text), (e) => e.child(quoteBtn(msgKey, { sender: senderLabel, role: roleLabel, text }, view, addr, t)))
               .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t)))
           )))
@@ -201,33 +205,34 @@ export const buildFeedChildren = (ctx) => {
     const sentImgStrip = renderImageStrip(view, attImgs, sentKey, t);
     const statusTone = m.status === 'error' ? sem.blocked : (m.status === 'sending' ? sem.working : sem.done);
     children.push(
-      h_flex().w_full().min_w(0).gap(10).items_start().justify_end()
-        .child(v_flex().max_w(userMaxW).min_w(0).gap(3).items_end()
-          .child(h_flex().gap(6).items_center()
-            .when(Boolean(m.text), (e) => e.child(copyBtn(sentKey, m.text, view, t)))
-            .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('You'))
-            .child(div().text_size(9.5).text_color(t.dim).child(m.time))
-            .child(div().text_size(9.5).text_color(statusTone).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
-          .when(Boolean(m.text), (e) => {
-            const rainbowEl = renderRainbowInlineBody(sentKey, m.text, t);
-            const magicBar = rainbowEl ? null : renderMessageMagicStrip(sentKey, m.text, t);
-            return e.child(
-              v_flex().max_w_full().min_w(0).overflow_hidden().px(14).py(9).rounded(12)
-                .bg(t.surface).border(1).border_color(m.status === 'error' ? sem.blocked : t.border)
-                .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(sentKey, m.text, view))
-                .when(Boolean(magicBar), (x) => x.child(magicBar))
-                .child(rainbowEl || renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine, availW: userAvailW }))
-            );
-          })
-          .when(attFiles.length > 0, (e) => e.child(
-            h_flex().w_full().min_w(0).gap(6).flex_wrap().justify_end().children(attFiles.map((f) =>
-              h_flex().max_w_full().min_w(0).px(8).py(3).gap(4).items_center().rounded(6).border(1).border_color(t.border).bg(t.raised)
-                .child(uiIcon('file-plus', 11, t.muted))
-                .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(f.name))
-            ))
+      v_flex().w_full().min_w(0).max_w(840).overflow_hidden().px(12).py(9).gap(4).rounded(6).items_start()
+        .bg(alpha(t.foreground, sem.dark ? 0.045 : 0.04))
+        .border_l(2).border_color(m.status === 'error' ? sem.blocked : alpha(t.foreground, 0.28))
+        .child(h_flex().w_full().min_w(0).gap(6).items_center()
+          .child(div().text_size(12).font_semibold().text_color(t.foreground).child('You'))
+          .child(div().text_size(10.5).text_color(t.dim).child(m.time))
+          .child(div().text_size(10).text_color(statusTone).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent'))
+          .child(div().flex_1())
+          .when(Boolean(m.text), (e) => e.child(copyBtn(sentKey, m.text, view, t))))
+        .when(Boolean(m.text), (e) => {
+          const rainbowEl = renderRainbowInlineBody(sentKey, m.text, t);
+          const magicBar = rainbowEl ? null : renderMessageMagicStrip(sentKey, m.text, t);
+          return e.child(
+            v_flex().w_full().min_w(0).overflow_hidden().text_size(12.5).text_color(t.foreground)
+              .on_mouse_down('right', onRightCopy(sentKey, m.text, view))
+              .when(Boolean(magicBar), (x) => x.child(magicBar))
+              .child(rainbowEl || renderSelectableText(sentKey, m.text, t, { view, msgKey: sentKey, machine: targetMachine, availW: Math.max(220, availW - 24) }))
+          );
+        })
+        .when(attFiles.length > 0, (e) => e.child(
+          h_flex().w_full().min_w(0).gap(6).flex_wrap().justify_start().children(attFiles.map((f) =>
+            h_flex().max_w_full().min_w(0).px(8).py(3).gap(4).items_center().rounded(6).border(1).border_color(alpha(t.border, 0.55)).bg(t.surface)
+              .child(uiIcon('file-plus', 11, t.muted))
+              .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(f.name))
           ))
-          .when(Boolean(sentImgStrip), (e) => e.child(sentImgStrip))
-          .when(Boolean(m.error), (e) => e.child(div().max_w_full().min_w(0).text_size(10.5).text_color(sem.blocked).child(m.error))))
+        ))
+        .when(Boolean(sentImgStrip), (e) => e.child(sentImgStrip))
+        .when(Boolean(m.error), (e) => e.child(div().max_w_full().min_w(0).text_size(10.5).text_color(sem.blocked).child(m.error)))
     );
   }
   const liveCard = renderLiveStatusCard(ctx, addr, targetMachine, availW);

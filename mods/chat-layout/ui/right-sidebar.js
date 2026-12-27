@@ -115,28 +115,27 @@ export const renderRightSidebar = (ctx) => {
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
     const on = activeTab === id || (id === 'overview' && !isDori && workSubTabs.has(activeTab));
-    return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(26).px(rsCompact ? 5 : 7).gap(rsCompact ? 3 : 4).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
-      .bg(on ? t.selected : '#00000000')
-      .border(1).border_color(on ? t.accent : '#00000000')
-      .text_size(9.5).font_semibold().text_color(on ? t.foreground : t.muted)
-      .hover((st) => st.bg(on ? t.selected : t.hover))
+    return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(39).px(rsCompact ? 6 : 8).gap(rsCompact ? 3 : 4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+      .bg('#00000000').border_b(2).border_color(on ? t.foreground : '#00000000')
+      .text_size(10.5).font_medium().text_color(on ? t.foreground : t.muted)
+      .hover((st) => st.text_color(t.foreground))
       .on_click((_e, nextCx) => {
         if (!searching) view.sideSearchOpen = null;
         setShared(SIDEBAR_PANEL_KEY, id);
         nextCx.notify();
       })
-      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.accent : t.muted)))
+      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.foreground : t.muted)))
       .when(Boolean(label), (e) => e.child(label));
   };
 
   const fPill = (id, label, val, iconName = '') => {
     const on = artFilter === val;
-    return h_flex().id(id).h(24).px(6).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
-      .bg(on ? t.selected : t.surface).border(1).border_color(on ? t.accent : t.border)
-      .text_size(10).font_medium().text_color(on ? t.accent : t.muted)
-      .hover((st) => st.bg(on ? t.selected : t.hover).border_color(t.accent))
+    return h_flex().id(id).h(24).px(7).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
+      .bg(on ? alpha(t.foreground, 0.1) : '#00000000')
+      .text_size(10).font_medium().text_color(on ? t.foreground : t.muted)
+      .hover((st) => st.bg(on ? alpha(t.foreground, 0.1) : t.hover).text_color(t.foreground))
       .on_click((_ev, nextCx) => { view.artifactKindFilter = val; nextCx.notify(); })
-      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.accent : t.muted)))
+      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.foreground : t.muted)))
       .when(Boolean(label), (e) => e.child(label));
   };
 
@@ -161,15 +160,14 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('artifacts', cntTab(rsCompact ? '파일' : '아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
       .child(tabBtn('config', '설정', 'wrench')));
 
-  const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+  const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(8).gap(4).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.75))
     .child(tabsStrip)
     .child(h_flex().id('rs-sync-now').tooltip('오른쪽 패널 지금 동기화').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer().hover((st) => st.bg(t.hover))
       .on_click((_e, nextCx) => { emitWorkspaceSync({ cwd: insp.cwd || insp.folder || '', address: insp.address || '', reason: 'manual', setShared, shared }); nextCx.notify(); })
       .child(uiIcon('rotate', 12, t.muted)))
     .child(h_flex().id('rs-search-toggle').tooltip(searchOpen ? '패널 검색 닫기' : '패널 내 검색 열기').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
-      .bg(searchOpen ? t.selected : '#00000000')
-      .border(1).border_color(searchOpen ? t.accent : '#00000000')
-      .hover((st) => st.bg(searchOpen ? t.selected : t.hover))
+      .bg(searchOpen ? alpha(t.foreground, 0.08) : '#00000000')
+      .hover((st) => st.bg(searchOpen ? alpha(t.foreground, 0.1) : t.hover))
       .on_click((_e, nextCx) => {
         if (searchOpen) {
           if (searching) {
@@ -183,16 +181,16 @@ export const renderRightSidebar = (ctx) => {
         }
         nextCx.notify();
       })
-      .child(uiIcon('search', 12, searchOpen ? t.accent : t.muted)))
+      .child(uiIcon('search', 12, searchOpen ? t.foreground : t.muted)))
     .child(h_flex().id('rs-close').tooltip('오른쪽 패널 닫기').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => (isDrawerOverlay && onCloseDrawer ? onCloseDrawer() : run('layout.hide', { id: 'artifact-pane' })))
       .child(uiIcon('x', 12, t.muted)));
 
   const searchBar = activeSearchInput
-    ? h_flex().flex_shrink(0).px(10).py(6).gap(4).items_center().bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.7))
-        .child(h_flex().flex_1().min_w(0).h(26).px(7).gap(5).items_center().rounded(6)
-          .bg(t.surface).border(1).border_color(searching || (hasArtFilter && artFilter !== 'all') ? t.accent : t.border)
+    ? h_flex().flex_shrink(0).px(10).py(6).gap(4).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.55))
+        .child(h_flex().flex_1().min_w(0).h(26).px(8).gap(5).items_center().rounded(6)
+          .bg(t.surface).border(1).border_color(searching || (hasArtFilter && artFilter !== 'all') ? alpha(t.foreground, 0.35) : alpha(t.border, 0.7))
           .child(uiIcon('search', 12, t.dim))
           .child(Input.new(activeSearchInput).flex_1().min_w(0).text_size(11).text_color(t.foreground).bg('#00000000'))
           .when(searching, (x) => x.child(
@@ -210,14 +208,14 @@ export const renderRightSidebar = (ctx) => {
   const measureWidth = (sz, nextCx) => syncMeasuredWidth(view, 'rightSidebarWidth', sz?.width, settings()?.zoom, nextCx);
 
   if (activeTab === 'artifacts') {
-    return v_flex().size_full().bg(t.popover).text_color(t.foreground).border_l(1).border_color(t.border).overflow_hidden().on_size_change(measureWidth)
+    return v_flex().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
       .child(tabBar)
       .when(Boolean(searchBar), (e) => e.child(searchBar))
       .child(div().flex_1().min_h(0).w_full().child(renderArtifactViewer(ctx, true)));
   }
 
   if (!isDori && activeTab === 'git') {
-    return v_flex().size_full().bg(t.popover).text_color(t.foreground).border_l(1).border_color(t.border).overflow_hidden().on_size_change(measureWidth)
+    return v_flex().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
       .child(tabBar)
       .when(Boolean(searchBar), (e) => e.child(searchBar))
       .child(v_flex().flex_1().min_w(0).min_h(0).w_full().overflow_hidden().bg(t.background)
@@ -243,14 +241,14 @@ export const renderRightSidebar = (ctx) => {
         : renderConfigPanel(view, insp, t, q, cx);
 
   const isWorkSubView = !isDori && activeTab !== 'overview' && workSubTabs.has(activeTab);
-  return v_flex().size_full().bg(t.popover).text_color(t.foreground).border_l(1).border_color(t.border).overflow_hidden().on_size_change(measureWidth)
+  return v_flex().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
     .child(tabBar)
     .when(isWorkSubView, (e) => e.child(
       h_flex().id('rs-back-work').h(28).px(10).gap(5).flex_shrink(0).items_center().cursor_pointer()
-        .bg(t.surface).border_b(1).border_color(alpha(t.border, 0.7)).hover((st) => st.bg(t.hover))
+        .bg(t.surface).border_b(1).border_color(alpha(t.border, 0.55)).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click((_ev, nextCx) => { setShared(SIDEBAR_PANEL_KEY, 'overview'); nextCx.notify(); })
-        .child(uiIcon('chevron-right', 10, t.accent))
-        .child(div().text_size(10.5).font_semibold().text_color(t.accent).child('작업 요약으로 돌아가기'))
+        .child(uiIcon('chevron-right', 10, t.muted))
+        .child(div().text_size(10.5).font_medium().text_color(t.muted).child('작업 요약으로 돌아가기'))
     ))
     .when(Boolean(searchBar), (e) => e.child(searchBar))
     .child(v_flex().id(scrollId).track_scroll(view.sideScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().bg(t.background)

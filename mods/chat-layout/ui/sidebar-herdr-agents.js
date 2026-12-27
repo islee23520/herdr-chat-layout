@@ -12,7 +12,7 @@ import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
 import { endFocusScrub, startFocusScrub, stepFocusScrub } from '../lib/sidebar-scrub.js';
 import { personaAvatar } from './persona-avatar.js';
-import { uiIcon, uiSpinner } from './primitives.js';
+import { dot, statusDot, uiIcon, uiSpinner } from './primitives.js';
 
 const toggleAgentPin = (view, item, pinEntry, cx) => {
   const nextPinned = !item.pinned;
@@ -32,30 +32,30 @@ const toggleAgentPin = (view, item, pinEntry, cx) => {
 };
 
 const renderHerdrStatusGlyph = (status, t, sem, compactBlocked = false) => {
-  if (status === 'working') return uiSpinner(11, sem.working);
+  if (status === 'working') return uiSpinner(10.5, sem.working);
   if (status === 'blocked') {
     return compactBlocked
-      ? h_flex().size(15).flex_shrink(0).rounded(4).items_center().justify_center()
-          .bg(alpha(sem.blocked, 0.2)).text_size(10).font_bold().text_color(sem.blocked).child('!')
-      : h_flex().h(17).px(5).flex_shrink(0).rounded(4).items_center().justify_center()
-          .bg(alpha(sem.blocked, 0.2)).text_size(9.5).font_semibold().text_color(sem.blocked).child('Needs you');
+      ? dot('blocked', t, 6)
+      : h_flex().gap(4).flex_shrink(0).items_center()
+          .child(dot('blocked', t, 6))
+          .child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child('대기'));
   }
-  if (status === 'done') return div().size(7).mx(2).flex_shrink(0).rounded(99).bg(sem.done);
-  return div().size(7).mx(2).flex_shrink(0).rounded(99).border(1.5).border_color(t.dim);
+  if (status === 'done') return statusDot(sem.done, 6);
+  return div().size(6).flex_shrink(0).rounded(99).border(1).border_color(alpha(t.dim, 0.7));
 };
 
 const renderSubRow = (sub, activeAddr, t, sem) => {
   const on = activeAddr === sub.address;
   return h_flex().id(`hag-sub-${sub.address}`).h(25).mx(6).pl(26 + sub.depth * 10).pr(7).gap(6).items_center().min_w(0).rounded(6).cursor_pointer()
-    .bg(on ? t.raised : '#00000000')
-    .hover((s) => s.bg(t.hover))
+    .bg(on ? alpha(t.foreground, 0.09) : '#00000000')
+    .hover((s) => s.bg(on ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
     .on_click(() => {
       setShared(TARGET_KEY, sub.address);
       if (sub.hasPane) run('pane.focus', { terminal: sub.address });
       else run('terminal.peek', { terminal: sub.address });
       emitFeedPulse(sub.address, { focus: true });
     })
-    .child(div().w(9).h(15).mt(-5).flex_shrink(0).border_l(1.5).border_b(1.5).rounded_bl(5).border_color(alpha(t.border, 0.95)))
+    .child(div().w(9).h(15).mt(-5).flex_shrink(0).border_l(1).border_b(1).rounded_bl(5).border_color(alpha(t.border, 0.75)))
     .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(on ? t.foreground : t.muted).child(sub.name))
     .child(renderHerdrStatusGlyph(sub.status, t, sem, false));
 };
@@ -85,7 +85,7 @@ export const renderHerdrAgentsSection = ({
         : (grp.status === 'done' ? sem.done : t.dim));
     rows.push(
       h_flex().id(`hag-grp-${grp.id}`).h(25).mx(6).mt(4).px(6).gap(6).items_center().min_w(0).rounded(5).cursor_pointer()
-        .hover((s) => s.bg(t.hover))
+        .hover((s) => s.bg(alpha(t.foreground, 0.05)))
         .on_click((_e, cx) => { toggleCollapsed(col, gKey, false); cx.notify(); })
         .child(div().truncate().text_size(10.5).font_semibold().text_color(hdrColor).child(grp.label))
         .child(div().text_size(10).text_color(t.dim).child(String(grp.items.length)))
@@ -132,9 +132,9 @@ export const renderHerdrAgentsSection = ({
       };
 
       rows.push(
-        h_flex().id(`hag-row-${item.address}`).h(30).mx(6).px(7).gap(7).items_center().min_w(0).rounded(7).cursor_pointer()
-          .bg(on ? t.selected : '#00000000')
-          .hover((s) => s.bg(on ? t.selected : t.hover))
+        h_flex().id(`hag-row-${item.address}`).h(30).mx(6).px(8).gap(7).items_center().min_w(0).rounded(7).cursor_pointer()
+          .bg(on ? alpha(t.foreground, 0.09) : '#00000000')
+          .hover((s) => s.bg(on ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
           .on_mouse_down('left', (_e, cx) => {
             cx.stop_propagation();
             startFocusScrub(view, item.address);
@@ -149,14 +149,14 @@ export const renderHerdrAgentsSection = ({
             cx.stop_propagation();
             if (endFocusScrub(view)) cx.notify();
           })
-          .child(personaAvatar(persona, null, t, { size: 18, showTool: false, bgCutout: on ? t.selected : t.chrome }))
+          .child(personaAvatar(persona, null, t, { size: 18, showTool: false, bgCutout: t.chrome }))
           .child(h_flex().flex_1().min_w(0).gap(4).items_center().overflow_hidden()
-            .child(div().min_w(0).max_w(secondary ? 105 : 175).truncate().text_size(12).font_medium().text_color(idleDim ? t.muted : t.foreground).child(primary))
+            .child(div().min_w(0).max_w(secondary ? 105 : 175).truncate().text_size(12).when(on, (e) => e.font_semibold()).when(!on, (e) => e.font_medium()).text_color(on ? t.foreground : (idleDim ? t.muted : t.foreground)).child(primary))
             .when(Boolean(secondary), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(secondary))))
           .when(Boolean(item.machine), (e) => e.child(div().flex_shrink(0).text_size(9.5).text_color(t.dim).child(item.machine)))
           .when(item.subs.length > 0, (e) => e.child(
             h_flex().id(`hag-fold-${item.address}`).h(18).px(4).gap(2).rounded(4).items_center().flex_shrink(0).cursor_pointer()
-              .text_size(10).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .text_size(10).text_color(t.dim).hover((s) => s.bg(alpha(t.foreground, 0.07)).text_color(t.foreground))
               .on_click((_ev, cx) => { cx.stop_propagation(); toggleCollapsed(col, subKey, true); cx.notify(); })
               .child(uiIcon(subsFolded ? 'chevron-right' : 'chevron-down', 10, t.dim))
               .when(subsFolded, (x) => x.child(String(item.subs.length)))
@@ -164,8 +164,8 @@ export const renderHerdrAgentsSection = ({
           .when(Boolean(elapsed), (e) => e.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(elapsed)))
           .child(
             h_flex().id(`hag-pin-${item.address}`).tooltip(item.pinned ? '고정 해제' : '상단에 고정').size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
-              .opacity(item.pinned ? 1 : 0.4)
-              .hover((st) => st.opacity(1).bg(alpha(t.accent, 0.16)))
+              .opacity(item.pinned ? 1 : 0.35)
+              .hover((st) => st.opacity(1).bg(alpha(t.foreground, 0.08)))
               .on_mouse_down('left', (_ev, cx) => cx.stop_propagation())
               .on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
               .on_click((_ev, cx) => { cx.stop_propagation(); toggleAgentPin(view, item, pin, cx); })
