@@ -1,6 +1,7 @@
 import { DORI_FEED_KEY } from './channels.js';
-import { cacheDoriAvatar, uploadFileToDoriHost } from './dori-media.js';
-import { DORI_INFO_KEY, buildDoriReplyPayload, collectDoriSources, mergeDoriMessages, parseHcMachineList } from './dori-state.js';
+import { syncCustomDoriAvatar } from './dori-custom-avatar.js';
+import { uploadFileToDoriHost } from './dori-media.js';
+import { DORI_INFO_KEY, GILD_DEFAULT_AVATAR_REL, buildDoriReplyPayload, collectDoriSources, mergeDoriMessages, parseHcMachineList } from './dori-state.js';
 import { fmtQuotedPath, nowHHMM } from './format.js';
 import { normalizeMachine } from './launcher.js';
 import { extractImages } from './media.js';
@@ -50,17 +51,11 @@ const DETECT_PY = [
   '  if at.get("ok"):',
   '   if not label and at.get("user"): label=str(at["user"]).strip()',
   '   uid=at.get("user_id") or ""',
-  '   if uid:',
+  '   if uid and not label:',
   '    ui=json.loads(urllib.request.urlopen(urllib.request.Request(f"https://slack.com/api/users.info?user={uid}",headers={"Authorization":f"Bearer {tok}"}),timeout=4).read().decode())',
   '    prof=((ui.get("user") or {}).get("profile") or {})',
-  '    avatar_url=str(prof.get("image_192") or prof.get("image_512") or "").strip()',
-  '    if not label: label=str(prof.get("display_name") or prof.get("real_name") or "").strip()',
+  '    label=str(prof.get("display_name") or prof.get("real_name") or "").strip()',
   ' except Exception: pass',
-  'exts=(".png",".jpg",".jpeg",".webp")',
-  'for pat in ("state/**/*avatar*","avatar.*","assets/*avatar*"):',
-  ' for ap in sorted(glob.glob(os.path.join(h,pat),recursive=True)):',
-  '  if os.path.isfile(ap) and "node_modules" not in ap and os.path.splitext(ap)[1].lower() in exts: avatar_path=ap; break',
-  ' if avatar_path: break',
   'roles,roles_mt,rp=[],0,os.path.join(h,"roles.json")',
   'if os.path.isfile(rp):',
   ' try:',
@@ -133,9 +128,9 @@ export const discoverDoriHost = async ({ machinesList, depsAddrList, appHome, re
     try {
       const cfg = JSON.parse(rawCfg);
       if (cfg && typeof cfg === 'object' && cfg.inbox && cfg.outbox) {
-      const info = { detected: true, machine: normalizeMachine(cfg.machine), label: String(cfg.label || 'Dori'), inbox: String(cfg.inbox), outbox: String(cfg.outbox), avatarUrl: String(cfg.avatarUrl || ''), avatarPath: String(cfg.avatarPath || ''), avatarRel: '', waiting: false };
-      info.avatarRel = await cacheDoriAvatar(info, { exec, appHome }).catch(() => '');
-      return info;
+      const base = { detected: true, machine: normalizeMachine(cfg.machine), label: String(cfg.label || 'Dori'), inbox: String(cfg.inbox), outbox: String(cfg.outbox), avatarUrl: '', avatarPath: '', customAvatarRel: '', customAvatarVersion: 0, avatarRel: GILD_DEFAULT_AVATAR_REL, waiting: false };
+      const custom = await syncCustomDoriAvatar(base, { exec, appHome }).catch(() => ({ rel: '', version: 0 }));
+      return { ...base, customAvatarRel: custom.rel || '', customAvatarVersion: custom.version || 0, avatarRel: custom.rel || GILD_DEFAULT_AVATAR_REL };
       }
     } catch (err) {
       if (!(err instanceof SyntaxError)) return { detected: false };
@@ -166,9 +161,9 @@ export const discoverDoriHost = async ({ machinesList, depsAddrList, appHome, re
   const found = hits.find(Boolean);
   if (!found) return { detected: false };
   const m = found.meta;
-  const info = { detected: true, machine: found.machine, label: m.label || 'Dori', inbox: m.inbox || DEFAULT_INBOX, outbox: m.outbox || DEFAULT_OUTBOX, avatarUrl: m.avatarUrl || '', avatarPath: m.avatarPath || '', managedRoles: Array.isArray(m.managedRoles) ? m.managedRoles : [], rolesMtimeMs: Number(m.rolesMtimeMs || 0), avatarRel: '', waiting: false };
-  info.avatarRel = await cacheDoriAvatar(info, { exec, appHome }).catch(() => '');
-  return info;
+  const base = { detected: true, machine: found.machine, label: m.label || 'Dori', inbox: m.inbox || DEFAULT_INBOX, outbox: m.outbox || DEFAULT_OUTBOX, avatarUrl: '', avatarPath: '', managedRoles: Array.isArray(m.managedRoles) ? m.managedRoles : [], rolesMtimeMs: Number(m.rolesMtimeMs || 0), customAvatarRel: '', customAvatarVersion: 0, avatarRel: GILD_DEFAULT_AVATAR_REL, waiting: false };
+  const custom = await syncCustomDoriAvatar(base, { exec, appHome }).catch(() => ({ rel: '', version: 0 }));
+  return { ...base, customAvatarRel: custom.rel || '', customAvatarVersion: custom.version || 0, avatarRel: custom.rel || GILD_DEFAULT_AVATAR_REL };
 };
 
 export const fetchDoriThread = async (info, { exec, appHome, readTextFile }) => {
@@ -189,7 +184,7 @@ export const fetchDoriThread = async (info, { exec, appHome, readTextFile }) => 
   }
 };
 
-export const sendDoriMessage = async (info, text, files, { exec }, replyTarget = null) => {
+export const sendDoriMessage = async (info, text, files, { exec }, replyTarget = null, opts = {}) => {
   if (!info?.detected) return { ok: false, error: '채널이 감지되지 않았습니다.' };
   const landed = [];
   for (const f of Array.isArray(files) ? files : []) {
@@ -204,8 +199,9 @@ export const sendDoriMessage = async (info, text, files, { exec }, replyTarget =
   if (landed.length > 0) parts.push(landed.join('\n'));
   const payload = parts.join('\n').trim();
   if (!payload) return { ok: false, error: '전송할 내용이 없습니다.' };
-  const reqId = `herdr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-  const ctxJson = replyTarget?.source && replyTarget?.channel ? JSON.stringify(replyTarget) : '';
+  const reqId = String(opts?.reqId || '').trim() || `herdr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const ctxObj = replyTarget?.source && replyTarget?.channel ? replyTarget : (opts?.summonContext || null);
+  const ctxJson = ctxObj ? JSON.stringify(ctxObj) : '';
   const args = ctxJson ? [info.inbox || DEFAULT_INBOX, reqId, payload, ctxJson] : [info.inbox || DEFAULT_INBOX, reqId, payload];
   const res = await runPy(exec, info.machine || null, APPEND_PY, args, 8000);
   if (res?.stdout?.trim() === 'OK') return { ok: true, id: reqId };
@@ -245,8 +241,19 @@ export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, ap
       for (const tn of res.turns || []) {
         for (const ref of tn.images || []) view.imgCache?.ensure?.(cx, ref);
       }
-      if (info?.detected && Boolean(info.waiting) !== Boolean(res.waiting)) {
-        setShared(DORI_INFO_KEY, { ...info, waiting: Boolean(res.waiting) });
+      if (info?.detected) {
+        const now = Date.now();
+        if (!view.lastCustomAvatarSyncAt || now - view.lastCustomAvatarSyncAt >= 20000) {
+          view.lastCustomAvatarSyncAt = now;
+          const custom = await syncCustomDoriAvatar(info, { exec, appHome }).catch(() => null);
+          if (custom && (custom.rel !== (info.customAvatarRel || '') || custom.version !== (info.customAvatarVersion || 0))) {
+            setShared(DORI_INFO_KEY, { ...info, customAvatarRel: custom.rel || '', customAvatarVersion: custom.version || 0, avatarRel: custom.rel || GILD_DEFAULT_AVATAR_REL, waiting: Boolean(res.waiting) });
+          } else if (Boolean(info.waiting) !== Boolean(res.waiting)) {
+            setShared(DORI_INFO_KEY, { ...info, waiting: Boolean(res.waiting) });
+          }
+        } else if (Boolean(info.waiting) !== Boolean(res.waiting)) {
+          setShared(DORI_INFO_KEY, { ...info, waiting: Boolean(res.waiting) });
+        }
       }
       const changed = forceScroll || (res.turns?.length || 0) !== (prev?.turns?.length || 0);
       cx.notify();

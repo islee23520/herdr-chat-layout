@@ -164,7 +164,7 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   const doriInfo = shared(DORI_INFO_KEY);
   const summon = !target.isDori && doriInfo?.detected ? parseDoriSummonCommand(text, doriInfo) : null;
   if (summon) {
-    dispatchDoriSummon({ view, target, doriInfo, text, files, summon, cx, sendDoriMessage, exec, hc });
+    dispatchDoriSummon({ view, target, doriInfo, text, files, summon, cx, sendDoriMessage, exec, hc, shared, setShared, appHome, fs });
     return;
   }
   const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1);

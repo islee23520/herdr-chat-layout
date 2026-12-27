@@ -1,20 +1,23 @@
 import { buildAgentBusTurns } from './dori-mentions.js';
+import { isCustomDoriAvatarRel } from './dori-custom-avatar.js';
 import { isSyntheticRoomInbound, isSyntheticRoomOutbox } from './dori-room-dispatch.js';
 import { doriThreadKey, parseBoundThreadFromPrefix } from './dori-threads.js';
 
 export const DORI_PREFIX = 'dori://';
 export const DORI_INFO_KEY = 'chat-layout.dori';
+export const GILD_DEFAULT_AVATAR_REL = 'mods/chat-layout/avatars/gild-default-avatar.png';
 
 export const isDoriAddress = (addr) => typeof addr === 'string' && addr.startsWith(DORI_PREFIX);
 
 export const makeDoriTarget = (info) => {
   const machine = info?.machine ? String(info.machine).trim() : null;
   const label = info?.label || 'Dori';
+  const customRel = isCustomDoriAvatarRel(info?.customAvatarRel) ? info.customAvatarRel : '';
   return {
     address: machine ? `${DORI_PREFIX}${machine}` : `${DORI_PREFIX}local`,
     machine,
     name: label,
-    avatarRel: info?.avatarRel || '',
+    avatarRel: customRel || GILD_DEFAULT_AVATAR_REL,
     tabLabel: machine ? `direct · ${machine}` : 'direct · local',
     spaceName: label,
     folder: '~/.dori',
@@ -208,6 +211,7 @@ export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', 
     else {
       for (const rep of matched) {
         directTurns.push({
+          id: String(rep.id || ''), replyTo: String(rep.replyTo || msg.id || ''),
           role: 'agent', text: String(rep.text || ''), model: botLabel,
           at: String(rep.at || ''), source: 'direct', boundThreadKey: bKey, work: [], media: [],
         });

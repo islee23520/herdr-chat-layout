@@ -46,7 +46,9 @@ export const renderFeedHeader = (ctx) => {
     const hostLabel = target.machine ? `· ${target.machine}` : '';
     return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(12).gap(6).items_center()
       .bg(t.chrome).border_b(1).border_color(t.border)
-      .child(botAvatar(target.avatarRel, 22, '', t))
+      .child(h_flex().id('dori-hdr-avatar-btn').tooltip('다이렉트 봇 커스텀 아바타 설정 (전 머신 동기화)').rounded(6).cursor_pointer()
+        .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 420 }))
+        .child(botAvatar(target.avatarRel, 22, '', t)))
       .child(div().min_w(0).text_size(13).font_semibold().truncate().child(target.name || 'Dori'))
       .when(Boolean(hostLabel), (e) => e.child(div().flex_shrink(0).text_size(10.5).text_color(t.dim).child(hostLabel)))
       .when(Boolean(livePill), (e) => e.child(livePill))

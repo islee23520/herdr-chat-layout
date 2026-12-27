@@ -2,6 +2,7 @@ import { normalizeMachine } from './launcher.js';
 import { isRealAgent } from './channels.js';
 import { buildParentIndex, resolveParentAddress } from './dori-visibility.js';
 import { buildAgentSubTrees } from './sidebar-scrub.js';
+import { classifySpaceRole, formatSpaceRoleMeta } from './space-role.js';
 import { appendUnassignedSpaceRows, mergeUnassignedAgents } from './unassigned-hc.js';
 
 export const SPACE_MARK_COLORS = ['#22a99a', '#e3814f', '#5b8def', '#8b7cf6', '#3fae6a', '#d9649a'];
@@ -82,18 +83,21 @@ export const buildHerdrSpacesModel = ({
   const q = String(query || '').trim().toLowerCase();
   const termByAddr = new Map();
   for (const tm of liveTerminals) if (tm?.address) termByAddr.set(tm.address, tm);
-  const panesBySpace = new Map();
+  const spaceParentIdx = buildParentIndex(liveTerminals, machineList);
+  const spaceById = new Map((Array.isArray(spaceList) ? spaceList : []).filter((s) => s?.id).map((s) => [s.id, s]));
+  const paneByTerminal = new Map(), panesBySpace = new Map();
   for (const p of allPanes) {
-    if (!p?.space) continue;
-    if (!panesBySpace.has(p.space)) panesBySpace.set(p.space, []);
-    panesBySpace.get(p.space).push(p);
+    if (p?.terminal) paneByTerminal.set(p.terminal, p);
+    if (p?.space) (panesBySpace.get(p.space) || panesBySpace.set(p.space, []).get(p.space)).push(p);
   }
-  const agentsBySpace = new Map();
+  const allAgentAddrs = new Set(), agentsBySpace = new Map();
   for (const a of allAgents) {
     const tm = termByAddr.get(a?.address);
-    if (!a?.space || !isRealAgent(a, tm) || hiddenAddrs.has(a.address) || tm?.parent) continue;
-    if (!agentsBySpace.has(a.space)) agentsBySpace.set(a.space, []);
-    agentsBySpace.get(a.space).push(a);
+    if (!isRealAgent(a, tm)) continue;
+    if (a?.address) allAgentAddrs.add(a.address);
+    if (a?.space && !hiddenAddrs.has(a.address) && !tm?.parent) {
+      (agentsBySpace.get(a.space) || agentsBySpace.set(a.space, []).get(a.space)).push(a);
+    }
   }
 
   const orderIdx = new Map((Array.isArray(spaceOrder) ? spaceOrder : []).map((id, i) => [id, i]));
@@ -127,15 +131,22 @@ export const buildHerdrSpacesModel = ({
     const branch = spPanes.find((p) => p?.branch)?.branch || '';
     const name = cleanSpaceLabel(s.name || 'space');
     const gitTail = formatGitTail(name, branch);
+    const role = classifySpaceRole({
+      space: s, spacePanes: spPanes, spaceAgents: spAgents, allAgentAddrs,
+      termByAddr, parentIdx: spaceParentIdx, spaceById, paneByTerminal, hiddenAddrs,
+    });
+    const roleMeta = formatSpaceRoleMeta(role);
     const archKey = `${mach || 'local'}::space::${s.id}`;
     if (archivedSet.has(archKey)) continue;
-    if (q && !`${name} ${gitTail} ${cwd} ${mach || 'local'}`.toLowerCase().includes(q)) continue;
+    const roleSearch = [roleMeta?.label, roleMeta?.parentHint, role.primaryParent?.spaceName].filter(Boolean).join(' ');
+    if (q && !`${name} ${gitTail} ${cwd} ${mach || 'local'} ${roleSearch}`.toLowerCase().includes(q)) continue;
     const grp = ensureMachine(mach);
     const primaryAgent = spAgents.find((a) => a.status === 'blocked')
       || spAgents.find((a) => a.focused)
       || spAgents[0]
       || null;
     const isWorktree = Boolean(cwd && /(?:^|[\\/])[^\\/]+-(?:wt|worktree|v\d+|feat|fix)(?:$|[\\/])/i.test(cwd));
+    const isShellOnly = role.roleKind === 'child-shell' || role.roleKind === 'shell';
     grp.spaces.push({
       space: s,
       id: s.id,
@@ -146,11 +157,12 @@ export const buildHerdrSpacesModel = ({
       gitTail,
       isWorktree,
       active: Boolean(s.active),
-      status: s.status || primaryAgent?.status || null,
+      status: isShellOnly ? null : (role.activityStatus || s.status || null),
       agentCount: spAgents.length,
       agents: spAgents,
       primaryAgent,
       panes: spPanes,
+      role,
       archiveKey: archKey,
     });
     totalSpaces += 1;

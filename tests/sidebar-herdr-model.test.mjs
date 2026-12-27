@@ -153,16 +153,19 @@ test('sidebar focus scrub builds ordered targets and deduplicates drag glide tra
   assert.equal(resolveScrubEntryAtY(entries, 89, 90)?.address, 'remote-a/t9');
 
   const wheelView = {};
-  // Small delta below threshold accumulates, crosses on second tick -> moves down (deltaY < 0 -> next)
-  assert.equal(stepFocusByWheel(wheelView, 0, -8, entries, 'dori://local', 1000), null);
-  assert.equal(stepFocusByWheel(wheelView, 0, -8, entries, 'dori://local', 1020)?.address, 't1');
-  // Momentum within cooldown is ignored
-  assert.equal(stepFocusByWheel(wheelView, 0, -30, entries, 't1', 1060), null);
-  // After cooldown, horizontal scroll right (deltaX < 0 -> next) steps cleanly
-  assert.equal(stepFocusByWheel(wheelView, -20, 0, entries, 't1', 1200)?.address, 'remote-a/t9');
-  // Clamp at end, then scroll up (deltaY > 0 -> prev) moves back
-  assert.equal(stepFocusByWheel(wheelView, 0, -20, entries, 'remote-a/t9', 1400), null);
-  assert.equal(stepFocusByWheel(wheelView, 0, 20, entries, 'remote-a/t9', 1600)?.address, 't1');
+  // Small delta below threshold accumulates, crosses on second tick -> moves strictly 1 step
+  assert.equal(stepFocusByWheel(wheelView, 0, -16, entries, 'dori://local', 1000), null);
+  assert.equal(stepFocusByWheel(wheelView, 0, -16, entries, 'dori://local', 1020)?.address, 't1');
+  // Continuous trackpad momentum tail (even past 400ms!) stays latched to 1 step per gesture
+  assert.equal(stepFocusByWheel(wheelView, 0, -40, entries, 't1', 1080), null);
+  assert.equal(stepFocusByWheel(wheelView, 0, -40, entries, 't1', 1200), null);
+  assert.equal(stepFocusByWheel(wheelView, 0, -40, entries, 't1', 1350), null);
+  assert.equal(stepFocusByWheel(wheelView, 0, -40, entries, 't1', 1500), null);
+  // After gesture pause (>260ms gap), next flick steps cleanly by 1
+  assert.equal(stepFocusByWheel(wheelView, -32, 0, entries, 't1', 1800)?.address, 'remote-a/t9');
+  // Clamp at end, then explicit reverse direction steps back 1
+  assert.equal(stepFocusByWheel(wheelView, 0, -32, entries, 'remote-a/t9', 2200), null);
+  assert.equal(stepFocusByWheel(wheelView, 0, 32, entries, 'remote-a/t9', 2400)?.address, 't1');
 });
 
 test('buildHerdrAgentsModel folds children referenced by hostname alias or hex machine ID and omits hidden Dori children', () => {

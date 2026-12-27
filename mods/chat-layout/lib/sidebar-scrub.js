@@ -128,19 +128,36 @@ export const stepFocusByWheel = (
   const dy = Number(deltaY) || 0;
   const raw = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
   if (raw === 0) return null;
-  const threshold = Number(opts.threshold) > 0 ? Number(opts.threshold) : 14;
-  const cooldownMs = Number(opts.cooldownMs) >= 0 ? Number(opts.cooldownMs) : 110;
-  const resetMs = Number(opts.resetMs) > 0 ? Number(opts.resetMs) : 280;
+  const threshold = Number(opts.threshold) > 0 ? Number(opts.threshold) : 28;
+  const gestureGapMs = Number(opts.gestureGapMs) >= 0 ? Number(opts.gestureGapMs) : 260;
+  const cooldownMs = Number(opts.cooldownMs) >= 0 ? Number(opts.cooldownMs) : 360;
+  const reverseCooldownMs = Number(opts.reverseCooldownMs) >= 0 ? Number(opts.reverseCooldownMs) : 180;
   const keyOf = typeof opts.keyOf === 'function' ? opts.keyOf : ((e) => e?.address || e?.id || '');
-  const st = view.focusWheel || (view.focusWheel = { acc: 0, lastAt: 0, steppedAt: 0 });
-  if (now - st.lastAt > resetMs || (st.acc !== 0 && st.acc * raw < 0)) st.acc = 0;
+  const st = view.focusWheel || (view.focusWheel = { acc: 0, lastAt: 0, steppedAt: 0, locked: false, lockedDir: 0 });
+  const gap = now - st.lastAt;
+  const curDir = raw < 0 ? 1 : -1;
+  if (st.locked) {
+    const reversed = st.lockedDir !== 0 && curDir !== st.lockedDir && (now - st.steppedAt) >= reverseCooldownMs;
+    const paused = gap >= gestureGapMs && (now - st.steppedAt) >= cooldownMs;
+    if (!reversed && !paused) {
+      st.lastAt = now;
+      st.acc = 0;
+      return null;
+    }
+    st.locked = false;
+    st.lockedDir = 0;
+    st.acc = 0;
+  } else if (gap > gestureGapMs || (st.acc !== 0 && st.acc * raw < 0)) {
+    st.acc = 0;
+  }
   st.lastAt = now;
-  if (now - st.steppedAt < cooldownMs) return null;
   st.acc += raw;
   if (Math.abs(st.acc) < threshold) return null;
   const dir = st.acc < 0 ? 1 : -1;
   st.acc = 0;
   st.steppedAt = now;
+  st.locked = true;
+  st.lockedDir = dir;
   const curIdx = entries.findIndex((e) => keyOf(e) === activeKey || (activeKey === '' && e?.active));
   const baseIdx = curIdx >= 0 ? curIdx : 0;
   const nextIdx = opts.wrap

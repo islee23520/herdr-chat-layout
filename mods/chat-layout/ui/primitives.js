@@ -2,6 +2,7 @@ import { div, image, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { setShared } from 'herdr';
 import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
+import { GILD_DEFAULT_AVATAR_REL } from '../lib/dori-state.js';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
 
 export const dot = (status, t) => {
@@ -59,13 +60,9 @@ export const uiSpinner = (size = 12, color = null) => {
 
 export const botAvatar = (avatarRel, size, fallbackChar, t) => {
   const r = size >= 24 ? 6 : 4;
-  return avatarRel
-    ? image(avatarRel).size(size).rounded(r).flex_shrink(0)
-    : h_flex().size(size).rounded(r).flex_shrink(0).items_center().justify_center()
-        .bg(alpha(t.accent, 0.16)).text_color(t.accent)
-        .child(fallbackChar && fallbackChar !== '✦'
-          ? div().text_size(Math.max(10, Math.round(size * 0.55))).child(fallbackChar)
-          : uiIcon('sparkles', Math.max(11, Math.round(size * 0.58)), t.accent));
+  const raw = String(avatarRel || '').trim();
+  const src = raw && !raw.startsWith('data/chat-layout/dori-avatar') ? raw : GILD_DEFAULT_AVATAR_REL;
+  return image(src).size(size).rounded(r).flex_shrink(0);
 };
 
 export const reloadBtn = (id, loading, t, onClick, tip = '새로고침') =>

@@ -190,7 +190,7 @@ export const buildFeedChildren = (ctx) => {
     );
     addVideoRows(children, previews, msgKey, view);
   });
-  const summonTurns = !target?.isDori ? getDoriSummonTurns(view, addr) : [];
+  const summonTurns = !target?.isDori ? getDoriSummonTurns(view, addr, { shared }) : [];
   for (let si = 0; si < summonTurns.length; si += 1) {
     children.push(renderDoriSummonTurn(summonTurns[si], si, { view, t, target, targetMachine, availW, userMaxW, userAvailW }));
   }

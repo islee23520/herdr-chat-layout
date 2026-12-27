@@ -5,7 +5,8 @@ import {
   buildDoriAgentMentionCandidates, detectDoriAgentMention, filterDoriAgentMentions,
   insertDoriAgentMention, moveDoriAgentSel,
 } from './dori-mentions.js';
-import { DORI_INFO_KEY } from './dori-state.js';
+import { DORI_INFO_KEY, GILD_DEFAULT_AVATAR_REL } from './dori-state.js';
+import { isCustomDoriAvatarRel } from './dori-custom-avatar.js';
 import { updateActiveDraft } from './draft-sync.js';
 import { detectFileMention, fileCacheKey, spliceFileMention } from './file-mentions.js';
 import { buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates, insertMention, moveMentionSel } from './mentions.js';
@@ -189,7 +190,7 @@ export const buildComposerMenuState = ({
     (!doriQ || doriHandle.toLowerCase().includes(doriQ) || 'dori'.includes(doriQ) || '도리'.includes(doriQ) || '고나우'.includes(doriQ))
   );
   const fileItems = showDoriSummon
-    ? [{ kind: 'dori-summon', handle: doriHandle, label: doriName, avatarRel: doriInfo.avatarRel || '' }, ...rawFileItems]
+    ? [{ kind: 'dori-summon', handle: doriHandle, label: doriName, avatarRel: isCustomDoriAvatarRel(doriInfo?.customAvatarRel) ? doriInfo.customAvatarRel : GILD_DEFAULT_AVATAR_REL }, ...rawFileItems]
     : rawFileItems;
   return {
     slashOpen, slashLoading, slashTrigger: slashDet.trigger || '/',

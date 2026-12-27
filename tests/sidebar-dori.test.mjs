@@ -195,7 +195,7 @@ test('fetchDoriThread extracts inline images and applies dynamic bot label', asy
   const info = { detected: true, machine: 'host-a', label: 'HelperBot', avatarRel: 'data/chat-layout/dori-avatar.png' };
   const target = makeDoriTarget(info);
   assert.equal(target.name, 'HelperBot');
-  assert.equal(target.avatarRel, 'data/chat-layout/dori-avatar.png');
+  assert.equal(target.avatarRel, 'mods/chat-layout/avatars/gild-default-avatar.png');
   assert.equal(target.spaceName, 'HelperBot');
 
   const res = await fetchDoriThread(info, {
