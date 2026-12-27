@@ -80,7 +80,7 @@ const renderMemberCard = (s, persona, { view, insp, space, roomActive, activeTar
       .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(2)
         .child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
           .child(div().min_w(0).overflow_hidden().truncate().text_size(11.5).font_semibold().text_color(accent).child(persona.displayName))
-          .child(personaRolePill(persona.role, accent, t))
+          .when(Boolean(persona.role), (e) => e.child(personaRolePill(persona.role, accent, t)))
           .when(isSub && Boolean(parentP), (e) => e.child(badge(`@${parentP.handle} 소속`, t, false)))
           .when(!isSub && Boolean(s.subCount > 0), (e) => e.child(badge(`서브 ${s.subCount}`, t, true)))
           .when(showRuntime, (e) => e.child(badge(persona.runtime, t, false)))

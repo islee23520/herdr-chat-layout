@@ -9,6 +9,8 @@ import { alpha, semanticTokens, statusColor } from '../lib/format.js';
 export const statusDot = (color, size = 6) =>
   div().size(size).rounded(99).flex_shrink(0).bg(color);
 
+export const withChild = (el, child) => (child ? el.child(child) : el);
+
 export const dot = (status, t, size = 6) => {
   const el = statusDot(statusColor(status, t), size);
   return (status === 'working' || status === 'blocked')

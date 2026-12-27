@@ -22,7 +22,7 @@ import { renderFileMentionMenu } from './file-mention-menu.js';
 import { renderMentionMenu } from './mention-menu.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { renderPersonaMentionMenu, renderRoomComposerBar } from './persona-mention-menu.js';
-import { badge, botAvatar, dot, icon, uiIcon, uiSpinner } from './primitives.js';
+import { badge, botAvatar, dot, icon, uiIcon, uiSpinner, withChild } from './primitives.js';
 import { setComposerQuote } from '../lib/quote-reply.js';
 import { renderQuoteReplyBanner } from './quote-banner.js';
 import { SHORTCUTS_KEY, composerContextName, formatKeystroke } from '../lib/shortcuts.js';
@@ -132,11 +132,11 @@ export const renderComposer = (ctx) => {
           .child(uiIcon('x', 10, t.muted))
           .child('해제'))
     ))
-    .when(slashOpen, (e) => e.child(renderSlashMenu(ctx)))
-    .when(Boolean(mentionOpen), (e) => e.child(renderMentionMenu(ctx)))
-    .when(Boolean(doriMentionOpen), (e) => e.child(renderDoriAgentMentionMenu(ctx)))
-    .when(Boolean(personaMentionOpen), (e) => e.child(renderPersonaMentionMenu(ctx)))
-    .when(Boolean(fileOpen), (e) => e.child(renderFileMentionMenu(ctx)))
+    .when(slashOpen, (e) => withChild(e, renderSlashMenu(ctx)))
+    .when(Boolean(mentionOpen), (e) => withChild(e, renderMentionMenu(ctx)))
+    .when(Boolean(doriMentionOpen), (e) => withChild(e, renderDoriAgentMentionMenu(ctx)))
+    .when(Boolean(personaMentionOpen), (e) => withChild(e, renderPersonaMentionMenu(ctx)))
+    .when(Boolean(fileOpen), (e) => withChild(e, renderFileMentionMenu(ctx)))
     .when(Boolean(termDraft), (e) => e.child(
       h_flex().id('term-draft-bar').mx(18).mt(4).mb(2).px(10).py(5).gap(8).items_center().rounded(8)
         .bg(t.surface).border(1).border_color(alpha(t.border, 0.7))
@@ -150,16 +150,16 @@ export const renderComposer = (ctx) => {
             updateActiveDraft(view, target?.address, termDraft, { setShared }); view.ta?.focus?.(); cx.notify();
           }).child('가져오기'))
     ))
-    .when(Boolean(target?.isDori && view.doriHcTarget?.address), (e) => e.child(renderDoriHcTargetBanner(ctx)))
-    .when(Boolean(target?.isDori && !view.doriHcTarget?.address), (e) => { const b = renderDoriAgentReplyBanner(ctx); return b ? e.child(b) : e; })
-    .when(Boolean(target?.isDori && !view.doriHcTarget?.address && !view.doriAgentReplyTarget && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => e.child(renderDoriReplyBanner(ctx)))
-    .when(Boolean(target?.isRoom), (e) => e.child(renderRoomComposerBar(ctx)))
+    .when(Boolean(target?.isDori && view.doriHcTarget?.address), (e) => withChild(e, renderDoriHcTargetBanner(ctx)))
+    .when(Boolean(target?.isDori && !view.doriHcTarget?.address), (e) => withChild(e, renderDoriAgentReplyBanner(ctx)))
+    .when(Boolean(target?.isDori && !view.doriHcTarget?.address && !view.doriAgentReplyTarget && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => withChild(e, renderDoriReplyBanner(ctx)))
+    .when(Boolean(target?.isRoom), (e) => withChild(e, renderRoomComposerBar(ctx)))
     .child(
       v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(12).mt(anyMenu ? 0 : 6).rounded(10)
         .border(1).border_color(view.inputFocused ? alpha(t.foreground, 0.35) : alpha(t.border, 0.85)).bg(t.surface)
         .on_drop((e, cx) => { if (e?.paths?.length) { cx.stop_propagation(); appendAttachments(view, e.paths, cx); } })
-        .when(!anyMenu && !target?.isDori && !target?.isRoom, (el) => { const ps = renderPlanStrip(ctx); return ps ? el.child(ps) : el; })
-        .when(showDoriToBar, (el) => el.child(renderDoriComposerToBar(ctx)))
+        .when(!anyMenu && !target?.isDori && !target?.isRoom, (el) => withChild(el, renderPlanStrip(ctx)))
+        .when(showDoriToBar, (el) => withChild(el, renderDoriComposerToBar(ctx)))
         .when(showTargetBar, (el) => el.child(
           h_flex().w_full().min_w(0).h(24).overflow_hidden().px(12).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.45))
             .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.muted).child('To'))
@@ -175,7 +175,7 @@ export const renderComposer = (ctx) => {
             .when(!target, (e) => e.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child('현재 채널에 활성 터미널 없음')))
         ))
         .when(Boolean(magicStrip), (e) => e.child(magicStrip))
-        .when(Boolean(renderQuoteReplyBanner({ view, target, t })), (e) => e.child(renderQuoteReplyBanner({ view, target, t })))
+        .when(true, (e) => withChild(e, renderQuoteReplyBanner({ view, target, t })))
         .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
         .child(
           div().id('composer-box').w_full().min_w(0).overflow_hidden()

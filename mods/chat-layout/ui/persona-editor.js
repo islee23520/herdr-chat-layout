@@ -193,7 +193,7 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(h_flex().gap(6).items_center().flex_wrap()
             .child(div().text_size(13).font_semibold().text_color(accentCol).child(previewName))
-            .child(personaRolePill(previewRole, accentCol, t))
+            .when(Boolean(previewRole), (e) => e.child(personaRolePill(previewRole, accentCol, t)))
             .child(badge(`@${previewHandle}`, t, false)))
           .when(Boolean(previewBio || previewSessionTitle), (e) => e.child(div().text_size(11).text_color(t.muted).truncate().child(previewBio || previewSessionTitle)))
           .child(div().text_size(10).text_color(sem.subtleText).truncate().child(`${meta.runtime || meta.rawName || shortAddr} · ${shortAddr}`))))

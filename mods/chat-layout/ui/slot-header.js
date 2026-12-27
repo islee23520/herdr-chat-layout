@@ -18,7 +18,7 @@ import {
 } from '../lib/split-layout.js';
 import { selectWorkspaceTab } from '../lib/workspace-layout.js';
 import { renderSplitHeaderDropBar, splitPaneNumberBadge } from './feed-split-overlay.js';
-import { badge, dot, uiIcon, viewModeToggle } from './primitives.js';
+import { badge, dot, uiIcon, viewModeToggle, withChild } from './primitives.js';
 
 export const renderSlotHeader = (ctx) => {
   const { view, t } = ctx;
@@ -84,7 +84,7 @@ export const renderSlotHeader = (ctx) => {
     })
     .when(Boolean(dropBar), (e) => e.child(dropBar))
     .when(!dropBar, (e) => e
-      .when(paneNum > 0, (x) => x.child(splitPaneNumberBadge(paneNum, meta.isActivePane, t)))
+      .when(paneNum > 0, (x) => withChild(x, splitPaneNumberBadge(paneNum, meta.isActivePane, t)))
       .child(dot(curItem?.status || 'idle', t))
       .when(Boolean(spaceLabel), (x) => x.child(badge(`#${spaceLabel}`, t, meta.isActivePane).max_w(104).truncate()))
       .child(div().max_w(110).truncate().text_size(11).font_semibold().text_color(t.foreground).child(curLabel))
