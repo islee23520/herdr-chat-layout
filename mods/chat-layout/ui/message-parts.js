@@ -4,7 +4,7 @@ import { hc, notify, setShared } from 'herdr';
 import { sendLiveKey, submitArtifactReview } from '../lib/answer-dispatch.js';
 import { mergeTurnArtifacts } from '../lib/artifact-review.js';
 import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
-import { resolveLiveActivityMemo, toggleBoundedMap, toggleMsgExpanded } from '../lib/feed-window.js';
+import { isMsgExpanded, resolveLiveActivityMemo, toggleBoundedMap, toggleMsgExpanded } from '../lib/feed-window.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
 import { extractArtifactLinks } from '../lib/media.js';
@@ -98,21 +98,41 @@ export const renderImageStrip = (view, refs, keyPrefix, t) => {
   return nodes.length > 0 ? h_flex().w_full().min_w(0).flex_wrap().gap(8).mt(6).children(nodes) : null;
 };
 
+export const renderSystemNoticeCard = (notice, msgKey, view, t) => {
+  const open = isMsgExpanded(view, `sys-${msgKey}`);
+  const isRelay = notice.kind === 'relay';
+  return v_flex().id(`sys-notice-${msgKey}`).w_full().min_w(0).max_w(840).rounded(8).overflow_hidden()
+    .bg(alpha(t.surface, 0.65)).border(1).border_color(alpha(t.border, 0.75))
+    .child(h_flex().id(`sys-notice-hdr-${msgKey}`).h(28).px(10).gap(7).items_center().cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { cx.stop_propagation(); toggleMsgExpanded(view, `sys-${msgKey}`); cx.notify(); })
+      .child(uiIcon(isRelay ? 'corner-up-right' : 'info', 11, isRelay ? t.accent : t.dim))
+      .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(isRelay ? t.accent : t.muted).child(isRelay ? `from ${notice.sender}` : notice.sender))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(notice.summary || '시스템 알림'))
+      .child(uiIcon(open ? 'chevron-up' : 'chevron-down', 11, t.dim)))
+    .when(open, (e) => e.child(
+      div().px(11).py(8).border_t(1).border_color(alpha(t.border, 0.55)).text_size(11.5).text_color(t.muted)
+        .on_mouse_down('right', onRightCopy(msgKey, notice.fullText, view))
+        .child(notice.fullText)
+    ));
+};
+
 export const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTurn, t) => {
   if (!work.length) return null;
   const verboseOn = isVerboseOn();
   const defaultOpen = isLastTurn ? (shouldStartWorkOpen(isLive, hasAnswer) || Boolean(verboseOn && isLive)) : false;
   const isOpen = view.workToggles.has(blockId) ? view.workToggles.get(blockId) : defaultOpen;
   const summary = summarizeWorkBlock(work);
-  return v_flex().w_full().min_w(0).overflow_hidden().rounded(6).border(1).border_color(t.border).bg(t.raised)
-    .child(h_flex().id('wb-' + blockId).w_full().min_w(0).px(10).py(5).gap(6).items_center().cursor_pointer()
+  return v_flex().w_full().min_w(0).overflow_hidden().rounded(7)
+    .when(isOpen, (e) => e.border(1).border_color(alpha(t.border, 0.75)).bg(alpha(t.raised, 0.7)))
+    .child(h_flex().id('wb-' + blockId).w_full().min_w(0).px(isOpen ? 10 : 4).py(4).gap(6).items_center().cursor_pointer().rounded(6)
       .hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => { toggleBoundedMap(view.workToggles, blockId, !isOpen, 200); cx.notify(); })
-      .child(uiIcon(isOpen ? 'chevron-down' : 'chevron-right', 11, t.muted))
+      .child(uiIcon(isOpen ? 'chevron-down' : 'chevron-right', 11, t.dim))
       .when(isLive, (e) => e.child(dot('working', t)))
-      .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.muted).child(summary || `${work.length} actions`)))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(summary || `${work.length} actions`)))
     .when(isOpen, (e) => e.child(
-      v_flex().w_full().min_w(0).overflow_hidden().px(10).pb(7).pt(4).gap(3).border_t(1).border_color(alpha(t.border, 0.6))
+      v_flex().w_full().min_w(0).overflow_hidden().px(10).pb(7).pt(4).gap(3).border_t(1).border_color(alpha(t.border, 0.55))
         .children(work.slice(verboseOn ? -24 : -14).map((w) =>
           h_flex().w_full().min_w(0).overflow_hidden().gap(6).items_center()
             .child(uiIcon(CAT_ICON[w.category] || 'wrench', 10, t.accent))
@@ -179,40 +199,31 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
     const streamText = cleanLiveStream(liveAct.streamingText);
     const hasStreamText = streamText.replace(/[\s\u200B-\u200D\uFEFF]+/g, '').length > 0;
     const label = hasStreamText ? `${who} 답변 작성 중…` : `${who} 응답하는 중…`;
-    const avatarEl = target?.avatarRel
-      ? botAvatar(target.avatarRel, 28, null, t)
-      : (ctx.activePersona ? personaAvatar(ctx.activePersona, 'working', t, { size: 28, showPresence: false }) : icon(target?.program, t, 28));
-    const typingDot = (period) => div().size(5).rounded(99).bg(t.muted).loop('opacity', { from: 0.25, to: 0.95, period });
-    return h_flex().w_full().min_w(0).gap(10).items_start()
-      .child(avatarEl)
-      .child(v_flex().flex_1().min_w(0).gap(5)
-        .child(h_flex().w_full().min_w(0).gap(8).items_center()
-          .child(h_flex().px(10).py(6).gap(6).items_center().rounded(12).bg(t.surface).border(1).border_color(alpha(t.border, 0.75))
-            .child(h_flex().gap(3).items_center().child(typingDot(900)).child(typingDot(1150)).child(typingDot(1400)))
-            .child(div().text_size(11.5).font_medium().text_color(t.muted).truncate().child(label)))
-          .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
-            h_flex().id('live-esc-btn').h(22).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-              .text_size(10).font_medium().text_color(t.dim)
-              .hover((st) => st.bg(alpha(sem.blocked, 0.14)).text_color(sem.blocked))
-              .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, notify }); })
-              .child(uiIcon('square', 9, t.dim))
-              .child('중단')
+    return v_flex().w_full().min_w(0).max_w(840).gap(6)
+      .child(h_flex().w_full().min_w(0).h(28).gap(8).items_center()
+        .child(uiSpinner(12, sem.working))
+        .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(label))
+        .when(Boolean(runningLine && !hasStreamText), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`· ${runningLine}`)))
+        .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
+          h_flex().id('live-esc-btn').h(22).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+            .text_size(10).font_medium().text_color(t.dim)
+            .hover((st) => st.bg(alpha(sem.blocked, 0.14)).text_color(sem.blocked))
+            .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, notify }); })
+            .child(uiIcon('square', 9, t.dim))
+            .child('중단')
+        )))
+      .when(hasStreamText, (e) => e.child(
+        div().w_full().min_w(0).overflow_hidden().text_size(13).text_color(t.foreground)
+          .on_mouse_down('right', onRightCopy(`live-${addr}`, streamText, view))
+          .child(renderMarkdownBlocks(`live-stream-${addr}`, streamText, t, { view, msgKey: `live-${addr}`, machine: targetMachine, availW }))
+      ))
+      .when(verbose && Boolean(thoughtLine || cleanActions.length > 0), (e) => e.child(
+        v_flex().w_full().min_w(0).overflow_hidden().px(10).py(5).gap(3).rounded(7).bg(alpha(t.surface, 0.65)).border(1).border_color(alpha(t.border, 0.6))
+          .when(Boolean(thoughtLine), (x) => x.child(div().text_size(10.5).italic().text_color(t.dim).child(thoughtLine)))
+          .when(cleanActions.length > 0, (x) => x.children(cleanActions.map((ln) =>
+            div().w_full().min_w(0).text_size(10).text_color(sem.subtleText).truncate().child(`· ${ln}`)
           )))
-        .when(hasStreamText, (e) => e.child(
-          div().w_full().min_w(0).overflow_hidden().px(12).py(9).rounded(8).bg(t.surface).border(1).border_color(t.border)
-            .text_size(12.5).text_color(t.foreground)
-            .on_mouse_down('right', onRightCopy(`live-${addr}`, streamText, view))
-            .child(renderMarkdownBlocks(`live-stream-${addr}`, streamText, t, { view, msgKey: `live-${addr}`, machine: targetMachine, availW }))
-        ))
-        .when(verbose && Boolean(thoughtLine || runningLine || todoLine || cleanActions.length > 0), (e) => e.child(
-          v_flex().w_full().min_w(0).overflow_hidden().px(10).py(6).gap(4).rounded(8).bg(t.surface).border(1).border_color(alpha(t.border, 0.65))
-            .when(Boolean(todoLine), (x) => x.child(div().text_size(10.5).text_color(t.muted).truncate().child(todoLine)))
-            .when(Boolean(thoughtLine), (x) => x.child(div().text_size(10.5).italic().text_color(t.dim).child(thoughtLine)))
-            .when(Boolean(runningLine), (x) => x.child(div().text_size(10.5).text_color(t.muted).truncate().child(runningLine)))
-            .when(cleanActions.length > 0, (x) => x.children(cleanActions.map((ln) =>
-              div().w_full().min_w(0).text_size(10).text_color(sem.subtleText).truncate().child(`· ${ln}`)
-            )))
-        )));
+      ));
   }
   if (isWaitingAnswer) {
     const label = ctx.pendingPrompt?.kind === 'artifact-approval'

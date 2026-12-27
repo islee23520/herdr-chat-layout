@@ -126,7 +126,8 @@ export const renderStatusInspector = (ctx) => {
         .when(Boolean(q.reset && !compact), (e) => e.child(div().text_size(9).text_color(sem.subtleText).child(q.reset))),
     });
   }
-  if (prefs.show_omo) {
+  const showRightOpsInline = isTerminalBar || Boolean(ctx.artifactHidden);
+  if (prefs.show_omo && showRightOpsInline) {
     if (st.ulwArmed || (st.keywords || []).some((k) => /ULW/i.test(k))) {
       items.push({
         id: 'ulw', priority: 3, width: estimateChipWidth('ULW', 28),
@@ -178,7 +179,7 @@ export const renderStatusInspector = (ctx) => {
       });
     }
   }
-  if (prefs.show_mem && st.mem) {
+  if (prefs.show_mem && st.mem && showRightOpsInline) {
     const txt = `mem:${st.mem.name} ${st.mem.age}${st.mem.kibitz ? ` k:${st.mem.kibitz}` : ''}`;
     const shortTxt = `mem:${st.mem.age}`;
     items.push({
@@ -189,8 +190,19 @@ export const renderStatusInspector = (ctx) => {
         .child(div().text_size(9.5).font_medium().text_color(t.dim).child(compact ? shortTxt : txt)),
     });
   }
+  if (!isTerminalBar && target?.branch) {
+    items.push({
+      id: 'branch', label: target.branch, priority: 2, width: estimateChipWidth(target.branch, 20),
+      render: () => statusChip(t, {
+        id: 'insp-branch-pill', clickable: true,
+        onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'git', cx); },
+      })
+        .child(uiIcon('git-branch', 10, t.dim))
+        .child(div().text_size(9.5).text_color(t.muted).child(target.branch)),
+    });
+  }
   const hasTodo = Boolean(st.activeTodoPreview);
-  const previewText = sanitizeStatusText(hasTodo ? st.activeTodoPreview : (st.swarm?.goal?.title || ''));
+  const previewText = isTerminalBar ? sanitizeStatusText(hasTodo ? st.activeTodoPreview : (st.swarm?.goal?.title || '')) : '';
   if (previewText) {
     items.push({
       id: 'preview', label: previewText, priority: 4,
@@ -216,6 +228,12 @@ export const renderStatusInspector = (ctx) => {
   if (items.length === 0) {
     return isTerminalBar ? div().size_full().bg(t.chrome).border_t(1).border_color(t.border).on_size_change(onResize) : null;
   }
+  if (!isTerminalBar) {
+    return v_flex().w_full().min_w(0).py(5).px(10).flex_shrink(0).border_t(1).border_color(t.border).bg(t.chrome)
+      .on_size_change(onResize)
+      .child(h_flex().w_full().min_w(0).flex_wrap().gap(5).items_center()
+        .children(items.map((it) => it.render(false))));
+  }
   const measuredW = view?.statusBarWidth || view?.feedWidth || 540;
   const { visible, overflowCount } = fitStatusChips(items, Math.max(80, measuredW - 24));
   const visIds = new Set(visible.map((v) => v.id));
@@ -223,7 +241,7 @@ export const renderStatusInspector = (ctx) => {
     ? `추가 항목: ${items.filter((it) => !visIds.has(it.id)).map((it) => it.label || it.id).join(' · ')} (클릭해 개요 열기)`
     : '';
 
-  return v_flex().w_full().min_w(0).when(isTerminalBar, (e) => e.h_full()).when(!isTerminalBar, (e) => e.h(30))
+  return v_flex().w_full().min_w(0).h_full()
     .justify_center().overflow_hidden().flex_shrink(0).border_t(1).border_color(t.border).bg(t.chrome)
     .on_size_change(onResize)
     .child(h_flex().w_full().min_w(0).px(10).gap(5).items_center().overflow_hidden()

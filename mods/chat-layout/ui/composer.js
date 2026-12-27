@@ -26,6 +26,7 @@ import { setComposerQuote } from '../lib/quote-reply.js';
 import { renderQuoteReplyBanner } from './quote-banner.js';
 import { SHORTCUTS_KEY, composerContextName, formatKeystroke } from '../lib/shortcuts.js';
 import { renderComposerMagicStrip } from './rainbow-text.js';
+import { renderPlanStrip } from './plan-strip.js';
 import { renderSlashMenu } from './slash-menu.js';
 
 const pasteDeps = (target) => ({
@@ -153,6 +154,7 @@ export const renderComposer = (ctx) => {
     .when(Boolean(target?.isDori && !view.doriHcTarget?.address), (e) => { const b = renderDoriAgentReplyBanner(ctx); return b ? e.child(b) : e; })
     .when(Boolean(target?.isDori && !view.doriHcTarget?.address && !view.doriAgentReplyTarget && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => e.child(renderDoriReplyBanner(ctx)))
     .when(Boolean(target?.isRoom), (e) => e.child(renderRoomComposerBar(ctx)))
+    .when(!anyMenu && !target?.isDori && !target?.isRoom, (e) => { const ps = renderPlanStrip(ctx); return ps ? e.child(ps) : e; })
     .child(
       v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(14).mt(anyMenu ? 0 : 6).rounded(8)
         .border(1).border_color(view.inputFocused ? t.accent : t.input).bg(t.surface)

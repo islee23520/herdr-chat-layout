@@ -20,7 +20,8 @@ import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
 import { renderDoriRoomAgentTurn } from './dori-mention-menu.js';
 import { renderDoriSummonTurn } from './dori-summon-card.js';
-import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderWorkBlock } from './message-parts.js';
+import { classifySystemNoticeTurn, compactModelFooterLabel } from '../lib/system-notice.js';
+import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderSystemNoticeCard, renderWorkBlock } from './message-parts.js';
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
 import { badge, botAvatar, icon, uiIcon } from './primitives.js';
 import { buildProjectRoomChildren } from './project-room-feed.js';
@@ -117,6 +118,11 @@ export const buildFeedChildren = (ctx) => {
     const cards = renderPreviewCards(previews, msgKey, view, t);
     const extMeta = target?.isDori ? renderDoriTurnHeaderMeta(turn, idx, view, t) : null;
     if (turn.role === 'user') {
+      const sysNotice = !target?.isDori ? classifySystemNoticeTurn(showText) : null;
+      if (sysNotice) {
+        children.push(renderSystemNoticeCard(sysNotice, msgKey, view, t));
+        return;
+      }
       const userSelCtx = { view, msgKey, machine: targetMachine, availW: userAvailW };
       children.push(
         h_flex().w_full().min_w(0).gap(10).items_start().justify_end()
@@ -148,19 +154,19 @@ export const buildFeedChildren = (ctx) => {
     const workEl = renderWorkBlock(view, `${addr}-${idx}`, work, isLastLive, Boolean(text), isLastTurn, t);
     const artStrip = renderArtStrip(view, text, idx, targetMachine, t, turn.artifacts, target?.address || '');
     const agentSelCtx = { view, msgKey, machine: targetMachine, availW };
-    const cls = !target?.isDori && text ? classifyRoomMessage({ turn, session: target }) : null;
-    const isReport = cls?.kind === 'report';
-    const bodyEl = text ? v_flex().w_full().min_w(0).overflow_hidden().text_size(12.5).text_color(t.foreground)
+    const bodyEl = text ? v_flex().w_full().min_w(0).overflow_hidden().text_size(13).text_color(t.foreground)
       .on_mouse_down('right', onRightCopy(msgKey, text, view))
       .child(renderMarkdownBlocks(msgKey, disp.text, t, agentSelCtx))
       .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t))) : null;
     const tm = persona ? resolveTeammateForSession(persona) : null;
     const senderLabel = persona?.isCustom ? (persona.displayName || target?.name || 'Agent') : (tm?.name || persona?.displayName || target?.name || 'Agent');
     const roleLabel = persona?.role && persona.role !== senderLabel ? persona.role : (tm?.role || '');
+    const footerModel = compactModelFooterLabel(turn.model);
+    const footMeta = [footerModel, turnTime].filter(Boolean).join(' · ');
     children.push(
-      h_flex().w_full().min_w(0).gap(10).items_start()
-        .child(target?.avatarRel ? botAvatar(target.avatarRel, 34, null, t) : (persona ? personaAvatar(persona, target?.status, t, { size: 34, onClick: openEdit }) : icon(target?.program, t, 34)))
-        .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(5)
+      h_flex().w_full().min_w(0).max_w(840).gap(10).items_start()
+        .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, null, t) : (persona ? personaAvatar(persona, target?.status, t, { size: 30, onClick: openEdit }) : icon(target?.program, t, 30)))
+        .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(6)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
             .child(persona
               ? div().cursor_pointer().rounded(4).text_size(12.5).font_semibold().text_color(t.foreground)
@@ -169,24 +175,18 @@ export const buildFeedChildren = (ctx) => {
               : div().text_size(12.5).font_semibold().text_color(t.foreground).child(senderLabel))
             .when(Boolean(roleLabel), (e) => e.child(personaRolePill(roleLabel, accent, t)))
             .when(Boolean(extMeta), (e) => e.child(extMeta))
-            .when(Boolean(turn.model), (e) => e.child(div().text_size(10).text_color(t.dim).child(`· ${turn.model}`)))
-            .when(Boolean(turnTime), (e) => e.child(div().text_size(10).text_color(t.dim).child(turnTime)))
-            .when(turn.role === 'output', (e) => e.child(div().text_size(9.5).text_color(sem.working).child('● live')))
-            .when(Boolean(text), (e) => e.child(quoteBtn(msgKey, { sender: senderLabel, role: roleLabel, text }, view, addr, t)))
-            .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t))))
-          .when(isReport, (e) => e.child(renderEmbedFrame({
-            id: `dm-emb-${idx}`, accentColor: accent, badgeLabel: cls.badgeLabel, title: cls.title,
-            workEl, bodyEl, artEl: artStrip, imgEl: imgStrip, onRightClick: onRightCopy(msgKey, text, view), t,
-          })))
-          .when(!isReport, (e) => e
-            .when(Boolean(workEl), (x) => x.child(workEl))
-            .when(Boolean(bodyEl), (x) => x.child(
-              v_flex().w_full().min_w(0).overflow_hidden().px(13).py(9).rounded(12)
-                .bg(alpha(t.surface, 0.82)).border(1).border_color(alpha(t.border, 0.72)).child(bodyEl)
-            ))
-            .children(cards)
-            .when(Boolean(artStrip), (x) => x.child(artStrip))
-            .when(Boolean(imgStrip), (x) => x.child(imgStrip))))
+            .when(turn.role === 'output', (e) => e.child(div().text_size(9.5).text_color(sem.working).child('● live'))))
+          .when(Boolean(workEl), (x) => x.child(workEl))
+          .when(Boolean(bodyEl), (x) => x.child(bodyEl))
+          .children(cards)
+          .when(Boolean(artStrip), (x) => x.child(artStrip))
+          .when(Boolean(imgStrip), (x) => x.child(imgStrip))
+          .when(Boolean(footMeta || text), (x) => x.child(
+            h_flex().w_full().min_w(0).h(20).gap(8).items_center()
+              .when(Boolean(footMeta), (e) => e.child(div().text_size(10).text_color(t.dim).child(footMeta)))
+              .when(Boolean(text), (e) => e.child(quoteBtn(msgKey, { sender: senderLabel, role: roleLabel, text }, view, addr, t)))
+              .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t)))
+          )))
     );
     addVideoRows(children, previews, msgKey, view);
   });

@@ -170,11 +170,9 @@ export const renderFeedTitleBar = (ctx) => {
   if (!title) return null;
   const pid = ctx.paneId || 'feed', spaceTag = String(channel?.name || target.spaceName || '').replace(/^#+\s*/, '').trim();
   const mach = resolveTargetMachine(target), machLabel = mach || 'local', w = view.feedWidth || 640;
-  const compact = w < 580, showMeta = w >= 740;
+  const showMeta = w >= 740;
   const meta = showMeta ? [spaceTag ? `#${spaceTag}` : '', target.branch].filter(Boolean).join(' · ') : '';
-  const todoTotal = nativeState?.todoTotal || nativeState?.todos?.length || 0, todoDone = nativeState?.todoDone || 0;
   const canMove = !target.isSubAgent && Boolean(target.paneId || target.tabId);
-  const openPanel = (tab) => (_e, cx) => { cx.stop_propagation(); openRightPanel(tab, { shared, setShared, run, openOverlay, closeOverlay, layout }); cx.notify(); };
   const qBtn = (id, iconName, text, tip, onClick) => h_flex().id(`ft-${id}-${pid}`).tooltip(tip).h(20).px(text ? 6 : 5).gap(3).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
     .bg(t.raised).border(1).border_color(alpha(t.border, 0.7)).text_size(9.5).font_medium().text_color(t.muted)
     .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground)).on_click(onClick).child(uiIcon(iconName, 10, t.muted)).when(Boolean(text), (e) => e.child(text));
@@ -182,9 +180,8 @@ export const renderFeedTitleBar = (ctx) => {
     .bg(mach ? alpha(t.accent, 0.14) : t.raised).border(1).border_color(alpha(mach ? t.accent : t.border, 0.7))
     .child(uiIcon('cpu', 9.5, mach ? t.accent : t.muted))
     .child(div().max_w(72).truncate().text_size(9.5).font_semibold().text_color(mach ? t.accent : t.muted).child(machLabel));
-  const todoLabel = todoTotal > 0 ? (compact ? `${todoDone}/${todoTotal}` : `Todo ${todoDone}/${todoTotal}`) : (compact ? '' : 'Todo');
-  return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).overflow_hidden().h(28).flex_shrink(0).px(12).gap(5).items_center().bg(t.surface).border_b(1).border_color(alpha(t.border, 0.7))
-    .child(dot(target.status, t)).child(div().flex_1().min_w(0).truncate().tooltip(title).text_size(11.5).font_semibold().text_color(t.foreground).child(title))
+  return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).overflow_hidden().h(25).flex_shrink(0).px(12).gap(5).items_center().bg(t.surface).border_b(1).border_color(alpha(t.border, 0.65))
+    .child(dot(target.status, t)).child(div().flex_1().min_w(0).truncate().tooltip(title).text_size(11).font_semibold().text_color(t.foreground).child(title))
     .child(machPill)
     .when(Boolean(meta), (e) => e.child(div().flex_shrink(1).min_w(0).max_w(140).truncate().text_size(10).text_color(t.muted).child(meta)))
     .when(Boolean(target.address), (e) => e.child(qBtn('edit', 'pencil', '', '세션 이름 · 역할 편집', (_ev, cx) => { cx.stop_propagation(); openPersonaEditor(target, activePersona, { openOverlay }); })))
@@ -193,7 +190,5 @@ export const renderFeedTitleBar = (ctx) => {
         .child(pinBtn(`ft-pin-${pid}`, makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t))
     ))
     .when(canMove, (e) => e.child(qBtn('move', 'arrow-left-right', '', '다른 워크스페이스/머신으로 이동 (Alt+M)', (_ev, cx) => { cx.stop_propagation(); view.openMoveTo(cx, target); })))
-    .when(Boolean(target.isDoriHc && !target.paneId && target.address), (e) => e.child(miniBtn(`ft-keep-${pid}`, '탭으로 승격', false, t, (_ev, cx) => { cx.stop_propagation(); run('terminal.keep', { terminal: target.address }); }, 'HC 세션을 고정 탭으로 승격')))
-    .child(qBtn('git', 'git-branch', compact ? '' : 'Git', 'Git 변경(Diff) · 브랜치 · 워크트리 · PR 보기', openPanel('git')))
-    .child(qBtn('todo', 'list-checks', todoLabel, '진행 중인 체크리스트 보기', openPanel('todos')));
+    .when(Boolean(target.isDoriHc && !target.paneId && target.address), (e) => e.child(miniBtn(`ft-keep-${pid}`, '탭으로 승격', false, t, (_ev, cx) => { cx.stop_propagation(); run('terminal.keep', { terminal: target.address }); }, 'HC 세션을 고정 탭으로 승격')));
 };
