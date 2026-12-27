@@ -2,18 +2,29 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { layout, run, setShared, shared, spaces } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
-import { computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
+import { clearDrag, computeSpaceMoveTarget, dragDirection, finishDrag, hoverDrag, startDrag } from '../lib/drag-reorder.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha } from '../lib/format.js';
 import { reorderSpaceIds } from '../lib/agent-order.js';
+import { makeRoomAddress } from '../lib/project-room.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
+import { getGlobalViewMode } from '../lib/settings-store.js';
 import { setSpaceOrderAndSave } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { spaceMarkColor, spaceMarkGlyph } from '../lib/sidebar-herdr-model.js';
+import { PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, hasFeedSplits, setPaneTarget, startSplitDrag } from '../lib/split-layout.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { openLauncherOverlay } from './launcher.js';
 import { dot, uiIcon } from './primitives.js';
 import { saveSidebarState } from './sidebar-projects.js';
+
+const spaceSplitPayload = (sp) => ({
+  kind: 'space',
+  address: sp.primaryAgent?.address || makeRoomAddress(sp.id, sp.cwd || ''),
+  spaceId: sp.id,
+  label: sp.name,
+  mode: getGlobalViewMode() === 'terminal' ? 'terminal' : 'chat',
+});
 
 const openHerdrSpace = (view, sp, cx) => {
   if (sp.primaryAgent?.address && sp.agentCount === 1) {
@@ -29,6 +40,15 @@ const openHerdrSpace = (view, sp, cx) => {
       isAgent: true,
     }, false, cx);
     emitFeedPulse(sp.primaryAgent.address, { focus: true });
+    return;
+  }
+  if (hasFeedSplits(layout()) && sp.id) {
+    const activePane = shared(SPLIT_ACTIVE_PANE_KEY) || PRIMARY_FEED_ID;
+    const roomAddr = sp.primaryAgent?.address || makeRoomAddress(sp.id, sp.cwd || '');
+    setPaneTarget(activePane, roomAddr, { shared, setShared });
+    setShared(TARGET_KEY, roomAddr);
+    emitFeedPulse(roomAddr, { focus: true });
+    cx.notify();
     return;
   }
   if (sp.space) {
@@ -98,8 +118,18 @@ export const renderHerdrSpacesSection = ({
           .when(isDragged, (e) => e.opacity(0.45))
           .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
           .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); view.openMenu('space', { id: sp.id }, cx); })
-          .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', sp.id); })
-          .on_mouse_move((_e, cx) => { hoverDrag(view, 'space', sp.id, cx); })
+          .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); startDrag(view, 'space', sp.id, spaceSplitPayload(sp)); })
+          .on_mouse_move((ev, cx) => {
+            const sbRight = Number(view.rawSidebarWidth || view.sidebarWidth || 220) - 6;
+            if (view.drag?.kind === 'space' && view.drag?.meta && Number(ev?.position?.x) > sbRight) {
+              const payload = view.drag.meta;
+              clearDrag(view, cx);
+              startSplitDrag(payload, { setShared });
+              cx.notify();
+              return;
+            }
+            hoverDrag(view, 'space', sp.id, cx);
+          })
           .on_mouse_up('left', (_e, cx) => {
             cx.stop_propagation();
             const res = finishDrag(view, 'space', sp.id, cx);
@@ -124,6 +154,11 @@ export const renderHerdrSpacesSection = ({
           .when(sp.agentCount > 1, (e) => e.child(
             div().px(4).py(1).rounded(4).flex_shrink(0).bg(alpha(t.accent, 0.14)).text_size(9.5).font_semibold().text_color(t.muted).child(String(sp.agentCount))
           ))
+          .child(h_flex().id(`hsp-split-${sp.id}`).tooltip('분할 화면에 배치 (드래그 또는 클릭)').size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+            .opacity(0.45).hover((st) => st.opacity(1).bg(alpha(t.accent, 0.18)))
+            .on_mouse_down('left', (_ev, cx) => { cx.stop_propagation(); startSplitDrag(spaceSplitPayload(sp), { setShared }); cx.notify(); })
+            .on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
+            .child(uiIcon('panel-right', 10.5, t.dim)))
           .when(sp.status === 'blocked', (e) => e.child(dot('blocked', t)))
       );
     }

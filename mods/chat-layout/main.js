@@ -50,7 +50,7 @@ import { initArtifactSidebar, renderRightSidebar } from './ui/right-sidebar.js';
 import { renderRightDrawerOverlay } from './ui/right-drawer-overlay.js';
 import { initAnswerInput, renderAnswerCard } from './ui/answer-card.js';
 import { renderDoriSourceBar } from './ui/dori-bar.js';
-import { renderFeedHeader, renderFeedTitleBar } from './ui/feedbar.js';
+import { renderFeedHeader, renderFeedTitleBar } from './ui/feedbar.js'; import { renderSplitDropOverlay } from './ui/feed-split-overlay.js';
 import { renderStatusInspector } from './ui/inspector.js';
 import { renderLauncherOverlay } from './ui/launcher.js';
 import { initMachinesPage, renderMachinesOverlay } from './ui/machines-page.js';
@@ -244,9 +244,9 @@ export default class Chat extends View {
     const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
     const sp = buildFeedSplitProps(this, paneId, activeTarget, { layout, run, shared, setShared, allSpaces, allPanes, allAgents, liveTerminals });
     const feedCtx = { ...baseCtx, ...menus, ...sp.splitMeta, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, onSplitRight: sp.onSplitRight, onSplitDown: sp.onSplitDown, onClosePane: sp.onClosePane, onSwapPane: sp.onSwapPane, onTogglePaneMode: sp.onTogglePaneMode, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(roomSentKey(activeTarget)) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
-    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx), depthArt = renderFeedArtifactDepth({ ...feedCtx, cx });
-    return v_flex().id(`feed-root-${paneId}`).relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
-      .on_mouse_up('left', (_e, cx) => { clearDrag(this, cx); clearSplitDrag({ setShared }); }).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
+    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx), depthArt = renderFeedArtifactDepth({ ...feedCtx, cx }), splitDrag = getSplitDrag({ shared });
+    return v_flex().id(`feed-root-${paneId}`).relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().when(sp.splitMeta.splitCount > 1, (el) => el.border_t(2).border_color(sp.splitMeta.isActivePane ? t.accent : t.border)).on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
+      .on_mouse_down('left', (_e, cx) => { if (sp.splitMeta.splitCount > 1 && !sp.splitMeta.isActivePane) { setShared(SPLIT_ACTIVE_PANE_KEY, paneId); if (activeTarget?.address) setShared(TARGET_KEY, activeTarget.address); cx.notify(); } }).on_mouse_up('left', (_e, cx) => { clearDrag(this, cx); clearSplitDrag({ setShared }); }).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
       .child(renderFeedHeader(feedCtx)).when(!activeTarget?.isDori, (el) => el.child(renderFeedTitleBar(feedCtx) || div())).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
       .when(Boolean(depthArt), (el) => el.child(depthArt))
       .when(!depthArt, (el) => el
@@ -257,6 +257,6 @@ export default class Chat extends View {
           .children(buildFeedChildren(feedCtx)))
         .when(Boolean(feedCtx.pendingPrompt), (x) => x.child(renderAnswerCard(feedCtx)))
         .child(renderComposer(feedCtx)))
-      .child(renderStatusInspector(feedCtx) || div());
+      .child(renderStatusInspector(feedCtx) || div()).when(Boolean(splitDrag && splitDrag.sourcePaneId !== paneId), (el) => el.child(renderSplitDropOverlay({ view: this, paneId, drag: splitDrag, t, onDrop: sp.onDrop, onCancel: sp.onCancel })));
   }
 }

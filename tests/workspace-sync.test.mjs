@@ -421,3 +421,52 @@ test('worktree archive keys isolate machines and sync with sidebar space keys', 
   toggleWorktreeArchive(wt, { shared, setShared, machine: 'box-a', live: { spaceId: 'spA' } });
   assert.equal(shared(SIDEBAR_STATE_KEY).archived.length, 0);
 });
+
+test('applySplitDrop splits single-pane terminal mode into dual live workspace terminals and supports drag-moving panes', async () => {
+  reset();
+  const { applySplitDrop } = await import('../mods/chat-layout/lib/feed-split-actions.js');
+  const { PRIMARY_FEED_ID, getPaneTarget, isSplitPaneTerminal, listFeedBlockIds } = await import('../mods/chat-layout/lib/split-layout.js');
+  const { TARGET_KEY, VIEW_MODE_KEY } = await import('../mods/chat-layout/lib/channels.js');
+  let curTree = JSON.parse(fs.readFileSync(new URL('../layouts/chat.json', import.meta.url), 'utf8'));
+  setShared(VIEW_MODE_KEY, 'terminal');
+  setShared(TARGET_KEY, 't1');
+  const deps = {
+    layout: () => curTree,
+    run: (cmd, arg) => {
+      host.runs.push([cmd, arg]);
+      if (cmd === 'layout.set' && arg?.layout) curTree = arg.layout;
+    },
+    shared,
+    setShared,
+  };
+  const cx = fakeCx();
+
+  const ok = applySplitDrop(
+    {},
+    PRIMARY_FEED_ID,
+    'right',
+    { kind: 'space', address: 'remote-b/t9', spaceId: 'sp2', label: 'proj-b', mode: 'terminal' },
+    cx,
+    { ...deps, currentAddress: 't1' },
+  );
+  assert.equal(ok, true);
+  assert.deepEqual(listFeedBlockIds(curTree), ['feed', 'feed-s1']);
+  assert.equal(isSplitPaneTerminal(curTree, 'feed'), true);
+  assert.equal(isSplitPaneTerminal(curTree, 'feed-s1'), true);
+  assert.equal(getPaneTarget('feed', { shared }), 't1');
+  assert.equal(getPaneTarget('feed-s1', { shared }), 'remote-b/t9');
+  assert.equal(host.runs.some(([c, a]) => c === 'layout.hide' && a?.id === 'thread'), true);
+
+  const movedOk = applySplitDrop(
+    {},
+    'feed',
+    'top',
+    { kind: 'pane', sourcePaneId: 'feed-s1', address: 'remote-b/t9', label: 'proj-b', mode: 'terminal' },
+    cx,
+    { ...deps, currentAddress: 't1' },
+  );
+  assert.equal(movedOk, true);
+  assert.deepEqual(listFeedBlockIds(curTree), ['feed-s1', 'feed']);
+  assert.equal(isSplitPaneTerminal(curTree, 'feed-s1'), true);
+  assert.equal(isSplitPaneTerminal(curTree, 'feed'), true);
+});

@@ -8,9 +8,11 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { PINNED_KEY, makeItemPin, savePins } from '../lib/pins.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { getGlobalViewMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
 import { endFocusScrub, startFocusScrub, stepFocusScrub } from '../lib/sidebar-scrub.js';
+import { startSplitDrag } from '../lib/split-layout.js';
 import { personaAvatar } from './persona-avatar.js';
 import { uiIcon, uiSpinner } from './primitives.js';
 
@@ -162,6 +164,20 @@ export const renderHerdrAgentsSection = ({
               .when(subsFolded, (x) => x.child(String(item.subs.length)))
           ))
           .when(Boolean(elapsed), (e) => e.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(elapsed)))
+          .child(
+            h_flex().id(`hag-split-${item.address}`).tooltip('분할 화면에 배치 (드래그 또는 클릭)').size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+              .opacity(0.4).hover((st) => st.opacity(1).bg(alpha(t.accent, 0.16)))
+              .on_mouse_down('left', (_ev, cx) => {
+                cx.stop_propagation();
+                startSplitDrag({
+                  kind: 'agent', address: item.address, spaceId: item.spaceId || '',
+                  label: `${item.spaceName} · ${item.detail}`, mode: getGlobalViewMode() === 'terminal' ? 'terminal' : 'chat',
+                }, { setShared });
+                cx.notify();
+              })
+              .on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
+              .child(uiIcon('panel-right', 10.5, t.dim))
+          )
           .child(
             h_flex().id(`hag-pin-${item.address}`).tooltip(item.pinned ? '고정 해제' : '상단에 고정').size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
               .opacity(item.pinned ? 1 : 0.4)

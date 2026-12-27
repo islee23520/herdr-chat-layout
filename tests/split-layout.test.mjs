@@ -4,8 +4,8 @@ import test from 'node:test';
 import {
   MAX_SPLIT_PANES, PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, SPLIT_DRAG_KEY, SPLIT_TARGETS_KEY,
   clearSplitDrag, closeFeedSplitNode, getPaneTarget, getSplitDrag, hasFeedSplits, isFeedBlockNode,
-  listFeedBlockIds, nextSplitBlockId, prunePaneTargets, removePaneTarget, resetFeedSplits,
-  setPaneTarget, splitFeedLayoutTree, startSplitDrag,
+  isSplitPaneTerminal, listFeedBlockIds, moveFeedSplitNode, nextSplitBlockId, prunePaneTargets,
+  removePaneTarget, resetFeedSplits, setPaneTarget, splitFeedLayoutTree, startSplitDrag,
 } from '../mods/chat-layout/lib/split-layout.js';
 import {
   pickAlternateSessionAddress, resolveFeedPaneAddress, resolvePaneSessionTarget,
@@ -227,4 +227,21 @@ test('split panes resolve independent sessions across spaces and pick distinct a
   assert.equal(hit2.channel.id, 'sp2');
   assert.equal(pickAlternateSessionAddress(['t1'], { allSpaces, allPanes, allAgents, liveTerminals }), 't2');
   assert.equal(pickAlternateSessionAddress(['t1', 't2'], { allSpaces, allPanes, allAgents, liveTerminals }), '');
+});
+
+test('moveFeedSplitNode repositions and swaps hybrid chat/terminal panes while preserving slot mode', () => {
+  let tree = splitFeedLayoutTree(baseTree(), 'feed', 'right', 'feed-s1', { mode: 'terminal', terminalAddr: 'remote-a/t2' });
+  tree = splitFeedLayoutTree(tree, 'feed-s1', 'bottom', 'feed-s2', { mode: 'chat' });
+  assert.equal(isSplitPaneTerminal(tree, 'feed-s1'), true);
+  assert.equal(isSplitPaneTerminal(tree, 'feed-s2'), false);
+
+  const moved = moveFeedSplitNode(tree, 'feed-s1', 'feed', 'top');
+  assert.ok(moved);
+  assert.equal(isSplitPaneTerminal(moved, 'feed-s1'), true);
+  assert.deepEqual(listFeedBlockIds(moved), ['feed-s1', 'feed', 'feed-s2']);
+
+  const swapped = moveFeedSplitNode(moved, 'feed-s1', 'feed-s2', 'center');
+  assert.ok(swapped);
+  assert.equal(isSplitPaneTerminal(swapped, 'feed-s1'), true);
+  assert.deepEqual(listFeedBlockIds(swapped), ['feed-s2', 'feed', 'feed-s1']);
 });

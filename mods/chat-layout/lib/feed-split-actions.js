@@ -1,10 +1,10 @@
-import { TARGET_KEY } from './channels.js';
+import { TARGET_KEY, VIEW_MODE_KEY } from './channels.js';
 import { emitFeedPulse } from './feed-sync.js';
 import {
   PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, SPLIT_TARGETS_KEY, clearSplitDrag, closeFeedSplitNode,
-  getPaneTarget, hasFeedSplits, isSplitPaneTerminal, listFeedBlockIds, nextSplitBlockId,
-  prunePaneTargets, removePaneTarget, setPaneSlotMode, setPaneTarget, splitFeedLayoutTree,
-  swapFeedSplitNodes,
+  findFeedAreaRootId, getPaneTarget, hasFeedSplits, isSplitPaneTerminal, listFeedBlockIds,
+  moveFeedSplitNode, nextSplitBlockId, prunePaneTargets, removePaneTarget, setPaneSlotMode,
+  setPaneTarget, splitFeedLayoutTree, swapFeedSplitNodes,
 } from './split-layout.js';
 import {
   pickAlternateSessionAddress, resolveFeedPaneAddress, resolveOwnFeedContext, resolvePaneSessionTarget,
@@ -29,40 +29,69 @@ export const resolveFeedSplitMeta = (tree, paneId, { shared }) => {
   };
 };
 
+const isRealTerminalAddr = (addr) => Boolean(addr && !addr.startsWith('room://') && !addr.startsWith('dori://'));
+
+const prepareTreeForSplit = (tree, id, keepAddr, fromTerminal) => {
+  if (!fromTerminal || hasFeedSplits(tree) || !isRealTerminalAddr(keepAddr)) return tree;
+  return setPaneSlotMode(tree, id, 'terminal', keepAddr) || tree;
+};
+
+const revealSplitTree = (nextTree, { run, setShared }) => {
+  run('layout.hide', { id: 'thread' });
+  setShared(VIEW_MODE_KEY, 'chat');
+  run('layout.set', { layout: nextTree });
+  run('layout.show', { id: findFeedAreaRootId(nextTree) || PRIMARY_FEED_ID });
+};
+
 export const applySplitDrop = (view, paneId, zone, drag, cx, { layout, run, shared, setShared, currentAddress = '' }) => {
   clearSplitDrag({ setShared });
-  if (!drag?.address) { cx?.notify?.(); return false; }
+  if (!drag?.address && !drag?.sourcePaneId) { cx?.notify?.(); return false; }
   const id = paneId || PRIMARY_FEED_ID;
-  const tree = layout();
+  const rawTree = layout();
+  if (drag.sourcePaneId) {
+    if (drag.sourcePaneId === id) { cx?.notify?.(); return false; }
+    const nextTree = moveFeedSplitNode(rawTree, drag.sourcePaneId, id, zone);
+    if (!nextTree) { cx?.notify?.(); return false; }
+    setShared(SPLIT_ACTIVE_PANE_KEY, drag.sourcePaneId);
+    const movedAddr = getPaneTarget(drag.sourcePaneId, { shared }) || drag.address || '';
+    if (movedAddr) setShared(TARGET_KEY, movedAddr);
+    revealSplitTree(nextTree, { run, setShared });
+    persistActiveWs(nextTree, { shared, setShared }, movedAddr);
+    cx?.notify?.();
+    return true;
+  }
+  const fromTerm = !hasFeedSplits(rawTree) && shared(VIEW_MODE_KEY) === 'terminal';
   if (zone === 'center') {
     let nextTree = null;
-    if (isSplitPaneTerminal(tree, id)) {
-      nextTree = drag.address.startsWith('room://') || drag.address.startsWith('dori://')
-        ? setPaneSlotMode(tree, id, 'chat')
-        : setPaneSlotMode(tree, id, 'terminal', drag.address);
+    if (isSplitPaneTerminal(rawTree, id)) {
+      nextTree = isRealTerminalAddr(drag.address)
+        ? setPaneSlotMode(rawTree, id, 'terminal', drag.address)
+        : setPaneSlotMode(rawTree, id, 'chat');
     }
-    if (hasFeedSplits(tree) || id !== PRIMARY_FEED_ID) setPaneTarget(id, drag.address, { shared, setShared });
+    if (hasFeedSplits(rawTree) || id !== PRIMARY_FEED_ID) setPaneTarget(id, drag.address, { shared, setShared });
     if (id === PRIMARY_FEED_ID) {
       setShared(TARGET_KEY, drag.address);
-      if (!hasFeedSplits(tree) && drag.spaceId) run('space.select', { id: drag.spaceId });
+      if (!hasFeedSplits(rawTree) && drag.spaceId) run('space.select', { id: drag.spaceId });
     }
     setShared(SPLIT_ACTIVE_PANE_KEY, id);
     if (nextTree) run('layout.set', { layout: nextTree });
-    persistActiveWs(nextTree || tree, { shared, setShared }, drag.address);
+    persistActiveWs(nextTree || rawTree, { shared, setShared }, drag.address);
     emitFeedPulse(drag.address, { focus: true });
     cx?.notify?.();
     return true;
   }
-  const newId = nextSplitBlockId(tree);
-  const slotMode = drag.mode === 'terminal' && !drag.address.startsWith('room://') && !drag.address.startsWith('dori://') ? 'terminal' : 'chat';
-  const nextTree = splitFeedLayoutTree(tree, id, zone, newId, { mode: slotMode, terminalAddr: drag.address });
-  if (!nextTree) { cx?.notify?.(); return false; }
   const keepAddr = String(currentAddress || getPaneTarget(id, { shared }) || shared(TARGET_KEY) || '');
+  const baseTree = prepareTreeForSplit(rawTree, id, keepAddr, fromTerm);
+  const newId = nextSplitBlockId(baseTree);
+  const wantTerm = (drag.mode === 'terminal' || fromTerm || isSplitPaneTerminal(rawTree, id)) && isRealTerminalAddr(drag.address);
+  const slotMode = wantTerm ? 'terminal' : 'chat';
+  const nextTree = splitFeedLayoutTree(baseTree, id, zone, newId, { mode: slotMode, terminalAddr: drag.address });
+  if (!nextTree) { cx?.notify?.(); return false; }
   if (keepAddr && !getPaneTarget(id, { shared })) setPaneTarget(id, keepAddr, { shared, setShared });
   setPaneTarget(newId, drag.address, { shared, setShared });
   setShared(SPLIT_ACTIVE_PANE_KEY, newId);
   setShared(TARGET_KEY, drag.address);
-  run('layout.set', { layout: nextTree });
+  revealSplitTree(nextTree, { run, setShared });
   persistActiveWs(nextTree, { shared, setShared }, drag.address);
   emitFeedPulse(drag.address, { focus: slotMode === 'chat' });
   cx?.notify?.();
@@ -74,20 +103,22 @@ export const splitCurrentFeed = (paneId, direction, currentAddress, cx, {
   targetAddress = '', slotMode = 'chat',
 }) => {
   const id = paneId || PRIMARY_FEED_ID;
-  const tree = layout();
-  const newId = nextSplitBlockId(tree);
-  const addr = String(currentAddress || resolveFeedPaneAddress(id, { shared, isSplit: hasFeedSplits(tree) }) || '');
+  const rawTree = layout();
+  const fromTerm = !hasFeedSplits(rawTree) && (shared(VIEW_MODE_KEY) === 'terminal' || slotMode === 'terminal');
+  const addr = String(currentAddress || resolveFeedPaneAddress(id, { shared, isSplit: hasFeedSplits(rawTree) }) || '');
+  const baseTree = prepareTreeForSplit(rawTree, id, addr, fromTerm);
+  const newId = nextSplitBlockId(baseTree);
   const existing = shared(SPLIT_TARGETS_KEY);
   const used = [...Object.values(existing && typeof existing === 'object' ? existing : {}), addr];
   const altAddr = targetAddress || pickAlternateSessionAddress(used, { allSpaces, allPanes, allAgents, liveTerminals }) || addr;
-  const mode = slotMode === 'terminal' && altAddr && !altAddr.startsWith('room://') && !altAddr.startsWith('dori://') ? 'terminal' : 'chat';
-  const nextTree = splitFeedLayoutTree(tree, id, direction, newId, { mode, terminalAddr: altAddr });
+  const mode = (slotMode === 'terminal' || fromTerm) && isRealTerminalAddr(altAddr) ? 'terminal' : 'chat';
+  const nextTree = splitFeedLayoutTree(baseTree, id, direction, newId, { mode, terminalAddr: altAddr });
   if (!nextTree) return false;
   if (addr) setPaneTarget(id, addr, { shared, setShared });
   if (altAddr) setPaneTarget(newId, altAddr, { shared, setShared });
   setShared(SPLIT_ACTIVE_PANE_KEY, newId);
   if (altAddr) setShared(TARGET_KEY, altAddr);
-  run('layout.set', { layout: nextTree });
+  revealSplitTree(nextTree, { run, setShared });
   persistActiveWs(nextTree, { shared, setShared }, altAddr);
   if (altAddr && mode === 'chat') emitFeedPulse(altAddr, { focus: true });
   cx?.notify?.();

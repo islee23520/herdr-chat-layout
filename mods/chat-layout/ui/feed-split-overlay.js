@@ -77,6 +77,30 @@ export const renderSplitDropOverlay = ({ view, paneId, drag, t, onDrop, onCancel
       .child(uiIcon('x', 11, t.muted)));
 };
 
+export const renderSplitHeaderDropBar = ({ paneId, drag, t, onDrop, onCancel }) => {
+  if (!drag || drag.sourcePaneId === paneId) return null;
+  const isMove = Boolean(drag.sourcePaneId);
+  const fire = (zone) => (_e, cx) => { cx.stop_propagation(); onDrop(zone, drag, cx); };
+  const cancel = (_e, cx) => { cx.stop_propagation(); onCancel(cx); };
+  const pill = (zone, label) => h_flex().id(`slot-drop-${zone}-${paneId}`).h(21).px(6).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
+    .bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.65)).text_size(9.5).font_semibold().text_color(t.foreground)
+    .hover((st) => st.bg(t.accent).text_color(t.solid_foreground || '#ffffff'))
+    .on_mouse_down('left', fire(zone))
+    .on_mouse_up('left', fire(zone))
+    .child(label);
+  return h_flex().id(`slot-drop-bar-${paneId}`).flex_1().min_w(0).gap(4).items_center().overflow_x_scroll()
+    .child(div().max_w(100).truncate().text_size(10).font_semibold().text_color(t.accent).child(drag.label || '세션'))
+    .child(pill('left', '← 좌'))
+    .child(pill('right', '→ 우'))
+    .child(pill('top', '↑ 상'))
+    .child(pill('bottom', '↓ 하'))
+    .child(pill('center', isMove ? '교환' : '교체'))
+    .child(h_flex().id(`slot-drop-cancel-${paneId}`).tooltip('배치 취소').size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
+      .bg(t.raised).border(1).border_color(t.border).hover((st) => st.bg(t.hover))
+      .on_mouse_down('left', cancel).on_mouse_up('left', cancel)
+      .child(uiIcon('x', 10, t.muted)));
+};
+
 export const renderSplitPaneControls = ({ paneId, splitCount, isActivePane, t, onSplitRight, onSplitDown, onClosePane }) => {
   const stop = (_e, cx) => cx.stop_propagation();
   const btn = (id, iconName, label, tip, onPress) => h_flex().id(id).tooltip(tip).h(24).px(6).gap(3).rounded(5).flex_shrink(0)

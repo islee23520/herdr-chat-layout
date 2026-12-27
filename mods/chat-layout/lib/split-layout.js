@@ -111,9 +111,16 @@ export const nextSplitBlockId = (tree) => {
   return `feed-s${n}`;
 };
 
+const nextWrapperId = (tree, baseId) => {
+  let id = `${WRAP_PREFIX}${baseId}`;
+  let n = 2;
+  while (hasId(tree, id)) { id = `${WRAP_PREFIX}${baseId}-${n}`; n += 1; }
+  return id;
+};
+
 export const splitFeedLayoutTree = (tree, targetBlockId, direction, newBlockId, opts = {}) => {
   if (!DIRECTIONS.includes(direction) || !newBlockId) return null;
-  if (hasId(tree, newBlockId) || hasId(tree, WRAP_PREFIX + newBlockId) || hasId(tree, TERM_SLOT_PREFIX + newBlockId)) return null;
+  if (hasId(tree, newBlockId) || hasId(tree, TERM_SLOT_PREFIX + newBlockId)) return null;
   if (listFeedBlockIds(tree).length >= MAX_SPLIT_PANES) return null;
   const root = clone(tree);
   const hit = findSlotWithParent(root, targetBlockId);
@@ -130,7 +137,7 @@ export const splitFeedLayoutTree = (tree, targetBlockId, direction, newBlockId, 
   }
   const kept = { ...target, size: { weight: 1 } };
   const wrapper = {
-    id: WRAP_PREFIX + newBlockId, type, resizable: true,
+    id: nextWrapperId(root, newBlockId), type, resizable: true,
     size: target.size || { weight: 1 }, min: 260,
     children: isBefore ? [block, kept] : [kept, block],
   };
@@ -221,9 +228,27 @@ export const resetFeedSplits = (tree) => {
   return walk(clone(tree));
 };
 
-export const startSplitDrag = ({ kind, address, spaceId, label, mode } = {}, { setShared }) => {
+export const moveFeedSplitNode = (tree, sourcePaneId, targetPaneId, direction) => {
+  if (!sourcePaneId || !targetPaneId || sourcePaneId === targetPaneId) return null;
+  if (direction === 'center') return swapFeedSplitNodes(tree, sourcePaneId, targetPaneId);
+  if (!DIRECTIONS.includes(direction)) return null;
+  const hit = findSlotWithParent(tree, sourcePaneId);
+  if (!hit) return null;
+  const isTerm = isTermSlotNode(hit.node);
+  const hdr = isTerm ? hit.node.children.find((c) => c?.content?.props?.role === 'slot-header') : null;
+  const terminalAddr = hdr?.content?.props?.terminal || '';
+  const pruned = prune(clone(tree), sourcePaneId);
+  if (!pruned) return null;
+  return splitFeedLayoutTree(pruned, targetPaneId, direction, sourcePaneId, {
+    mode: isTerm && terminalAddr ? 'terminal' : 'chat',
+    terminalAddr,
+  });
+};
+
+export const startSplitDrag = ({ kind, address, spaceId, label, mode, sourcePaneId } = {}, { setShared }) => {
   const payload = { kind, address, spaceId, label, startedAt: Date.now() };
   if (mode) payload.mode = mode;
+  if (sourcePaneId) payload.sourcePaneId = sourcePaneId;
   setShared(SPLIT_DRAG_KEY, payload);
 };
 
