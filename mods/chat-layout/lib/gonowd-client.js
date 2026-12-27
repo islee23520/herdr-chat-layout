@@ -1,6 +1,6 @@
 import { applyGonowdThemeTokens } from './theme-tokens.js';
 
-export const DEFAULT_GONOWD_URL = 'http://127.0.0.1:8790';
+export const DEFAULT_GONOWD_URL = 'http://127.0.0.1:8787';
 export const GONOWD_THEME_KEY = 'chat-layout.gonowd-theme';
 export const GONOWD_STATUS_KEY = 'chat-layout.gonowd-status';
 

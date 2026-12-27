@@ -101,12 +101,14 @@ test('GONOWD_ENABLED=0 bypasses all network calls and falls back cleanly with ze
 });
 
 test('resolveGonowdUrl and mod.json restrict network access strictly to loopback', () => {
-  assert.equal(resolveGonowdUrl('http://127.0.0.1:8790/'), 'http://127.0.0.1:8790');
+  assert.equal(DEFAULT_GONOWD_URL, 'http://127.0.0.1:8787');
+  assert.equal(resolveGonowdUrl(undefined, {}), 'http://127.0.0.1:8787');
+  assert.equal(resolveGonowdUrl('http://127.0.0.1:8787/'), 'http://127.0.0.1:8787');
   assert.equal(resolveGonowdUrl('http://localhost:9999'), 'http://localhost:9999');
-  assert.equal(resolveGonowdUrl('http://[::1]:8790'), 'http://[::1]:8790');
-  assert.equal(resolveGonowdUrl('http://192.168.1.10:8790'), null);
+  assert.equal(resolveGonowdUrl('http://[::1]:8787'), 'http://[::1]:8787');
+  assert.equal(resolveGonowdUrl('http://192.168.1.10:8787'), null);
   assert.equal(resolveGonowdUrl('https://example.com'), null);
-  assert.equal(toEventsWsUrl('http://127.0.0.1:8790', 'core:42'), 'ws://127.0.0.1:8790/api/events/ws?lastEventId=core%3A42');
+  assert.equal(toEventsWsUrl('http://127.0.0.1:8787', 'core:42'), 'ws://127.0.0.1:8787/api/events/ws?lastEventId=core%3A42');
 
   const manifest = JSON.parse(fs.readFileSync(path.join(REPO_DIR, 'mods/chat-layout/mod.json'), 'utf8'));
   const hosts = manifest?.capabilities?.network?.hosts || [];
@@ -216,7 +218,7 @@ test('healthy gonowd probe routes fetch and WebSocket theme.changed updates into
     ]);
   };
 
-  const client = createGonowdClient({ baseUrl: 'http://127.0.0.1:8790', env: {}, fetchFn, wsConnectFn });
+  const client = createGonowdClient({ baseUrl: 'http://127.0.0.1:8787', env: {}, fetchFn, wsConnectFn });
   const st = await client.probe(true);
   assert.equal(st.available, true);
   assert.equal(client.isAvailable(), true);
@@ -239,7 +241,7 @@ test('healthy gonowd probe routes fetch and WebSocket theme.changed updates into
     onThemeChanged: (ev, applied) => themeEvents.push({ ev, applied }),
   });
   await ws.done;
-  assert.equal(wsUrlSeen, 'ws://127.0.0.1:8790/api/events/ws');
+  assert.equal(wsUrlSeen, 'ws://127.0.0.1:8787/api/events/ws');
   assert.equal(themeEvents.length, 2);
   assert.equal(themeEvents[0].applied.applied, true);
   assert.equal(themeEvents[1].applied.applied, false);
@@ -276,7 +278,7 @@ test('mid-session WS disconnect falls back automatically with zero uncaught exce
 
   const disconnects = [];
   const client = createGonowdClient({
-    baseUrl: 'http://127.0.0.1:8790',
+    baseUrl: 'http://127.0.0.1:8787',
     env: {},
     fetchFn,
     wsConnectFn,
