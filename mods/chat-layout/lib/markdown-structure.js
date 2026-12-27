@@ -14,6 +14,7 @@ const ASCII_BOX_ROW_RE = /^\s*\|.*\|\s*$/;
 const FLOW_CONN_RE = /^\s*[│┃║▼▲↓↑→←▶◀v^|+\\/-]+\s*$/;
 const ROOT_DIR_RE = /^\s*(?:\.|[\w.@~-]+\/[\w./@~-]*)\s*$/;
 const BR_SPLIT_RE = /<br\s*\/?>/gi;
+const INLINE_HINT_RE = /[`[*~_]/;
 const INLINE_TOK_RE = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+?)\*\*|~~([^~\n]+?)~~|\*([^*\n]+?)\*|(^|\s)_([^_\n]+?)_(?=\s|[.,;:!?]|$)/g;
 
 export const HAS_SPECIAL_BLOCK_RE = /```|~~~|\+-{2,}|[|┌│├└╭╰═─╔║╠╚┏┃┣┗]/;
@@ -179,10 +180,17 @@ export const isStructureLine = (line) => {
 
 export const isTreeRootLine = (line) => ROOT_DIR_RE.test(String(line || ''));
 
+const startsTableAt = (lines, idx) => {
+  const ln = lines[idx] || '';
+  if (ln.includes('|') && idx + 1 < lines.length && isTableSeparator(lines[idx + 1])) return true;
+  if (BOX_TOP_RE.test(ln) && BOX_TEE_RE.test(ln)) return true;
+  return BOX_ROW_RE.test(ln) && idx + 1 < lines.length && BOX_MID_RE.test(lines[idx + 1]) && BOX_TEE_RE.test(lines[idx + 1]);
+};
+
 const canContinueStructure = (lines, idx, asciiMode) => {
   const ln = lines[idx];
   if (!ln || !ln.trim() || parseFenceOpen(ln)) return false;
-  if (parseGfmTable(lines, idx) || parseBoxDrawingTable(lines, idx)) return false;
+  if (startsTableAt(lines, idx)) return false;
   if (asciiMode) {
     if (ASCII_BOX_EDGE_RE.test(ln) || ASCII_BOX_ROW_RE.test(ln)) return true;
     return FLOW_CONN_RE.test(ln) && idx + 1 < lines.length
@@ -211,6 +219,7 @@ export const parseStructureBlock = (lines, startIdx) => {
 
 const tokenizeInlineLine = (line, wrapFn) => {
   if (!line) return [{ kind: 'text', text: '' }];
+  if (!INLINE_HINT_RE.test(line)) return [{ kind: 'text', text: wrapFn(line) }];
   const tokens = [];
   let last = 0;
   INLINE_TOK_RE.lastIndex = 0;
