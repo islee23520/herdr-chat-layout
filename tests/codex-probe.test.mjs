@@ -9,13 +9,11 @@ const PROV_DIR = path.resolve(import.meta.dirname, '../mods/chat-layout/provider
 const PROBE = path.join(PROV_DIR, 'codex_probe.py');
 const HELPER = path.join(PROV_DIR, 'codex_transcript.py');
 
-const loadInlined = () => {
-  const helper = fs.readFileSync(HELPER, 'utf8');
-  const probe = fs.readFileSync(PROBE, 'utf8')
-    .replace(/^sys\.path\.insert\(.*$/m, '')
-    .replace(/^from codex_transcript import .*$/m, '');
-  return `${helper}\n${probe}`;
-};
+const COMMON = path.join(PROV_DIR, 'probe_common.py');
+const stripInlined = (s) => s
+  .replace(/^sys\.path\.insert\(.*$/gm, '')
+  .replace(/^from (?:probe_common|codex_transcript) import (?:\([\s\S]*?\)|[^\n]+)$/gm, '');
+const loadInlined = () => `${fs.readFileSync(COMMON, 'utf8')}\n${stripInlined(fs.readFileSync(HELPER, 'utf8'))}\n${stripInlined(fs.readFileSync(PROBE, 'utf8'))}`;
 
 test('codex_probe parses rollout messages, tool calls, images, ctx %, and rate limits', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-probe-test-'));

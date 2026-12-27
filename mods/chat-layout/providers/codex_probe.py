@@ -1,4 +1,3 @@
-import datetime
 import glob
 import json
 import os
@@ -7,21 +6,16 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from codex_transcript import CDX_IMG_EXTS, codex_fmt_dur, reduce_codex_rollout
-
-IO_ERR = (OSError, ValueError, TypeError, KeyError)
-
-
-def parse_iso_ts(raw):
-    s = str(raw or "").strip()
-    if not s or s.startswith("0001-01-01"):
-        return 0.0
-    try:
-        if s.endswith("Z"):
-            s = s[:-1] + "+00:00"
-        return datetime.datetime.fromisoformat(s).timestamp()
-    except (ValueError, TypeError, OverflowError):
-        return 0.0
+from probe_common import (
+    COMMON_IO_ERR,
+    fmt_dur,
+    iso_ts,
+    parse_hint_lines,
+    pick_tiered_candidate,
+    real_path,
+    reconfigure_utf8,
+)
+from codex_transcript import CDX_IMG_EXTS, reduce_codex_rollout
 
 
 def proc_start_ts(pid):
@@ -52,70 +46,61 @@ def read_json(p):
         with open(p, "r", encoding="utf-8", errors="replace") as f:
             v = json.load(f)
         return v if isinstance(v, dict) else None
-    except IO_ERR:
+    except COMMON_IO_ERR:
         return None
 
 
-def real(p):
-    try:
-        return os.path.normcase(os.path.realpath(p)) if p else ""
-    except OSError:
-        return ""
+def _read_rollout_meta(fp):
+    meta, fallback_cwd, born_ts = {}, "", 0.0
+    with open(fp, "r", encoding="utf-8", errors="replace") as f:
+        for _ in range(12):
+            line = f.readline()
+            if not line:
+                break
+            obj = json.loads(line)
+            if not isinstance(obj, dict):
+                continue
+            pl = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
+            if obj.get("type") == "session_meta" and not meta:
+                meta, born_ts = pl, iso_ts(pl.get("timestamp") or obj.get("timestamp"))
+            elif obj.get("type") == "turn_context" and pl.get("cwd") and not fallback_cwd:
+                fallback_cwd = str(pl["cwd"])
+            if meta and (meta.get("cwd") or fallback_cwd):
+                break
+    return meta, str(meta.get("cwd") or fallback_cwd or ""), born_ts
 
 
 def find_rollout(codex_home, cwd_norm, created_s=0.0, home_norm="", space_hint="", screen_hint="", resume_id=""):
     pattern = os.path.join(codex_home, "sessions", "*", "*", "*", "rollout-*.jsonl")
-    files = sorted(glob.glob(pattern), key=lambda p: os.path.getmtime(p), reverse=True)[:40]
+    files = sorted(glob.glob(pattern), key=lambda p: os.path.getmtime(p), reverse=True)[:48]
     rid = str(resume_id or "").strip().lower()
     if rid:
         for fp in files:
             if rid in os.path.basename(fp).lower():
                 try:
-                    with open(fp, "r", encoding="utf-8", errors="replace") as f:
-                        first = json.loads(f.readline() or "{}")
-                    pl = first.get("payload") if isinstance(first.get("payload"), dict) else {}
-                    return fp, pl, str(pl.get("cwd") or "")
-                except IO_ERR:
+                    meta, cand_cwd, _ = _read_rollout_meta(fp)
+                    return fp, meta, cand_cwd
+                except COMMON_IO_ERR:
                     continue
         return "", {}, ""
-    if str(screen_hint or "").strip() == "__BLANK__":
-        return "", {}, ""
+    active, stale = [], []
     for fp in files:
-        if created_s > 0:
-            try:
-                if os.path.getmtime(fp) < (created_s - 30.0):
-                    continue
-            except OSError:
-                continue
         try:
-            meta, fallback_cwd, born_ts = {}, "", 0.0
-            with open(fp, "r", encoding="utf-8", errors="replace") as f:
-                for _ in range(12):
-                    line = f.readline()
-                    if not line:
-                        break
-                    obj = json.loads(line)
-                    if not isinstance(obj, dict):
-                        continue
-                    pl = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
-                    if obj.get("type") == "session_meta" and not meta:
-                        meta = pl
-                        born_ts = parse_iso_ts(pl.get("timestamp") or obj.get("timestamp"))
-                    elif obj.get("type") == "turn_context" and pl.get("cwd") and not fallback_cwd:
-                        fallback_cwd = str(pl["cwd"])
-                    if meta and (meta.get("cwd") or fallback_cwd):
-                        break
-            if meta:
-                if created_s > 0 and born_ts > 0 and born_ts < (created_s - 60.0):
-                    continue
-                cand_cwd = str(meta.get("cwd") or fallback_cwd or "")
-                if cwd_norm and real(cand_cwd) == cwd_norm:
-                    return fp, meta, cand_cwd
-                if home_norm and cwd_norm == home_norm and space_hint and os.path.basename(cand_cwd.rstrip("\\/")).lower() == space_hint:
-                    return fp, meta, cand_cwd
-        except IO_ERR:
+            mt = os.path.getmtime(fp)
+            meta, cand_cwd, born_ts = _read_rollout_meta(fp)
+            if not meta:
+                continue
+            cwd_ok = bool(cwd_norm and real_path(cand_cwd) == cwd_norm)
+            if not cwd_ok and home_norm and cwd_norm == home_norm and space_hint:
+                cwd_ok = os.path.basename(cand_cwd.rstrip("\\/")).lower() == space_hint
+            if not cwd_ok:
+                continue
+            ent = (fp, (meta, cand_cwd), mt, born_ts)
+            (active if (created_s <= 0 or mt >= (created_s - 30.0)) else stale).append(ent)
+        except COMMON_IO_ERR:
             continue
-    return "", {}, ""
+    fp, payload = pick_tiered_candidate(active, stale, parse_hint_lines(screen_hint), created_s, str(screen_hint or "").strip() == "__BLANK__")
+    return (fp, payload[0], payload[1]) if (fp and payload) else ("", {}, "")
 
 
 def lookup_codex_title(codex_home, conv_id):
@@ -127,8 +112,7 @@ def lookup_codex_title(codex_home, conv_id):
         try:
             with open(idx_fp, "rb") as fh:
                 fh.seek(0, os.SEEK_END)
-                sz = fh.tell()
-                start = max(0, sz - 262144)
+                start = max(0, fh.tell() - 262144)
                 fh.seek(start)
                 lines = fh.read().decode("utf-8", "replace").splitlines()
                 if start > 0 and lines:
@@ -156,8 +140,7 @@ def lookup_codex_title(codex_home, conv_id):
                 nm = str(row[0] or "").strip()
                 if nm:
                     return nm[:120]
-                t_raw = str(row[1] or "").strip()
-                t = (t_raw.splitlines() or [""])[0].strip() if t_raw else ""
+                t = (str(row[1] or "").strip().splitlines() or [""])[0].strip()
                 if t and not t.startswith("<hc "):
                     return t[:120]
         except (sqlite3.Error, OSError):
@@ -189,6 +172,7 @@ def collect_codex_artifacts(cwd_arg, art_paths):
 
 
 def main():
+    reconfigure_utf8()
     cwd_arg = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
         fg_pid = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].strip() else 0
@@ -202,7 +186,7 @@ def main():
     home = os.path.expanduser("~")
     codex_home = os.environ.get("CODEX_HOME", "").strip() or os.path.join(home, ".codex")
     now = time.time()
-    fp, meta, res_cwd = find_rollout(codex_home, real(cwd_arg), eff_start_s, real(home), space_hint, screen_hint, resume_id)
+    fp, meta, res_cwd = find_rollout(codex_home, real_path(cwd_arg), eff_start_s, real_path(home), space_hint, screen_hint, resume_id)
     if not fp:
         print("null")
         return
@@ -216,7 +200,7 @@ def main():
             w = rl.get(wk) if isinstance(rl, dict) else None
             if isinstance(w, dict) and isinstance(w.get("window_minutes"), (int, float)) and w["window_minutes"] >= 7200 and isinstance(w.get("used_percent"), (int, float)):
                 ra = w.get("resets_at")
-                quotas.append({"label": "codex 7d", "pct": max(0, min(100, int(round(100 - float(w["used_percent"]))))), "reset": codex_fmt_dur(float(ra) - now) if isinstance(ra, (int, float)) and float(ra) > now else ""})
+                quotas.append({"label": "codex 7d", "pct": max(0, min(100, int(round(100 - float(w["used_percent"]))))), "reset": fmt_dur(float(ra) - now) if isinstance(ra, (int, float)) and float(ra) > now else ""})
     todos = res["todos"]
     conv_id = str(meta.get("session_id") or meta.get("id") or os.path.basename(fp))
     conv_title = lookup_codex_title(codex_home, conv_id)
@@ -227,7 +211,7 @@ def main():
         "convSource": "codex_rollout",
         "convTitle": conv_title,
         "model": res["model"] or str(meta.get("model") or "codex"),
-        "agentState": "",
+        "agentState": res.get("agent_state") or "",
         "cycleMode": res["cycle_mode"],
         "approvalPolicy": res["approval_policy"],
         "ctxPct": res["ctx_pct"],
@@ -247,7 +231,7 @@ def main():
         "artifacts": collect_codex_artifacts(eff_cwd, res["art_paths"]),
         "pendingPrompt": res["pending_prompt"],
         "swarm": None,
-    }))
+    }, ensure_ascii=True))
 
 
 if __name__ == "__main__":

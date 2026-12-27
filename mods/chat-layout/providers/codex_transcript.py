@@ -1,33 +1,22 @@
 import json
 import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from probe_common import (
+    fmt_dur,
+    format_questions_md,
+    parse_questions_list,
+    read_head_lines,
+    read_tail_lines,
+)
 
 CDX_IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
 CDX_SYNTH_RE = re.compile(
     r"^\s*(?:#\s*AGENTS\.md instructions|<INSTRUCTIONS>|<environment_context>|<permissions instructions>|<collaboration_mode>|<skills_instructions>|<user_instructions>|<app-context>|<turn_aborted>)",
     re.I,
 )
-
-
-def codex_read_tail(p, max_bytes=2097152):
-    try:
-        sz = os.path.getsize(p)
-        with open(p, "rb") as f:
-            if sz > max_bytes:
-                f.seek(sz - max_bytes)
-                f.readline()
-            return f.read().splitlines()
-    except OSError:
-        return []
-
-
-def codex_fmt_dur(sec):
-    s = int(max(0, float(sec)))
-    if s >= 86400:
-        return f"{s // 86400}d{(s % 86400) // 3600}h"
-    if s >= 3600:
-        return f"{s // 3600}h{(s % 3600) // 60}m"
-    return f"{max(1, (s + 59) // 60)}m"
 
 
 def is_synthetic_codex_user(text):
@@ -51,6 +40,18 @@ def codex_parse_blocks(blocks):
     return "\n".join(texts).strip(), media
 
 
+def codex_parse_args(raw_args):
+    if isinstance(raw_args, dict):
+        return raw_args
+    if isinstance(raw_args, str):
+        try:
+            val = json.loads(raw_args)
+            return val if isinstance(val, dict) else {}
+        except ValueError:
+            return {}
+    return {}
+
+
 def codex_summarize_call(raw_args):
     if isinstance(raw_args, str):
         try:
@@ -66,61 +67,10 @@ def codex_summarize_call(raw_args):
     return ""
 
 
-def codex_parse_args(raw_args):
-    if isinstance(raw_args, dict):
-        return raw_args
-    if isinstance(raw_args, str):
-        try:
-            val = json.loads(raw_args)
-            return val if isinstance(val, dict) else {}
-        except ValueError:
-            return {}
-    return {}
-
-
-def codex_parse_questions(raw_args):
-    args = codex_parse_args(raw_args)
-    qs = args.get("questions") if isinstance(args.get("questions"), list) else []
-    out = []
-    for item in qs:
-        if not isinstance(item, dict):
-            continue
-        q = str(item.get("question") or "").strip()
-        opts = []
-        for o in (item.get("options") or [])[:8]:
-            if isinstance(o, dict):
-                lbl = str(o.get("label") or "").strip()
-                desc = str(o.get("description") or "").strip()
-                if lbl:
-                    opts.append(f"{lbl} — {desc}" if desc else lbl)
-            elif str(o).strip():
-                opts.append(str(o).strip())
-        if q or opts:
-            out.append({"question": q, "options": opts, "multi": bool(item.get("multi") or item.get("multiSelect") or item.get("is_multi_select"))})
-    return out
-
-
-def codex_format_questions(qs):
-    if not qs:
-        return ""
-    lines = ["**질문**"]
-    if len(qs) == 1:
-        q = qs[0]
-        if q.get("question"):
-            lines.append(q["question"])
-        for opt in (q.get("options") or []):
-            lines.append(f"- {opt}")
-    else:
-        for i, q in enumerate(qs, 1):
-            lines.append(f"{i}. {q.get('question') or ''}".rstrip())
-            for opt in (q.get("options") or []):
-                lines.append(f"   - {opt}")
-    return "\n".join(lines).strip()
-
-
 def codex_parse_plan(raw_args):
-    args = codex_parse_args(raw_args)
-    items = args.get("plan") if isinstance(args.get("plan"), list) else []
+    items = codex_parse_args(raw_args).get("plan")
+    if not isinstance(items, list):
+        return None
     out = []
     for x in items:
         if not isinstance(x, dict):
@@ -134,22 +84,44 @@ def codex_parse_plan(raw_args):
     return out or None
 
 
+def _fmt_approval(val):
+    if isinstance(val, dict):
+        return str(next(iter(val.keys()), "")).strip()
+    return str(val or "").strip()
+
+
 def reduce_codex_rollout(fp, now, meta=None):
     meta = meta if isinstance(meta, dict) else {}
-    turns, cur_asst, model_name, effort, collab_mode, approval_policy = [], None, "", "", "", ""
+    turns, cur_asst, model_name, effort, collab_mode, approval_policy, agent_state = [], None, "", "", "", "", ""
     ctx_win = meta.get("context_window") if isinstance(meta.get("context_window"), (int, float)) else None
     ctx_pct, quotas, todos, subagents, art_paths = None, [], None, [], []
     pending_ask, pending_ask_ids = None, set()
 
+    for raw in read_head_lines(fp, 16):
+        try:
+            obj = json.loads(raw.decode("utf-8", "replace"))
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(obj, dict):
+            continue
+        t, p = obj.get("type"), obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
+        if t == "turn_context":
+            model_name = str(p.get("model") or model_name)
+            effort = str(p.get("effort") or p.get("reasoning_effort") or effort)
+            approval_policy = _fmt_approval(p.get("approval_policy")) or approval_policy
+        elif t == "event_msg" and p.get("type") == "thread_settings_applied":
+            th = p.get("thread_settings") if isinstance(p.get("thread_settings"), dict) else {}
+            model_name, effort = str(th.get("model") or model_name), str(th.get("reasoning_effort") or effort)
+            approval_policy = _fmt_approval(th.get("approval_policy")) or approval_policy
+
     def flush():
         nonlocal cur_asst
         if cur_asst and (cur_asst["text"] or cur_asst["work"] or cur_asst["media"]):
-            if len(cur_asst["work"]) > 32:
-                cur_asst["work"] = cur_asst["work"][-32:]
+            cur_asst["work"] = cur_asst["work"][-32:]
             turns.append(cur_asst)
         cur_asst = None
 
-    for raw in codex_read_tail(fp):
+    for raw in read_tail_lines(fp):
         s = raw.strip()
         if not s.startswith(b"{"):
             continue
@@ -164,17 +136,20 @@ def reduce_codex_rollout(fp, now, meta=None):
         if t == "turn_context":
             model_name = str(p.get("model") or model_name)
             effort = str(p.get("effort") or p.get("reasoning_effort") or effort)
-            approval_policy = str(p.get("approval_policy") or approval_policy)
+            approval_policy = _fmt_approval(p.get("approval_policy")) or approval_policy
             cm = p.get("collaboration_mode")
             if isinstance(cm, dict) and cm.get("mode"):
                 collab_mode = str(cm["mode"])
         elif t == "event_msg":
             et = p.get("type")
-            if et == "thread_settings_applied":
+            if et == "task_started":
+                agent_state = "WORKING"
+            elif et in ("task_complete", "turn_aborted"):
+                agent_state = "READY"
+            elif et == "thread_settings_applied":
                 th = p.get("thread_settings") if isinstance(p.get("thread_settings"), dict) else {}
-                model_name = str(th.get("model") or model_name)
-                effort = str(th.get("reasoning_effort") or effort)
-                approval_policy = str(th.get("approval_policy") or approval_policy)
+                model_name, effort = str(th.get("model") or model_name), str(th.get("reasoning_effort") or effort)
+                approval_policy = _fmt_approval(th.get("approval_policy")) or approval_policy
                 cm = th.get("collaboration_mode")
                 if isinstance(cm, dict) and cm.get("mode"):
                     collab_mode = str(cm["mode"])
@@ -194,7 +169,7 @@ def reduce_codex_rollout(fp, now, meta=None):
                         wm = float(w.get("window_minutes") or 0)
                         lbl = "codex 5h" if wm <= 360 else ("codex 7d" if wm >= 7200 else f"codex {int(wm // 60)}h")
                         ra = w.get("resets_at")
-                        rst = codex_fmt_dur(float(ra) - now) if isinstance(ra, (int, float)) and float(ra) > now else ""
+                        rst = fmt_dur(float(ra) - now) if isinstance(ra, (int, float)) and float(ra) > now else ""
                         parsed_q.append({"label": lbl, "pct": max(0, min(100, int(round(100.0 - float(w["used_percent"]))))), "reset": rst})
                 if parsed_q:
                     quotas = parsed_q
@@ -224,17 +199,15 @@ def reduce_codex_rollout(fp, now, meta=None):
             elif rt in ("function_call", "custom_tool_call"):
                 if cur_asst is None:
                     cur_asst = {"role": "agent", "text": "", "model": model_name, "at": ts, "work": [], "media": []}
-                nm = str(p.get("name") or "tool")
-                raw_args = p.get("arguments") or p.get("input")
+                nm, raw_args = str(p.get("name") or "tool"), p.get("arguments") or p.get("input")
                 cur_asst["work"].append({"name": nm, "summary": codex_summarize_call(raw_args), "status": "done"})
                 if nm == "update_plan":
                     todos = codex_parse_plan(raw_args) or todos
                 elif nm == "request_user_input":
-                    qs = codex_parse_questions(raw_args)
+                    qs = parse_questions_list(codex_parse_args(raw_args).get("questions"))
                     if qs:
-                        q_md = codex_format_questions(qs)
-                        if q_md:
-                            cur_asst["text"] = f"{cur_asst['text']}\n\n{q_md}".strip() if cur_asst["text"] else q_md
+                        q_md = format_questions_md(qs)
+                        cur_asst["text"] = f"{cur_asst['text']}\n\n{q_md}".strip() if cur_asst["text"] else q_md
                         pending_ask = qs
                         if p.get("call_id"):
                             pending_ask_ids.add(str(p["call_id"]))
@@ -255,4 +228,4 @@ def reduce_codex_rollout(fp, now, meta=None):
     cm_lbl = collab_mode if collab_mode and collab_mode.lower() != "default" else ""
     cycle_mode = f"{cm_lbl} · {effort}" if (cm_lbl and effort) else (cm_lbl or effort)
     pending_prompt = {"kind": "questions", "source": "codex_rollout", "questions": pending_ask} if pending_ask else None
-    return {"turns": turns[-20:], "model": model_name, "cycle_mode": cycle_mode, "approval_policy": approval_policy, "ctx_pct": ctx_pct, "quotas": quotas, "todos": todos or [], "subagents": subagents[-8:], "art_paths": art_paths, "pending_prompt": pending_prompt}
+    return {"turns": turns[-40:], "model": model_name, "cycle_mode": cycle_mode, "approval_policy": approval_policy, "agent_state": agent_state, "ctx_pct": ctx_pct, "quotas": quotas, "todos": todos or [], "subagents": subagents[-8:], "art_paths": art_paths, "pending_prompt": pending_prompt}

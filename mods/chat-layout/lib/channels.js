@@ -156,7 +156,8 @@ export const describeSubTerminal = (tm, parentItem) => {
     title: (tm.title || '').trim() || null,
     status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
     seq: tm.status_ms || 0,
-    app: tm.report?.app || null,
+    app: tm.report?.app || tm.status?.app || null,
+    where: tm.where || null,
     tmAgent: tm.agent || null,
     tmTemplate: tm.template || null,
     program: tm.program || null,
@@ -223,6 +224,8 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals) =
       item.createdMs = tm?.created_ms || null;
       item.tmAgent = tm?.agent || null;
       item.tmTemplate = tm?.template || null;
+      item.statusApp = tm?.status?.app || item.statusApp || null;
+      item.where = tm?.where || item.where || null;
       const children = collectLiveChildren(item.address, liveTerminals, seenSub);
       item.subCount = children.length;
       tabItems.push(item);

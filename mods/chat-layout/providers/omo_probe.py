@@ -7,9 +7,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from probe_common import COMMON_IO_ERR, fmt_dur, real_path, reconfigure_utf8
 from omo_transcript import OMO_IMG_EXTS, find_omo_session, reduce_omo_session
-
-IO_ERR = (OSError, ValueError, TypeError, KeyError)
 
 
 def read_json(p):
@@ -17,7 +16,7 @@ def read_json(p):
         with open(p, "r", encoding="utf-8", errors="replace") as f:
             v = json.load(f)
         return v if isinstance(v, dict) else None
-    except IO_ERR:
+    except COMMON_IO_ERR:
         return None
 
 
@@ -27,22 +26,6 @@ def read_text(p):
             return f.read()
     except OSError:
         return ""
-
-
-def real(p):
-    try:
-        return os.path.normcase(os.path.realpath(p)) if p else ""
-    except OSError:
-        return ""
-
-
-def fmt_dur(sec):
-    s = int(max(0, float(sec)))
-    if s >= 86400:
-        return f"{s // 86400}d{(s % 86400) // 3600}h"
-    if s >= 3600:
-        return f"{s // 3600}h{(s % 3600) // 60}m"
-    return f"{max(1, (s + 59) // 60)}m"
 
 
 def resolve_omo_agent_dir(home):
@@ -195,19 +178,23 @@ def lookup_opencode_title(home, conv_id, cwd):
 
 
 def main():
+    reconfigure_utf8()
     cwd_arg = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
         created_s = float(sys.argv[4]) / 1000.0 if len(sys.argv) > 4 and sys.argv[4].strip() else 0.0
     except ValueError:
         created_s = 0.0
+    space_hint = (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower()
     screen_hint = sys.argv[6] if len(sys.argv) > 6 else ""
     resume_id = (sys.argv[7] if len(sys.argv) > 7 else "").strip()
+    session_dir = (sys.argv[9] if len(sys.argv) > 9 else "").strip()
     home = os.path.expanduser("~")
-    root = find_root(cwd_arg)
-    now = time.time()
     agent_dir = resolve_omo_agent_dir(home)
-    sess_fp = find_omo_session(agent_dir, real(cwd_arg), created_s, screen_hint, resume_id)
+    sess_fp = find_omo_session(agent_dir, real_path(cwd_arg), created_s, screen_hint, resume_id, real_path(home), space_hint, session_dir)
     sess = reduce_omo_session(sess_fp) if sess_fp else {}
+    eff_cwd = sess.get("cwd") or cwd_arg
+    root = find_root(eff_cwd)
+    now = time.time()
     goal, goal_todos = load_latest_goal(root) if root else (None, [])
     plan = load_plan(root) if root else None
     dags = load_dags(root) if root else []
@@ -236,15 +223,15 @@ def main():
         return
     todos = sess.get("todos") if sess.get("todos") is not None else goal_todos
     conv_id = sess.get("conv_id") or (goal["id"] if goal else "")
-    conv_title = str(sess.get("conv_title") or "").strip() or lookup_opencode_title(home, conv_id, root or cwd_arg)
+    conv_title = str(sess.get("conv_title") or "").strip() or lookup_opencode_title(home, conv_id, root or eff_cwd)
     print(json.dumps({
         "provider": "omo",
-        "resolvedCwd": root or cwd_arg,
+        "resolvedCwd": root or eff_cwd,
         "convId": conv_id,
         "convSource": "omo_session" if sess_fp else "omo_state",
         "convTitle": conv_title,
         "model": sess.get("model") or "OmO",
-        "agentState": "",
+        "agentState": sess.get("agent_state") or "",
         "cycleMode": sess.get("cycle_mode") or "",
         "ctxPct": sess.get("ctx_pct"),
         "quotas": [],
@@ -263,7 +250,7 @@ def main():
         "artifacts": collect_omo_artifacts(root, plan, sess.get("art_paths") or []),
         "pendingPrompt": sess.get("pending_prompt"),
         "swarm": None,
-    }))
+    }, ensure_ascii=True))
 
 
 if __name__ == "__main__":

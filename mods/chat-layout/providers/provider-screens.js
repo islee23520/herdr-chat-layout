@@ -18,17 +18,22 @@ export const parseOmoScreenFooter = (rawText) => {
   for (const raw of tail) {
     const line = raw.trim();
     if (!line) continue;
-    const ctxM = line.match(/\bctx\s+(\d+(?:\.\d+)?)%/i) || line.match(/(\d+(?:\.\d+)?)%\s*context\b/i);
+    const ctxM = line.match(/\bctx\s+(\d+(?:\.\d+)?)%/i)
+      || line.match(/(\d+(?:\.\d+)?)%\s*context\b/i)
+      || line.match(/\b\d+(?:\.\d+)?[KMG]?\/\d+(?:\.\d+)?[KMG]?\s*\((\d+(?:\.\d+)?)%\)/i);
     if (ctxM) result.ctxPct = Number(ctxM[1]);
-    if (/\b(?:WORKING|Running|Thinking)\b/i.test(line) && /^[●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(line)) {
+    if (
+      (/\b(?:WORKING|Running|Thinking)\b/i.test(line) && /^[●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏─━]/.test(line))
+      || /esc to interrupt/i.test(line)
+    ) {
       result.agentState = 'WORKING';
     } else if (/^[●○]\s*READY\b/i.test(line)) {
       result.agentState = 'READY';
     } else if (/^[●○]\s*BLOCKED\b/i.test(line)) {
       result.agentState = 'BLOCKED';
     }
-    const modeM = line.match(/\b(gpt-[\w.-]+|claude-[\w.-]+|gemini-[\w.-]+)(?:\s*[·•\s]\s*(low|medium|high|xhigh|minimal))?/i);
-    if (modeM && line.length < 120) {
+    const modeM = line.match(/\b(gpt-[\w.-]+|claude-[\w.-]+|gemini-[\w.-]+|glm-[\w.-]+)(?:\s*[:·•\s]\s*(low|medium|high|xhigh|max|minimal))?/i);
+    if (modeM && line.length < 220) {
       result.modeLine = modeM[1];
       if (modeM[2]) result.cycleMode = modeM[2].toLowerCase();
     }
@@ -61,14 +66,14 @@ export const parseCodexScreenFooter = (rawText) => {
     const leftM = line.match(/(\d+(?:\.\d+)?)%\s*context\s*left/i);
     if (leftM) result.ctxPct = Math.max(0, Math.min(100, Math.round((100 - Number(leftM[1])) * 10) / 10));
     else {
-      const ctxM = line.match(/\bctx\s+(\d+(?:\.\d+)?)%/i);
+      const ctxM = line.match(/\bctx\s+(\d+(?:\.\d+)?)%/i) || line.match(/\bcontext\s+(\d+(?:\.\d+)?)%\s*used\b/i);
       if (ctxM) result.ctxPct = Number(ctxM[1]);
     }
     if (/esc to interrupt/i.test(line) || /^[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*Working\b/i.test(line)) {
       result.agentState = 'WORKING';
     }
-    const modelM = line.match(/\b(gpt-[\w.-]+)(?:\s+(low|medium|high|xhigh|minimal))?/i);
-    if (modelM && line.length < 120) {
+    const modelM = line.match(/\b(gpt-[\w.-]+)(?:\s*[:·•\s]\s*(low|medium|high|xhigh|minimal))?/i);
+    if (modelM && line.length < 200) {
       result.modeLine = modelM[1];
       if (modelM[2]) result.cycleMode = modelM[2].toLowerCase();
     }
