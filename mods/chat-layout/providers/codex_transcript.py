@@ -125,6 +125,8 @@ def reduce_codex_rollout(fp, now, meta=None):
         s = raw.strip()
         if not s.startswith(b"{"):
             continue
+        if b'"type":"reasoning"' in s or b'"type": "reasoning"' in s or b'"world_state"' in s or b'"item_completed"' in s:
+            continue
         try:
             obj = json.loads(s.decode("utf-8", "replace"))
         except (ValueError, UnicodeDecodeError):

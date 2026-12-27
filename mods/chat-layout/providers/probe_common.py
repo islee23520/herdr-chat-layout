@@ -110,6 +110,10 @@ def pick_tiered_candidate(active, stale, hint_lines, created_s=0.0, is_blank=Fal
             for fp, payload, _mt, born_ts in active:
                 if born_ts <= 0 or born_ts >= (created_s - 60.0):
                     return fp, payload
+            if hint_lines and not is_blank:
+                top_fp, top_pl, top_mt, _ = active[0]
+                if top_mt >= (created_s - 10.0) and (len(active) == 1 or (top_mt - active[1][2]) >= 30.0):
+                    return top_fp, top_pl
             return "", None
         return active[0][0], active[0][1]
     return "", None

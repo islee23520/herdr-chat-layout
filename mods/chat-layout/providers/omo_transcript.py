@@ -171,14 +171,11 @@ def reduce_omo_session(fp):
 
     for raw in read_tail_lines(fp):
         s = raw.strip()
-        if not s.startswith(b"{"):
+        if not s.startswith(b"{") or b'"custom_message"' in s or b'"work-custody"' in s or b'"pi-rules.scan"' in s or b'"goal-cache-warmup"' in s:
             continue
-        try:
-            obj = json.loads(s.decode("utf-8", "replace"))
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if not isinstance(obj, dict):
-            continue
+        try: obj = json.loads(s.decode("utf-8", "replace"))
+        except (ValueError, UnicodeDecodeError): continue
+        if not isinstance(obj, dict): continue
         t, ts = obj.get("type"), str(obj.get("timestamp") or "")
         if t == "session":
             conv_id, sess_cwd = str(obj.get("id") or conv_id), str(obj.get("cwd") or sess_cwd)

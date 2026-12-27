@@ -6,6 +6,7 @@ import { parseAgyScreenFooter } from './agy-screen.js';
 import { parseCodexScreenFooter, parseOmoScreenFooter } from './provider-screens.js';
 
 const scriptCache = new Map();
+const pinnedConvBySession = new Map();
 
 export const runRemotePy = async (src, args, machine = null, timeout = 10000, scriptPath = '') =>
   execPythonProbe({ exec, scriptPath: !machine ? scriptPath : '', source: src, args, machine, timeout, appHomePath: appHome() });
@@ -106,8 +107,8 @@ const extractSessionDir = (argv) => {
 const extractScreenHint = (rawScreenText) => {
   const raw = String(rawScreenText || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
   if (!raw.trim()) return '';
-  const skip = /^(?:[─━═│┌┐└┘├┤┬┴┼▀▄█░▒▓\s>❯$#•·*+\-=~|⚠⎿⚡▸●○↓↑?↳]+|\.\.\.\s*\(\d+\s+(?:earlier|later)\s+tasks?\)|\[hc\]|Antigravity(?:\s+CLI)?|Gemini\s|Claude\s|GPT-|Codex|OpenAI|Google AI|Statusline|Full logs at|command failed:|exit status\s+\d|Used\s+\d+\s+tools?|Used\s+[A-Z]\w+\s*\(|Ran\s+\d+\s+commands?|Thought\s+for\s|Spawned\s+\d+|Swarm\(|Agent\(|READY\b|WORKING\b|BLOCKED\b|IDLE\b|ctrl\+|alt\+|shift\+|esc\s|Type\s|Ask\s|Try\s|Use\s|Press\s|Tip:|Todo$|Welcome|MCP|accept-edits|Ctx\s+\d|G5h\s|G7d\s|3P\d|codex\s+7d|claude\s+7d|mem:|dag\s+\d|goal\s+G\d|todo\s+\d|ultrawork|\/(?:help|plan|goal|boost|compact|resume|model|clear))/i;
-  const chromeSub = /(?:⚠|⎿|↳|Statusline|exit status \d|ctrl\+o to expand|for shortcuts|accept-edits|kibitz:|\[hc\] only its screen|esc to interrupt|Pursuing goal|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b)/i;
+  const skip = /^(?:[─━═│┌┐└┘├┤┬┴┼▀▄█░▒▓\s>❯$#•·*+\-=~|⚠⎿⚡▸▶◌●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏↓↑?↳]+|\.\.\.\s*\(\d+\s+(?:earlier|later)\s+tasks?\)|\[hc\]|Antigravity(?:\s+CLI)?|Gemini\s|Claude\s|GPT-|Codex|OpenAI|Google AI|Statusline|Full logs at|command failed:|exit status\s+\d|Used\s+\d+\s+tools?|Used\s+[A-Z]\w+\s*\(|Ran\s+\d+\s+commands?|Thought\s+for\s|Spawned\s+\d+|Swarm\(|Agent\(|READY\b|WORKING\b|BLOCKED\b|IDLE\b|ctrl\+|alt\+|shift\+|esc\s|Type\s|Ask\s|Try\s|Use\s|Press\s|Tip:|Todo$|Welcome|MCP|accept-edits|Ctx\s+\d|G5h\s|G7d\s|3P\d|codex\s+7d|claude\s+7d|mem:|dag\s+\d|goal\s+G\d|todo\s+\d|ultrawork|\/(?:help|plan|goal|boost|compact|resume|model|clear))/i;
+  const chromeSub = /(?:⚠|⎿|↳|Statusline|exit status \d|ctrl\+o to expand|for shortcuts|accept-edits|kibitz:|\[hc\] only its screen|esc to interrupt|Pursuing goal|category:|tok\/s|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b)/i;
   const pathLike = /(?:^~?\/(?:home|Users|tmp|var|opt|usr|etc)\/|[A-Za-z]:\\|https?:\/\/)/;
   const lines = raw.split(/\r?\n/)
     .map((s) => s.replace(/^[│┃\s•·>❯]+/, '').replace(/^\[[✓•xX ]\]\s+/, '').trim())
@@ -134,12 +135,18 @@ const runProbeScript = async (provider, target, rawScreenText = '') => {
   const createdMs = target.createdMs ? String(target.createdMs) : '';
   const spaceHint = String(target.spaceName || '').trim();
   const screenHint = extractScreenHint(rawScreenText);
-  const resumeId = extractResumeId(target.fgArgv);
+  const pinKey = `${target.address}|${provider}|${fgPid}|${createdMs}`;
+  const resumeId = extractResumeId(target.fgArgv) || pinnedConvBySession.get(pinKey) || '';
   const titleHint = String(target.statusTitle || target.title || '').trim();
   const sessionDir = extractSessionDir(target.fgArgv);
   const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeId, titleHint, sessionDir];
   const res = await runRemotePy(src, args, machine, 10000, scriptPath);
-  return parseProbeJson(res?.stdout);
+  const parsed = parseProbeJson(res?.stdout);
+  if (parsed?.convId && (parsed.convSource === 'omo_session' || parsed.convSource === 'codex_rollout' || parsed.turns?.length > 0)) {
+    pinnedConvBySession.set(pinKey, String(parsed.convId));
+    if (pinnedConvBySession.size > 64) pinnedConvBySession.delete(pinnedConvBySession.keys().next().value);
+  }
+  return parsed;
 };
 
 export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildren) => {
