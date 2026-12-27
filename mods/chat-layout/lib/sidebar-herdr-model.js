@@ -173,14 +173,21 @@ export const buildHerdrAgentsModel = ({
   liveTerminals = [],
   paneMap = new Map(),
   pins = [],
+  pinOverrides = null,
   sortMode = 'priority',
   query = '',
   changedMap = {},
+  now = Date.now(),
 }) => {
   const q = String(query || '').trim().toLowerCase();
   const termByAddr = new Map();
   for (const tm of liveTerminals) if (tm?.address) termByAddr.set(tm.address, tm);
-  const pinSet = new Set((Array.isArray(pins) ? pins : []).map((p) => p?.address || p?.key).filter(Boolean));
+  const pinSet = new Set();
+  for (const p of Array.isArray(pins) ? pins : []) {
+    if (p?.id) pinSet.add(String(p.id));
+    if (p?.address) pinSet.add(String(p.address));
+    if (p?.key) pinSet.add(String(p.key));
+  }
   const listed = new Map(chatAgents.map((a) => [a.address, a.status || 'idle']));
 
   const buildTree = (parentAddr, depth = 0) => {
@@ -206,7 +213,11 @@ export const buildHerdrAgentsModel = ({
 
   const rows = [];
   for (const a of chatAgents) {
-    const pinned = Boolean(a.pinned || pinSet.has(a.address));
+    const ov = pinOverrides && pinOverrides[a.address];
+    const hasFreshOv = Boolean(ov && now - (ov.at || 0) < 4000);
+    const pinned = hasFreshOv
+      ? Boolean(ov.pinned)
+      : Boolean(a.pinned || pinSet.has(a.address) || pinSet.has(`item:${a.address}`));
     if (!pinned && nestedAddrs.has(a.address)) continue;
     const spaceName = cleanSpaceLabel(a.space_name || '');
     const detail = resolveAgentDetail(a, paneMap, termByAddr);

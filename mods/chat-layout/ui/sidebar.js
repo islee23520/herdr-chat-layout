@@ -93,13 +93,24 @@ export const renderSidebar = (ctx) => {
     machineList: machines(), spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, query,
   });
   const agentsModel = buildHerdrAgentsModel({
-    chatAgents, liveTerminals, paneMap, pins, sortMode, query, changedMap,
+    chatAgents, liveTerminals, paneMap, pins, pinOverrides: view.pinOverrides, sortMode, query, changedMap,
   });
 
-  const spacesHidden = isCollapsed(col, 'sec:spaces', false);
-  const agentsHidden = isCollapsed(col, 'sec:agents', false);
+  const activeTab = shared('chat-layout.sidebar-tab') === 'agents' ? 'agents' : 'spaces';
   const aggStatus = blockedAgents.length > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
   const tightSb = (view.sidebarWidth || 220) < 215;
+
+  const segTab = (id, label, count, on, onClick, alertCount = 0) =>
+    h_flex().id(id).flex_1().h(26).px(6).gap(4).rounded(6).items_center().justify_center().cursor_pointer()
+      .bg(on ? t.selected : '#00000000')
+      .border(1).border_color(on ? alpha(t.accent, 0.45) : '#00000000')
+      .hover((s) => s.bg(on ? t.selected : t.hover))
+      .on_click(onClick)
+      .child(div().text_size(11).font_semibold().text_color(on ? t.foreground : t.muted).child(label))
+      .child(div().text_size(10).text_color(on ? t.accent : t.dim).child(String(count)))
+      .when(alertCount > 0, (e) => e.child(
+        div().px(4).py(0.5).rounded(4).bg(alpha(sem.blocked, 0.2)).text_size(9).font_bold().text_color(sem.blocked).child(`!${alertCount}`)
+      ));
 
   const footerBadge = (label, color) =>
     h_flex().h(18).px(4).flex_shrink(0).items_center().justify_center()
@@ -175,38 +186,37 @@ export const renderSidebar = (ctx) => {
             .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(isSel ? t.foreground : t.muted).child(s.title || s.key))
             .when(Boolean(s.roleLabel), (e) => e.child(badge(s.roleLabel, t, isSel).max_w(58).truncate()));
         }))))
-      .child(h_flex().id('sec-spaces-hdr').h(28).px(12).mt(6).gap(5).items_center().cursor_pointer()
-        .on_click((_e, cx) => { toggleCollapsed(col, 'sec:spaces', false); cx.notify(); })
-        .child(div().text_size(11).font_semibold().text_color(t.dim).child('Spaces'))
-        .child(div().text_size(10.5).text_color(t.dim).child(String(spacesModel.totalSpaces)))
-        .child(div().flex_1())
-        .child(h_flex().id('sec-spaces-add').tooltip('새 스페이스 열기').size(20).rounded(5).items_center().justify_center()
-          .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(channel); })
-          .child(uiIcon('plus', 11.5, t.dim))))
-      .when(!spacesHidden, (x) => x.child(renderHerdrSpacesSection({
-        view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors: shared('space.colors'),
-      })))
-      .child(div().h(1).my(6).bg(t.border))
-      .child(h_flex().id('sec-agents-hdr').h(28).px(12).gap(6).items_center().cursor_pointer()
-        .on_click((_e, cx) => { toggleCollapsed(col, 'sec:agents', false); cx.notify(); })
-        .child(div().text_size(11).font_semibold().text_color(t.dim).child('Agents'))
-        .child(div().text_size(10.5).text_color(t.dim).child(String(agentsModel.totalAgents)))
-        .when(agentsModel.needsCount > 0, (e) => e.child(div().text_size(10.5).font_semibold().text_color(sem.blocked).child(`${agentsModel.needsCount} needs you`)))
-        .child(div().flex_1())
-        .child(h_flex().id('sec-agents-sort').tooltip(sortMode === 'priority' ? '정렬: 우선순위 (클릭해 스페이스별 전환)' : '정렬: 스페이스별 (클릭해 우선순위 전환)')
-          .h(20).px(5).gap(3).rounded(5).items_center().justify_center().cursor_pointer()
-          .bg(t.surface).border(1).border_color(t.border).text_size(9.5).font_medium().text_color(t.muted)
-          .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
-          .on_click((_e, cx) => {
-            cx.stop_propagation();
-            setShared('agents.sort', sortMode === 'priority' ? 'grouped' : 'priority');
-            cx.notify();
-          })
-          .child(sortMode === 'priority' ? 'Priority' : 'Grouped')))
-      .when(!agentsHidden, (x) => x.child(renderHerdrAgentsSection({
-        view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap,
-      }))))
+      .child(h_flex().id('sb-mode-tabs').flex_shrink(0).mx(6).mt(6).mb(4).p(2).gap(2).rounded(8).bg(t.surface).border(1).border_color(t.border)
+        .child(segTab('sb-tab-spaces', 'Spaces', spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); cx.notify(); }))
+        .child(segTab('sb-tab-agents', 'Agents', agentsModel.totalAgents, activeTab === 'agents', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'agents'); cx.notify(); }, agentsModel.needsCount)))
+      .when(activeTab === 'spaces', (x) => x
+        .child(h_flex().id('sec-spaces-hdr').h(24).px(12).gap(5).items_center()
+          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child('머신별 스페이스'))
+          .child(div().flex_1())
+          .child(h_flex().id('sec-spaces-add').tooltip('새 스페이스 열기').size(20).rounded(5).items_center().justify_center().cursor_pointer()
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(channel); })
+            .child(uiIcon('plus', 11.5, t.dim))))
+        .child(renderHerdrSpacesSection({
+          view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors: shared('space.colors'),
+        })))
+      .when(activeTab === 'agents', (x) => x
+        .child(h_flex().id('sec-agents-hdr').h(24).px(12).gap(6).items_center()
+          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(agentsModel.needsCount > 0 ? `${agentsModel.needsCount} needs you` : '실행 중인 에이전트'))
+          .child(div().flex_1())
+          .child(h_flex().id('sec-agents-sort').tooltip(sortMode === 'priority' ? '정렬: 우선순위 (클릭해 스페이스별 전환)' : '정렬: 스페이스별 (클릭해 우선순위 전환)')
+            .h(20).px(5).gap(3).rounded(5).items_center().justify_center().cursor_pointer()
+            .bg(t.surface).border(1).border_color(t.border).text_size(9.5).font_medium().text_color(t.muted)
+            .hover((s) => s.bg(t.hover).border_color(t.accent).text_color(t.foreground))
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              setShared('agents.sort', sortMode === 'priority' ? 'grouped' : 'priority');
+              cx.notify();
+            })
+            .child(sortMode === 'priority' ? 'Priority' : 'Grouped')))
+        .child(renderHerdrAgentsSection({
+          view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap,
+        }))))
     .child(h_flex().id('sidebar-machines-footer').tooltip('머신 · 메시 연결 상태 페이지 열기').h(32).flex_shrink(0).px(8).gap(4).items_center().min_w(0).overflow_hidden().cursor_pointer()
       .border_t(1).border_color(t.border).hover((st) => st.bg(t.hover))
       .on_click(() => openMachinesOverlay())

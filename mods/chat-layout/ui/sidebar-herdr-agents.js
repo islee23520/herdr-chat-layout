@@ -1,17 +1,34 @@
+import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { run, setShared, shared } from 'herdr';
+import { appHome, run, setShared, shared } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
-import { makeItemPin } from '../lib/pins.js';
+import { PINNED_KEY, makeItemPin, savePins } from '../lib/pins.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
 import { personaAvatar } from './persona-avatar.js';
-import { pinBtn } from './sidebar-pins.js';
 import { uiIcon, uiSpinner } from './primitives.js';
+
+const toggleAgentPin = (view, item, pinEntry, cx) => {
+  const nextPinned = !item.pinned;
+  const overrides = view.pinOverrides || (view.pinOverrides = {});
+  overrides[item.address] = { pinned: nextPinned, at: Date.now() };
+  run('terminal.pin', { terminal: item.address, pinned: nextPinned });
+  const cur = Array.isArray(shared(PINNED_KEY)) ? shared(PINNED_KEY) : [];
+  const addrKey = `item:${item.address}`;
+  const cleaned = cur.filter((p) => p?.id !== item.address && p?.address !== item.address && p?.key !== addrKey && p?.key !== pinEntry?.key);
+  const nextPins = nextPinned && pinEntry ? [pinEntry, ...cleaned] : cleaned;
+  setShared(PINNED_KEY, nextPins);
+  cx.notify();
+  cx.spawn(async (nextCx) => {
+    try { await savePins(nextPins, { appHome, fs, setShared }); }
+    finally { nextCx.notify(); }
+  });
+};
 
 const renderHerdrStatusGlyph = (status, t, sem, compactBlocked = false) => {
   if (status === 'working') return uiSpinner(11, sem.working);
@@ -129,8 +146,16 @@ export const renderHerdrAgentsSection = ({
               .child(uiIcon(subsFolded ? 'chevron-right' : 'chevron-down', 10, t.dim))
               .when(subsFolded, (x) => x.child(String(item.subs.length)))
           ))
-          .when(Boolean(elapsed) && !item.pinned, (e) => e.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(elapsed)))
-          .when(item.pinned, (e) => e.child(pinBtn(`hag-pin-${item.address}`, pin, true, t)))
+          .when(Boolean(elapsed), (e) => e.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(elapsed)))
+          .child(
+            h_flex().id(`hag-pin-${item.address}`).tooltip(item.pinned ? '고정 해제' : '상단에 고정').size(18).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+              .opacity(item.pinned ? 1 : 0.4)
+              .hover((st) => st.opacity(1).bg(alpha(t.accent, 0.16)))
+              .on_mouse_down('left', (_ev, cx) => cx.stop_propagation())
+              .on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
+              .on_click((_ev, cx) => { cx.stop_propagation(); toggleAgentPin(view, item, pin, cx); })
+              .child(uiIcon('pin', 10.5, item.pinned ? t.accent : t.dim))
+          )
           .child(renderHerdrStatusGlyph(item.status, t, sem, model.byPriority && !item.pinned))
       );
 

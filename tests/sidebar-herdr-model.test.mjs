@@ -71,3 +71,26 @@ test('buildHerdrAgentsModel supports Priority and Grouped sorts plus nested live
   assert.equal(grouped.groups[0].label, 'app-a');
   assert.equal(grouped.groups[0].items.length, 2);
 });
+
+test('buildHerdrAgentsModel respects pins by id/key and optimistic pinOverrides for unpin', () => {
+  const now = 10000;
+  const chatAgents = [
+    { address: 'mac/t1', space: 'sp1', space_name: 'app-a', pane: 'p1', status: 'working', pinned: true, program: { agent: true, name: 'AGY' } },
+    { address: 't2', space: 'sp1', space_name: 'app-a', pane: 'p2', status: 'done', pinned: false, program: { agent: true, name: 'Codex' } },
+  ];
+  const withJsonPin = buildHerdrAgentsModel({
+    chatAgents,
+    pins: [{ key: 'item:t2', kind: 'item', id: 't2' }],
+    now,
+  });
+  assert.equal(withJsonPin.groups[0].label, 'Pinned');
+  assert.deepEqual(withJsonPin.groups[0].items.map((x) => x.address), ['mac/t1', 't2']);
+
+  const unpinned = buildHerdrAgentsModel({
+    chatAgents,
+    pins: [],
+    pinOverrides: { 'mac/t1': { pinned: false, at: now - 500 } },
+    now,
+  });
+  assert.equal(unpinned.groups[0].label, 'Working');
+});
