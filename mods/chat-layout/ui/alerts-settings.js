@@ -11,17 +11,16 @@ import {
 } from '../lib/settings-store.js';
 import { botAvatar, uiIcon, userAvatar } from './primitives.js';
 
-export const renderTopAlertsBtn = ({ t, compact = false, tight = false, own }) => {
+export const renderTopAlertsBtn = ({ t, own }) => {
   const notifOn = isNotificationsOn();
   const soundOn = isSoundsOn();
   const anyOn = notifOn || soundOn;
   const mutedAll = !notifOn && !soundOn;
-  const label = mutedAll ? '음소거' : (notifOn && soundOn ? '알림' : (notifOn ? '팝업' : '소리'));
-  const tip = `알림 · 소리 설정 (팝업 ${notifOn ? 'ON' : 'OFF'} · 소리 ${soundOn ? 'ON' : 'OFF'})`;
+  const tip = `알림 · 소리 설정 (팝업 ${notifOn ? 'ON' : 'OFF'} · 소리 ${soundOn ? 'ON' : 'OFF'}${mutedAll ? ' · 음소거' : ''})`;
   const btn = h_flex().id('top-alerts-btn').tooltip(tip)
-    .h(26).px(compact ? 6 : 8).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
-    .bg(mutedAll ? alpha(t.raised, 0.7) : '#00000000')
-    .hover((st) => st.bg(t.hover))
+    .size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    .bg('#00000000')
+    .hover((st) => st.bg(alpha(t.foreground, 0.08)))
     .on_click(() => openOverlay({
       mod: 'chat-layout',
       props: { role: 'switcher', tab: 'alerts' },
@@ -29,8 +28,7 @@ export const renderTopAlertsBtn = ({ t, compact = false, tight = false, own }) =
       width: 340,
       height: 430,
     }))
-    .child(uiIcon(anyOn ? 'bell' : 'bell-off', 12, anyOn ? t.accent : t.dim))
-    .when(!tight, (e) => e.child(div().text_size(11.5).font_medium().text_color(anyOn ? t.muted : t.dim).child(label)));
+    .child(uiIcon(anyOn ? 'bell' : 'bell-off', 13, anyOn ? t.muted : t.dim));
   return typeof own === 'function' ? own(btn) : btn;
 };
 

@@ -1,8 +1,9 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { closeOverlay, layout, openOverlay, run, setShared, shared } from 'herdr';
-import { DORI_FEED_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, resolveTargetMachine } from '../lib/channels.js';
+import { DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
+import { extractDiffTelemetry } from '../lib/crafted-telemetry.js';
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
@@ -157,6 +158,7 @@ export const renderFeedHeader = (ctx) => {
       .child(spinning ? uiSpinner(11.5, t.accent) : uiIcon(iconName, 12, t.muted));
 
   const pid = ctx.paneId || 'feed';
+  const diffStats = extractDiffTelemetry(ctx.nativeState, shared(INSPECTOR_DATA_KEY));
   return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(14).gap(4).items_center()
     .bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.7))
     .child(leftArea)
@@ -171,6 +173,19 @@ export const renderFeedHeader = (ctx) => {
       if (isRoom) { view.refreshRoom?.(cx, true); return; }
       view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true);
     }, view.readingAddr === target.address)))
+    .when(Boolean(diffStats), (e) => e.child(
+      h_flex().id(`feed-diff-pill-${pid}`).tooltip(`변경 사항 보기 (+${diffStats.added} -${diffStats.deleted})`)
+        .h(24).px(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+        .bg('#00000000').hover((s) => s.bg(alpha(t.foreground, 0.08)))
+        .on_click((_ev, cx) => {
+          cx.stop_propagation();
+          openRightPanel('diff', { shared, setShared, run, openOverlay, closeOverlay, layout });
+          cx.notify();
+        })
+        .child(div().text_size(10.5).font_medium().text_color(t.muted).child('Diff'))
+        .when(diffStats.added > 0, (x) => x.child(div().text_size(10.5).font_medium().text_color(sem.done).child(`+${diffStats.added}`)))
+        .when(diffStats.deleted > 0, (x) => x.child(div().text_size(10.5).font_medium().text_color(sem.blocked).child(`-${diffStats.deleted}`)))
+    ))
     .child(headerDivider(t))
     .child(viewModeToggle(`feed-${pid}`, getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
 };
@@ -180,16 +195,13 @@ export const renderFeedTitleBar = (ctx) => {
   if (!target || target.isDori || target.isRoom) return null;
   const title = deriveSessionTitle({ target, nativeState, transcript, persona: activePersona, channel }) || formatSessionDisplayLabel(target, activePersona) || target.name || bareAddr(target.address);
   if (!title) return null;
-  const pid = ctx.paneId || 'feed', spaceTag = String(channel?.name || target.spaceName || '').replace(/^#+\s*/, '').trim();
-  const mach = resolveTargetMachine(target), machLabel = mach || 'local', w = view.feedWidth || 640;
-  const crumb = [w >= 740 && spaceTag ? `#${spaceTag}` : '', target.branch || '', machLabel].filter(Boolean).join(' / ');
+  const pid = ctx.paneId || 'feed';
   const canMove = !target.isSubAgent && Boolean(target.paneId || target.tabId);
   const qBtn = (id, iconName, text, tip, onClick) => h_flex().id(`ft-${id}-${pid}`).tooltip(tip).h(22).px(text ? 6 : 5).gap(3).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
     .text_size(9.5).font_medium().text_color(t.muted)
     .hover((s) => s.bg(alpha(t.foreground, 0.08)).text_color(t.foreground)).on_click(onClick).child(uiIcon(iconName, 10.5, t.muted)).when(Boolean(text), (e) => e.child(text));
   return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).overflow_hidden().h(26).flex_shrink(0).px(14).gap(6).items_center().bg(t.surface).border_b(1).border_color(alpha(t.border, 0.6))
     .child(dot(target.status, t, 6)).child(div().flex_1().min_w(0).truncate().tooltip(title).text_size(11).font_medium().text_color(t.foreground).child(title))
-    .when(Boolean(crumb), (e) => e.child(div().id(`ft-mach-${pid}`).tooltip(`실행 위치: ${crumb}`).flex_shrink(1).min_w(0).max_w(180).truncate().text_size(10).text_color(t.dim).child(crumb)))
     .when(Boolean(target.address), (e) => e.child(qBtn('edit', 'pencil', '', '세션 이름 · 역할 편집', (_ev, cx) => { cx.stop_propagation(); openPersonaEditor(target, activePersona, { openOverlay }); })))
     .when(Boolean(target.address), (e) => e.child(pinBtn(`ft-pin-${pid}`, makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t)))
     .when(canMove, (e) => e.child(qBtn('move', 'arrow-left-right', '', '다른 워크스페이스/머신으로 이동 (Alt+M)', (_ev, cx) => { cx.stop_propagation(); view.openMoveTo(cx, target); })))

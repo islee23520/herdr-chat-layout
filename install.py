@@ -16,6 +16,7 @@ BACKUP_TARGETS = (
     ("layouts/chat.json", "file"),
     ("mods/chat-layout", "dir"),
     ("themes/tokyo-night.json", "file"),
+    ("themes/gild-obsidian.json", "file"),
     ("keys.json", "file"),
 )
 APP_INSTALL_SH = "https://releases.herdr.dev/app/install.sh"
@@ -112,17 +113,20 @@ def install_files(repo_dir: Path, app_home: Path) -> int:
         mod_dst,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", "gpui-kit.d.ts", "jsconfig.json"),
     )
-    theme_dst = app_home / "themes" / "tokyo-night.json"
-    if not theme_dst.exists():
-        shutil.copy2(repo_dir / "themes" / "tokyo-night.json", theme_dst)
-    else:
-        try:
-            tdata = json.loads(theme_dst.read_text(encoding="utf-8"))
-            if isinstance(tdata, dict) and tdata.get("selection") == "#292e42":
-                tdata["selection"] = "#3b5998"
-                theme_dst.write_text(json.dumps(tdata, indent=2) + "\n", encoding="utf-8")
-        except (OSError, ValueError):
-            pass
+    themes_src = repo_dir / "themes"
+    if themes_src.is_dir():
+        for theme_src in sorted(themes_src.glob("*.json")):
+            theme_dst = app_home / "themes" / theme_src.name
+            if theme_src.name == "tokyo-night.json" and theme_dst.exists():
+                try:
+                    tdata = json.loads(theme_dst.read_text(encoding="utf-8"))
+                    if isinstance(tdata, dict) and tdata.get("selection") == "#292e42":
+                        tdata["selection"] = "#3b5998"
+                        theme_dst.write_text(json.dumps(tdata, indent=2) + "\n", encoding="utf-8")
+                except (OSError, ValueError):
+                    pass
+                continue
+            shutil.copy2(theme_src, theme_dst)
     merge_keys(app_home / "keys.json", repo_dir / "keys.chat.json")
     return sum(1 for p in mod_dst.rglob("*") if p.is_file())
 

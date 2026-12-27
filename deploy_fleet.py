@@ -55,9 +55,16 @@ try:
             cur["layout:chat"] = patch["layout:chat"]
             with open(kp, "w", encoding="utf-8") as fh:
                 json.dump(cur, fh, indent=2); fh.write("\n")
-    tp_src, tp_dst = os.path.join(tmp, "themes", "tokyo-night.json"), os.path.join(app_home, "themes", "tokyo-night.json")
-    if os.path.isfile(tp_src) and not os.path.exists(tp_dst):
-        shutil.copy2(tp_src, tp_dst)
+    themes_dir = os.path.join(tmp, "themes")
+    if os.path.isdir(themes_dir):
+        for name in sorted(os.listdir(themes_dir)):
+            if not name.endswith(".json"):
+                continue
+            tp_src, tp_dst = os.path.join(themes_dir, name), os.path.join(app_home, "themes", name)
+            if name == "tokyo-night.json" and os.path.exists(tp_dst):
+                continue
+            if os.path.isfile(tp_src):
+                shutil.copy2(tp_src, tp_dst)
     hb = shutil.which("herdr-app")
     if not hb:
         for cand in (os.path.expanduser("~/.local/bin/herdr-app"), "/Applications/Herdr.app/Contents/MacOS/Herdr", os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "herdr-app", "herdr-app.exe")):
@@ -91,10 +98,15 @@ finally:
 def pack_release_bundle(repo_dir: Path) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        for rel in ("layouts/chat.json", "keys.chat.json", "themes/tokyo-night.json", "VERSION"):
+        for rel in ("layouts/chat.json", "keys.chat.json", "VERSION"):
             fp = repo_dir / rel
             if fp.is_file():
                 tf.add(fp, arcname=rel)
+        themes_root = repo_dir / "themes"
+        if themes_root.is_dir():
+            for tp in sorted(themes_root.glob("*.json")):
+                if tp.is_file():
+                    tf.add(tp, arcname=f"themes/{tp.name}")
         mod_root = repo_dir / "mods" / "chat-layout"
         for p in sorted(mod_root.rglob("*")):
             if not p.is_file():

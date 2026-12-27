@@ -20,6 +20,7 @@ import { openMachinesOverlay } from './machines-page.js';
 import { botAvatar, dot, statusDot, uiIcon } from './primitives.js';
 import { renderHerdrAgentsSection } from './sidebar-herdr-agents.js';
 import { renderHerdrSpacesSection } from './sidebar-herdr-spaces.js';
+import { renderNeedsYouSection } from './sidebar-needs-you.js';
 import { SEARCH_PLACEHOLDER, renderSearchBar, sidebarDeps } from './sidebar-projects.js';
 import { handleSidebarWheelFocus, renderSessionScrubRail } from './sidebar-scrub.js';
 
@@ -193,6 +194,10 @@ export const renderSidebar = (ctx) => {
             .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(s.title || s.key))
             .when(Boolean(s.roleLabel), (e) => e.child(div().max_w(58).truncate().flex_shrink(0).text_size(9.5).text_color(t.dim).child(s.roleLabel)));
         }))))
+      .when(blockedAgents.length > 0, (el) => {
+        const needs = renderNeedsYouSection({ view, t, blockedAgents, paneMap, liveTerminals, activeTarget, doriSelected });
+        return needs ? el.child(needs) : el;
+      })
       .when(activeTab === 'spaces', (x) => x
         .child(h_flex().id('sec-spaces-hdr').h(24).mt(4).px(12).gap(5).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child('머신별 스페이스'))

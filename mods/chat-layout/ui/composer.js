@@ -5,6 +5,7 @@ import { Textarea, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, exec, hc, notify, readTextFile, setShared, shared } from 'herdr';
 import { handlePasteAction, pasteClipboardImage } from '../lib/clipboard.js';
 import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
+import { formatComposerTelemetry } from '../lib/crafted-telemetry.js';
 import { openLauncherOverlay } from './launcher.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
 import { resolveEffectiveDoriReplyTarget } from '../lib/dori-threads.js';
@@ -227,7 +228,7 @@ export const renderComposer = (ctx) => {
             ))
             .child(div().flex_1())
             .when((view.feedWidth || 640) >= 480, (e) => e
-              .child(div().flex_shrink(0).text_size(10).text_color(t.dim).child('Enter 전송'))
+              .child(div().id('composer-telemetry').flex_shrink(0).max_w(210).truncate().text_size(10).text_color(t.dim).child(formatComposerTelemetry(ctx.nativeState)))
               .child(div().w(1).h(12).mx(5).flex_shrink(0).bg(alpha(t.border, 0.6))))
             .child(renderVoiceCallControls(ctx))
             .child(h_flex().id('send-btn').tooltip(sendTooltip).size(28).ml(4).flex_shrink(0).rounded(7).items_center().justify_center().cursor_pointer()

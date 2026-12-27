@@ -31,15 +31,22 @@ export const initAnswerInput = (view, cx, { InputState, getTarget }) => {
   });
 };
 
-const cardBtn = (id, label, t, primary, disabled, onClick, iconName = null) =>
-  h_flex().id(id).h(26).px(8).gap(4).rounded(6).flex_shrink(0).items_center().justify_center()
-    .bg(primary ? alpha(t.accent, 0.2) : t.raised)
-    .border(1).border_color(primary ? t.accent : t.border)
-    .text_size(10.5).font_semibold().text_color(primary ? t.accent : t.foreground)
+const cardBtn = (id, label, t, tone, disabled, onClick, iconName = null) => {
+  const mode = tone === true ? 'primary' : (tone === false ? 'secondary' : (tone || 'secondary'));
+  const isPrimary = mode === 'primary', isGhost = mode === 'ghost';
+  const fg = isPrimary ? t.background : (isGhost ? t.muted : t.foreground);
+  const icCol = isPrimary ? t.background : t.muted;
+  return h_flex().id(id).h(26).px(isPrimary ? 10 : 8).gap(4).rounded(6).flex_shrink(0).items_center().justify_center()
+    .bg(isPrimary ? t.foreground : (isGhost ? '#00000000' : t.raised))
+    .when(!isPrimary && !isGhost, (e) => e.border(1).border_color(t.border))
+    .text_size(10.5).font_semibold().text_color(fg)
     .when(disabled, (e) => e.opacity(0.45))
-    .when(!disabled, (e) => e.cursor_pointer().hover((st) => st.bg(primary ? alpha(t.accent, 0.3) : t.hover).border_color(t.accent)).on_click(onClick))
-    .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, primary ? t.accent : t.muted)))
+    .when(!disabled, (e) => e.cursor_pointer()
+      .hover((st) => (isPrimary ? st.opacity(0.88) : (isGhost ? st.bg(alpha(t.foreground, 0.08)).text_color(t.foreground) : st.bg(t.hover).border_color(alpha(t.foreground, 0.25)))))
+      .on_click(onClick))
+    .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, icCol)))
     .child(label);
+};
 
 const renderKeyStrip = (target, view, t, sem) =>
   h_flex().gap(4).items_center().flex_wrap().children(LIVE_KEYS.map(([label, keys], i) =>
@@ -74,7 +81,8 @@ export const renderAnswerCard = (ctx) => {
     if (!view.answerInputFocused) view.answerInput.set_value(customText || '');
   }
 
-  const root = v_flex().id('answer-card').mx(18).mt(4).mb(2).p(11).gap(7).rounded(8)
+  const stripeColor = liveMode ? t.accent : ((isArtApproval || isChoice) ? sem.working : sem.blocked);
+  const root = v_flex().id('answer-card').relative().mx(18).mt(4).mb(2).pl(13).pr(11).py(11).gap(7).rounded(8).overflow_hidden()
     .when(Boolean(view.answerFocus), (e) => e.track_focus(view.answerFocus))
     .on_mouse_down('left', () => view.answerFocus?.focus?.())
     .on_key_down((e, cx) => {
@@ -93,8 +101,9 @@ export const renderAnswerCard = (ctx) => {
       else if (res.action === 'dismiss') { draft.locked = false; draft.dismissedSig = draft.sig; cx.notify(); }
       else cx.notify();
     })
-    .bg(alpha(isArtApproval ? t.accent : sem.blocked, 0.1))
-    .border(1).border_color(alpha(liveMode ? t.accent : (isArtApproval ? t.accent : sem.blocked), 0.7))
+    .bg(t.surface)
+    .border(1).border_color(alpha(t.border, 0.8))
+    .child(div().absolute().top(0).bottom(0).left(0).w(2).bg(stripeColor))
     .child(h_flex().gap(6).items_center().min_w(0).flex_wrap()
       .child(dot(isArtApproval ? 'working' : 'blocked', t))
       .child(badge(liveMode ? 'LIVE KEYS' : (isArtApproval ? 'REVIEW ARTIFACT' : 'NEEDS ANSWER'), t, liveMode || isArtApproval))
@@ -145,10 +154,10 @@ export const renderAnswerCard = (ctx) => {
           if (view.draft?.trim()) { view.send(cx); return; }
           view.ta?.set_value(prefix); view.draft = prefix; view.focusComposer(cx, true); cx.notify();
         }, 'pencil'))
-        .child(cardBtn('art-reject', '거절', t, false, submitting, (_e, cx) => {
+        .child(cardBtn('art-reject', '거절', t, 'ghost', submitting, (_e, cx) => {
           dispatchPlan(target, buildArtifactApprovalPlan(pendingPrompt, 'reject'), draft, view, cx, deps);
         }, 'x'))
-        .child(cardBtn('art-hold', '보류 (Esc)', t, false, submitting, (_e, cx) => {
+        .child(cardBtn('art-hold', '보류 (Esc)', t, 'ghost', submitting, (_e, cx) => {
           if (draft) { draft.locked = false; draft.dismissedSig = draft.sig; } cx.notify();
         })));
   }

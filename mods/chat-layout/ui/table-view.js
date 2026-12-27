@@ -70,7 +70,7 @@ const renderCellToken = (tok, id, t, mono, selCtx, dark) => {
   if (tok.kind === 'italic') return div().italic().child(tok.text);
   if (tok.kind === 'strike') return div().line_through().text_color(t.muted).child(tok.text);
   if (tok.kind === 'code') {
-    return div().px(5).py(1).rounded(4).bg(alpha(t.foreground, dark ? 0.08 : 0.06))
+    return div().px(5).py(1).rounded(4).bg(t.raised || alpha(t.foreground, dark ? 0.08 : 0.06))
       .font_family(mono).text_size(10.5).text_color(t.foreground).child(tok.text);
   }
   if (tok.kind === 'link') {
