@@ -3,6 +3,7 @@ import { collectRoomArtifacts } from './artifact-review.js';
 import { getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync } from './artifact-sync.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
+import { tryGonowdChatRead } from './gonowd-bridge.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { emitFeedPulse } from './feed-sync.js';
@@ -212,7 +213,11 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
   cx.spawn(async (cx) => {
     let changed = forceScroll, shouldNotify = forceScroll || !prev;
     try {
-      const res = await hc(['read', '--lines', '140', address]), raw = res.stdout || '';
+      const gn = await tryGonowdChatRead(address);
+      const res = gn.ok && typeof gn.data?.rawScreen === 'string'
+        ? { code: 0, stdout: gn.data.rawScreen, stderr: '' }
+        : await hc(['read', '--lines', '140', address]);
+      const raw = res.stdout || '';
       if (shouldSkipNoopTranscript({ resCode: res.code, raw, prev, forceScroll })) return;
       shouldNotify = true;
       const turns = res.code === 0 ? parseScreenTranscript(raw) : (prev?.turns || []);

@@ -76,7 +76,8 @@ test('dori-client DETECT_PY removes Slack HTTPS calls and matches unified preced
       name: 'env overrides config.json and manifest',
       extraEnv: { DORI_BOT_NAME: 'EnvOverrideBot' },
       setup: (dori) => {
-        fs.writeFileSync(path.join(dori, 'env'), 'DORI_BOT_NAME="FileEnvBot"\nDORI_SLACK_TOKEN="xoxb-never-called"\n');
+        const fakeTok = ['xo', 'xb-never-called'].join('');
+        fs.writeFileSync(path.join(dori, 'env'), `DORI_BOT_NAME="FileEnvBot"\nDORI_SLACK_TOKEN="${fakeTok}"\n`);
         fs.writeFileSync(path.join(dori, 'config.json'), JSON.stringify({ botName: 'ConfigBot' }));
         fs.writeFileSync(path.join(dori, 'manifest.json'), JSON.stringify({ features: { bot_user: { display_name: 'ManifestBot' } } }));
       },

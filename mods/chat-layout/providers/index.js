@@ -1,6 +1,7 @@
 import { appHome, checking, exec, readTextFile } from 'herdr';
 import { resolveTargetMachine } from '../lib/channels.js';
 import { resolveFileProbeCwd } from '../lib/file-mentions.js';
+import { tryGonowdChatRead } from '../lib/gonowd-bridge.js';
 import { execPythonProbe, parseProbeJson, providerDir } from '../lib/py-transport.js';
 import { parseAgyScreenFooter } from './agy-screen.js';
 import { parseCodexScreenFooter, parseOmoScreenFooter } from './provider-screens.js';
@@ -214,6 +215,10 @@ export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildre
 
 export const probeProvider = async (target, rawScreenText, liveHcChildren) => {
   const provider = detectProvider(target);
+  const gn = target?.address ? await tryGonowdChatRead(target.address) : { ok: false };
+  if (gn.ok && gn.data?.usingNative && Array.isArray(gn.data.turns) && gn.data.turns.length > 0) {
+    return mergeProviderState(provider, { provider, turns: gn.data.turns, pendingPrompt: gn.data.pendingPrompt || null, ...(gn.data.footer || {}) }, gn.data.rawScreen || rawScreenText, liveHcChildren);
+  }
   const probe = await runProbeScript(provider, target, rawScreenText);
   return mergeProviderState(provider, probe, rawScreenText, liveHcChildren);
 };

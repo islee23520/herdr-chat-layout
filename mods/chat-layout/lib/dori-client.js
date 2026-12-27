@@ -2,6 +2,7 @@ import { DORI_FEED_KEY } from './channels.js';
 import { syncCustomDoriAvatar } from './dori-custom-avatar.js';
 import { uploadFileToDoriHost } from './dori-media.js';
 import { DORI_INFO_KEY, GILD_DEFAULT_AVATAR_REL, buildDoriReplyPayload, collectDoriSources, mergeDoriMessages, parseHcMachineList } from './dori-state.js';
+import { tryGonowdChatRead, tryGonowdDoriRead } from './gonowd-bridge.js';
 import { fmtQuotedPath, nowHHMM } from './format.js';
 import { normalizeMachine } from './launcher.js';
 import { extractImages } from './media.js';
@@ -158,6 +159,11 @@ export const discoverDoriHost = async ({ machinesList, depsAddrList, appHome, re
 
 export const fetchDoriThread = async (info, { exec, appHome, readTextFile }) => {
   if (!info?.detected) return { raw: '', turns: [], sources: [], waiting: false, updatedAt: nowHHMM(), error: '채널 설정을 찾을 수 없습니다.', loading: false };
+  const gnDori = await tryGonowdDoriRead(), gnChat = gnDori.ok ? await tryGonowdChatRead('dori://direct') : { ok: false };
+  if (gnChat.ok && Array.isArray(gnChat.data?.turns) && gnChat.data.turns.length > 0) {
+    const turns = gnChat.data.turns.map((tn) => ({ ...tn, images: extractImages(tn.text, '~/.dori', info.machine || null) }));
+    return { raw: '', turns, sources: collectDoriSources(turns), agentRoom: gnDori.data?.agentRoom || null, hc: gnDori.data?.hcState || null, waiting: Boolean(gnChat.data.waiting), updatedAt: nowHHMM(), error: null, loading: false };
+  }
   const probePy = await loadDoriProbe({ appHome, readTextFile });
   const script = probePy || FETCH_PY;
   const args = [info.inbox || DEFAULT_INBOX, info.outbox || DEFAULT_OUTBOX, info.label || DEFAULT_BOT_LABEL];

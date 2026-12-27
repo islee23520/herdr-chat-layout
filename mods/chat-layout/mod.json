@@ -1,1 +1,10 @@
-{"place":"none","focusable":true,"version":"0.1.30"}
+{
+  "place": "none",
+  "focusable": true,
+  "version": "0.1.30",
+  "capabilities": {
+    "network": {
+      "hosts": ["127.0.0.1", "localhost"]
+    }
+  }
+}
