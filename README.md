@@ -1,3 +1,15 @@
+> [!IMPORTANT]
+> **This repository has moved to [islee23520/gild](https://github.com/islee23520/gild) (`apps/desktop/`) and is now archived.**
+>
+> All active development for the desktop chat layout (including embedded media preview, cross-platform review studio, unified fleet sync, mobile apps, and self-hosted relay) now lives in the unified **Gild** monorepo:
+>
+> ```bash
+> git clone https://github.com/islee23520/gild.git
+> python3 -B gild/apps/desktop/install.py
+> ```
+>
+> Website & docs: https://gild.islee.dev
+
 # herdr-chat-layout (`v0.0.2`)
 
 Neutral, portable team-chat + native terminal layout and mod for **`herdr-app`** powered by **`herdr-core (hc)`** across Linux, macOS, and Windows.
